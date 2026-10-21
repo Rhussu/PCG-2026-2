@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 4 terminada; siguiente: Fase 5, TUI y reportes HTML).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 5 en curso: reporte HTML).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -12,7 +12,7 @@
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
 | 3 | Motor de experimentos y métricas | ✅ Hecha |
 | 4 | RAG moderno (línea base justa) | ✅ Hecha (commit `4a3d26e`, **sin push**) |
-| 5 | TUI por terminal y reportes HTML | ⬜ Siguiente |
+| 5 | TUI por terminal y reportes HTML | 🔄 En curso (diseño del reporte) |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
 | 7 | Documentación (informe y README) | ⬜ |
 
@@ -196,8 +196,21 @@
 
 ## Fase 5 — TUI y reportes HTML
 
+**Decisiones (21-oct-2026, sesión 7):**
+- **Orden**: primero el reporte HTML (paso 2) y después la TUI (paso 1).
+- **Gráficos en SVG generado en Python** (sin dependencias nuevas, abre sin conexión).
+- **Varios HTML, no uno gigante**: un índice por matriz o sesión y una página por partida, enlazados.
+- **Comparación con dos gráficos spider (radar)**: uno del **rendimiento en el mapa** y otro **del modelo en sí**; el usuario **elige con qué comparar** (qué series se superponen). Ejes normalizados 0–1, más afuera = mejor; se incluyen todos los candidatos (desempeño, memoria, consistencia, costo y otros) y luego se descartan los irrelevantes. Debajo de cada radar, **tabla con la media e IC 95%** de los valores reales.
+- **TUI**: las corridas se lanzan como **proceso desacoplado con log** (como `main.py -b`), para que sobrevivan al cierre de la TUI o del SSH; la TUI lee el log y el manifest.
+
 1. **TUI con Textual** (`tui/`, `python main.py tui`): formularios de mundo (custom, challenge o archivo), test y matriz; exporta el esquema JSON único (ver `normalize_test_configuration`); lanza corridas en segundo plano y lista sesiones. Reutilizar las validaciones de `interface/panels/config_panel.py` extrayéndolas a funciones puras.
 2. **Reporte HTML autocontenido** (`python main.py report <session.json | dir>`): resumen, estadísticas, gráficos, transcript con la traza y los sondeos, mapa (`map_snapshot`) y comparación de condiciones. Se ve con `scp` o con `python -m http.server` + `ssh -L`.
+   - **Radares acordados** (sesión 7). *Mapa*: victorias, 1 − derrotas, eficiencia (1 − steps_won/max_steps), score_norm, exploración (`rooms_ratio`), sondeos (media, final y por tipo), 1 − bucles, 1 − visitas máximas (normalizado), 1 − `repeated_action_rate`, 1 − fuera de la lista, 1 − rechazos. *Modelo*: costo invertido (tokens de prompt, de salida, de sondeo y de embeddings por decisión o pregunta; latencia por decisión), `tool_call_rate`, `probe_tool_call_rate`, `exact_match_rate`, 1 − `truncated_rate` y concisión (1 − `reasoning_chars_per_decision`, discutible). Conteos y costos se normalizan contra el máximo **de toda la matriz** (no de la selección), para que los radares sean comparables. Selección por casillas (modelo, agente, modo) y alcance (agregado o celda desafío × nivel); el radar se dibuja con un **JS propio mínimo** (sin librerías) desde los datos embebidos, porque prerenderizar todas las combinaciones no escala; el resto de los gráficos es SVG generado en Python.
+   - ✅ **2.1 Métricas nuevas** en `experiments/stats.py` (`game_metrics` y `METRICS`): `rooms_ratio`, `repeated_action_rate`, `prompt_tokens_per_decision`, `completion_tokens_per_decision`, `probe_tokens_per_question`, `embedding_tokens_per_decision` y, desde las trazas (`trace_metrics`), `tool_call_rate`, `exact_match_rate` (solo `admissible`; N/A con `parse_status: free`), `truncated_rate` (`finish_reason: length`), `reasoning_chars_per_decision` y `probe_tool_call_rate`. Random: N/A. Tests en `tests/test_stats.py`. Verificado con la partida real del RAG de la Fase 4 (44 pasos: 1.233 tokens de prompt y 1.876 caracteres de razonamiento por decisión, todo por tool call, `repeated_action_rate` 0,5).
+     - **Ojo**: `repeated_action_rate` cuenta también volver a hacer `go <dir>` al regresar a una sala (retroceso normal al explorar), por eso dio 0,5 en una partida sana. **Decisión del usuario**: se deja como está y se evalúa al ver los radares (alternativa: excluir los movimientos).
+   - **2.2 Página por partida** (decisiones del usuario, sesión 7): **mapa final + trayectoria** en SVG estático (salas visitadas y no visitadas, puertas, recorrido con grosor según las veces que se cruzó cada conexión, sala inicial, final y salas con bucle); **transcript tipo chat** con marcas de color (fuera de la lista, rechazada, cortada, sin tool call) y la traza de cada paso en un `<details>`; los sondeos aparecen en el paso donde ocurrieron. **Gráficos por paso**: tokens de prompt, latencia por decisión y sondeos por corte, más otros que parezcan relevantes (se filtran después).
+     - ✅ **Hecha** (paquete nuevo `reports/`): `reports/html.py` (esqueleto de página con CSS claro/oscuro y la paleta validada de la skill dataviz, formato español de números, `METRIC_LABELS`), `reports/svg.py` (`line_chart` con cortes en valores faltantes, `bar_chart`, `map_svg` con el recorrido desde `room_trajectory`; tooltips con `<title>`, sin JS) y `reports/run_page.py` (`render_iteration_page(session, index, back_href)`). Contenido: tiles (resultado, pasos, salas, sondeos, tokens, latencia, duración), mapa + visitas por sala (bucles en rojo, acción más repetida), gráficos por paso (tokens de prompt, tokens de salida, latencia, **razonamiento** agregado, sondeos por corte por tipo), tabla de métricas (`game_metrics`) y transcript con marcas y trazas plegables; los sondeos van tras la observación de su paso. Random: "Sin trazas". Tests en `tests/test_reports.py` (escape del texto del juego, sin recursos externos, marcas, orden de los sondeos, random). Revisado con capturas de Firefox headless de la partida real del RAG (~108 KB de HTML).
+     - Para capturar: `firefox --headless --no-remote --profile <dir> --window-size=1200,1700 --screenshot <png> file://<html>` (el Firefox snap solo lee y escribe dentro del home, no en `/tmp`; no sigue anclas `#`).
 3. **GUI PySide6 obsoleta**: anotarla en el README; solo arreglarla si se rompe.
 
 **Verificación**: la TUI funciona por `ssh` sin `-Y`; un JSON exportado desde la TUI corre con `main.py -c`; el HTML abre sin conexión.
