@@ -1,0 +1,3 @@
+FROM qwen3:32b
+# Contexto fijo igual para todos los modelos de la matriz (cabe en una sola RTX 4090)
+PARAMETER num_ctx 16384
