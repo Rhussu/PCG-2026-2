@@ -14,6 +14,7 @@ Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacia
 ## Comandos
 - Tests (no necesitan GPU): `venv/bin/python -m pytest -q`
 - Corrida headless corta: `venv/bin/python main.py -c test_configs/config.json -n 1 --max-steps 5 -a random`. Deja un JSON en `test_results/`; bórralo si era solo una prueba.
+- Corridas con qwen3: `test_configs/config-qwen.json` (clásico) y `config-qwen-rag.json` (RAG); `config.json` usa gemma4. El modo de comandos se elige con `COMMAND_MODE=admissible|free_guided` (en `.env` o delante del comando).
 - Verificar la conexión con el LLM: `venv/bin/python agente/verify_llm_connection.py`
 - GUI (obsoleta, solo con X11): `./run_app.sh`
 

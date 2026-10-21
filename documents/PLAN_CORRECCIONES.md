@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 2 terminada, sin commit).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 2 terminada y commiteada; siguiente: Fase 3).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -9,18 +9,27 @@
 |---|---|---|
 | 0 | Corregir la presentación de avance (LaTeX) | ✅ Editada · ⏳ falta revisarla en Overleaf · ⏳ `documents/latex/` **sin commitear** |
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
-| 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado) · ⏳ **sin commitear** |
+| 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
 | 3 | Motor de experimentos y métricas | ⬜ Siguiente |
 | 4 | RAG moderno (línea base justa) | ⬜ |
 | 5 | TUI por terminal y reportes HTML | ⬜ |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
 | 7 | Documentación (informe y README) | ⬜ |
 
+### Para retomar en la próxima sesión (Fase 3)
+- Fase 2 commiteada en `main` (`b485801`..`a4b51b8`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
+- Preguntas abiertas que hay que hacerle al usuario **antes de programar** la Fase 3 (no están decididas):
+  1. **Variación de mundos**: con `same_world` y temperatura 0.1 el agente repite casi la misma partida (tres partidas del RAG con tokens de prompt idénticos). ¿La matriz usa una seed de juego distinta por repetición (`seeds` = mundos) en vez de repetir el mismo mundo?
+  2. **Temperatura de qwen3**: con el thinking activo, Qwen recomienda temperatura 0.6, top_p 0.95 y top_k 20 (son los valores por defecto del modelo en Ollama) y desaconseja la decodificación greedy (provoca repeticiones). Hoy se fuerza 0.1. ¿Se cambia y se fija igual para todos los agentes?
+  3. **Sondeos**: qué tipos de preguntas se generan desde `facts` (ej. "¿dónde está X?", "¿qué hay al norte de Y?", "¿qué llevas?"), cada cuántos pasos (N) y cómo se puntúan. Hoy la última transición de la partida no llega a `observe()`; `answer_probe` debe recibirla o el engine debe llamar a `observe` al terminar.
+  4. **Umbrales**: N de visitas para el flag de bucle tipo MazeEval (el paper usa ≥10) y qué cuenta como acción inválida (fuera de `admissible_commands` del paso, el feedback del entorno, o ambos). El engine ya pide `admissible_commands` en los dos modos, así que se puede medir también en `free_guided`.
+- Datos útiles: un JSON de 8 pasos pesa 50–90 KB con los agentes LLM (casi todo es `representation_snapshot`); cada acción trae su `trace` y cada partida su `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`.
+
 ### Pendientes del usuario (fuera de las fases)
 - Revisar la presentación en Overleaf: subir `presentacion_avance/` **y** `informe_avance/` (el diagrama se carga desde `../informe_avance/figures/`). La diapositiva nueva "Protocolo Experimental y Métricas" es densa; revisar que no se desborde.
 - `documents/latex/` **no se commitea por ahora** (decisión del usuario, 21-oct).
 - Decidir si se reescribe el historial de git para borrar los PDFs de terceros (hoy siguen en commits antiguos; requiere push forzado).
-- Hacer push de los commits de la Fase 1 cuando quiera.
+- Hacer push de los commits de las Fases 1 y 2 cuando quiera.
 
 ---
 
