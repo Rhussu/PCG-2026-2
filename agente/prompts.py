@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+from typing import Any
+
+COMMAND_MODES = ("admissible", "free_guided")
+
+# Prompt base común a todos los agentes LLM (en inglés para el modelo): solo cambia el bloque MEMORY.
+# El bloque de comandos depende del modo: lista de comandos válidos o guía de verbos y plantillas.
+_SYSTEM_PROMPT_TEMPLATE = """You are an autonomous agent playing an interactive text adventure game in TextWorld.
+Your goal is to explore the environment, complete the quest, and win the game.
+
+Each turn you receive:
+- MEMORY: information about previous turns provided by your memory system (it may be empty).
+- CURRENT OBSERVATION: what the game shows you now.
+{commands_block}
+
+RULES:
+1. Act by calling the `execute_action` tool exactly once, with {command_rule}.
+2. Do not write explanations: only the tool call is executed.
+"""
+
+_MODE_TEXT = {
+    "admissible": {
+        "commands_block": "- VALID COMMANDS: the commands you can use this turn.",
+        "command_rule": "exactly one command from VALID COMMANDS",
+    },
+    "free_guided": {
+        "commands_block": (
+            "- COMMAND GUIDE: the verbs the game understands and command templates. In the templates, "
+            "replace each placeholder with the name of something you have seen in the game: "
+            "{o} object, {c} container, {d} door, {s} supporter (table, shelf...), {k} key, "
+            "{f} food, {t} fixed thing."
+        ),
+        "command_rule": "exactly one command written following COMMAND GUIDE",
+    },
+}
+
+EMPTY_MEMORY = "(empty)"
+
+
+def validate_command_mode(mode: str) -> str:
+    if mode not in COMMAND_MODES:
+        raise ValueError(f"Modo de comandos desconocido: '{mode}'. Modos válidos: {', '.join(COMMAND_MODES)}")
+    return mode
+
+
+def build_system_prompt(mode: str) -> str:
+    return _SYSTEM_PROMPT_TEMPLATE.format(**_MODE_TEXT[validate_command_mode(mode)])
+
+
+def build_turn_message(memory_context: str, observation: str, mode: str, infos: dict[str, Any]) -> str:
+    """Arma el mensaje del turno: memoria, observación actual y comandos válidos o guía de comandos."""
+    if validate_command_mode(mode) == "admissible":
+        commands_list_str = "\n".join(f"- {cmd}" for cmd in infos["admissible_commands"])
+        commands_section = f"VALID COMMANDS:\n{commands_list_str}"
+    else:
+        templates_str = "\n".join(f"- {tpl}" for tpl in infos["command_templates"])
+        commands_section = (
+            f"COMMAND GUIDE:\nVerbs: {', '.join(infos['verbs'])}\nTemplates:\n{templates_str}"
+        )
+    return (
+        f"MEMORY:\n{memory_context or EMPTY_MEMORY}\n\n"
+        f"CURRENT OBSERVATION:\n{observation}\n\n"
+        f"{commands_section}\n\n"
+        "What is your next action?"
+    )

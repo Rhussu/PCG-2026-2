@@ -1,18 +1,16 @@
 from __future__ import annotations
 
 import re
-import time
 from typing import Any
 
 import numpy as np
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.vectorstores.in_memory import InMemoryVectorStore
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_openai import OpenAIEmbeddings
 
-from agente.base import BaseAgent
 from agente.config import AgentConfig
+from agente.llm_base import LLMAgentBase
 
 
 class LocalFallbackEmbeddings(Embeddings):
@@ -43,16 +41,7 @@ class LocalFallbackEmbeddings(Embeddings):
         return self._embed(text)
 
 
-RAG_SYSTEM_PROMPT = """You are an autonomous agent with a retrieval-augmented memory (RAG) playing an interactive text adventure game in TextWorld.
-You can retrieve relevant past memories and experiences to inform your current decision.
-
-RULES:
-1. You must select EXACTLY ONE action from the list of 'VALID COMMANDS'.
-2. Respond ONLY with the text of the chosen command, without explanations, reasoning, quotes, or additional text.
-"""
-
-
-class RAGMemoryAgent(BaseAgent):
+class RAGMemoryAgent(LLMAgentBase):
     """Agente con Memoria Avanzada (RAG - Retrieval-Augmented Generation) utilizando LangChain.
     En lugar de saturar la ventana de contexto linealmente, fragmenta e indexa semánticamente
     las observaciones, habitaciones descubiertas, objetos y acciones previas en un almacén vectorial.
@@ -64,25 +53,17 @@ class RAGMemoryAgent(BaseAgent):
             name="Agente Memoria Avanzada (RAG LangChain)",
             agent_type="rag_memory",
             description="Memoria vectorial semántica con LangChain para recuperar experiencias y hechos relevantes.",
+            config=config,
         )
-        self.config = config or AgentConfig()
         self.vector_store: InMemoryVectorStore | None = None
         self.embeddings: Embeddings | None = None
         self.total_memories_stored: int = 0
         self.last_query: str = ""
         self.last_retrieved_memories: list[dict[str, Any]] = []
+        self._init_embeddings()
 
-        # Métricas computacionales
-        self.total_prompt_tokens: int = 0
-        self.total_completion_tokens: int = 0
-        self.total_latency_ms: float = 0.0
-        self.api_calls_count: int = 0
-
-        self._llm: ChatOpenAI | None = None
-        self._init_components()
-
-    def _init_components(self) -> None:
-        # 1. Intentar inicializar embeddings remotos en 2x 4090 o usar fallback
+    def _init_embeddings(self) -> None:
+        # Intentar inicializar embeddings remotos en 2x 4090 o usar fallback
         try:
             self.embeddings = OpenAIEmbeddings(
                 base_url=self.config.embedding_base_url,
@@ -99,27 +80,12 @@ class RAGMemoryAgent(BaseAgent):
             self.embeddings = LocalFallbackEmbeddings()
             self.vector_store = InMemoryVectorStore(self.embeddings)
 
-        # 2. Inicializar cliente LLM
-        try:
-            self._llm = ChatOpenAI(
-                base_url=self.config.llm_base_url,
-                api_key=self.config.llm_api_key,
-                model=self.config.llm_model,
-                temperature=self.config.temperature,
-                max_tokens=self.config.max_tokens,
-                timeout=self.config.request_timeout,
-                max_retries=1,
-            )
-        except Exception:
-            self._llm = None
-
-    def reset(self) -> None:
+    def reset_memory(self) -> None:
         """Limpia el almacén vectorial de memoria al reiniciar la partida."""
         if self.embeddings is None:
             self.embeddings = LocalFallbackEmbeddings()
         self.vector_store = InMemoryVectorStore(self.embeddings)
         self.total_memories_stored = 0
-        self.current_step = 0
         self.last_query = ""
         self.last_retrieved_memories.clear()
 
@@ -181,13 +147,7 @@ class RAGMemoryAgent(BaseAgent):
             except Exception:
                 return []
 
-    def answer(self, observation: str, valid_commands: list[str]) -> str:
-        self.current_step += 1
-        t_start = time.time()
-
-        if not valid_commands:
-            return "look"
-
+    def build_memory_context(self, observation: str) -> str:
         # 1. Almacenar la nueva observación recibida en la memoria RAG (en inglés para el modelo)
         self._store_experience(
             text=f"Turn {self.current_step}: {observation}",
@@ -196,88 +156,21 @@ class RAGMemoryAgent(BaseAgent):
 
         # 2. Recuperar recuerdos afines usando la observación actual como consulta
         recalled = self._retrieve_relevant_memories(observation)
-        if recalled:
-            recalled_context = "\n".join(f"- Memory {i+1}: {mem}" for i, mem in enumerate(recalled))
-        else:
-            recalled_context = "(No relevant memories retrieved yet; beginning of exploration)."
+        if not recalled:
+            return ""
+        lines = ["Retrieved memories (most relevant first):"]
+        lines.extend(f"- Memory {i+1}: {mem}" for i, mem in enumerate(recalled))
+        return "\n".join(lines)
 
-        # 3. Formular prompt enriquecido con contexto RAG (estrictamente en inglés para el modelo)
-        commands_list_str = "\n".join(f"- {cmd}" for cmd in valid_commands)
-        user_message_content = (
-            f"RELEVANT RETRIEVED MEMORIES (RAG Memory):\n{recalled_context}\n\n"
-            f"CURRENT OBSERVATION:\n{observation}\n\n"
-            f"VALID COMMANDS (choose exactly one):\n{commands_list_str}\n\n"
-            f"Based on your memories and current observation, what is your exact next action?"
-        )
-
-        messages: list[BaseMessage] = [
-            SystemMessage(content=RAG_SYSTEM_PROMPT),
-            HumanMessage(content=user_message_content),
-        ]
-
-        raw_action = ""
-        prompt_tokens = 0
-        completion_tokens = 0
-
-        try:
-            if self._llm is None:
-                self._init_components()
-
-            if self._llm is None:
-                raise RuntimeError(
-                    f"No se pudo inicializar el cliente LLM para el modelo '{self.config.llm_model}' en {self.config.llm_base_url}"
-                )
-
-            self.api_calls_count += 1
-            response = self._llm.invoke(messages)
-            raw_action = str(response.content)
-
-            meta = getattr(response, "response_metadata", {}) or {}
-            usage = meta.get("token_usage") or getattr(response, "usage_metadata", None) or {}
-            if isinstance(usage, dict):
-                prompt_tokens = usage.get("prompt_tokens") or usage.get("input_tokens") or 0
-                completion_tokens = usage.get("completion_tokens") or usage.get("output_tokens") or 0
-            else:
-                prompt_tokens = sum(len(m.content) for m in messages) // 4
-                completion_tokens = len(raw_action) // 4
-
-        except Exception as exc:
-            # Sin fallbacks: ante cualquier caída del modelo se levanta error para terminar el test inmediatamente
-            raise RuntimeError(
-                f"Error crítico en el modelo LLM '{self.config.llm_model}' ({self.config.llm_base_url}): {exc}"
-            ) from exc
-
-        elapsed_ms = (time.time() - t_start) * 1000.0
-        self.total_prompt_tokens += prompt_tokens
-        self.total_completion_tokens += completion_tokens
-        self.total_latency_ms += elapsed_ms
-
-        chosen_action = self.clean_and_match_command(raw_action, valid_commands)
-
-        # 4. Almacenar también la acción tomada en el almacén de memoria episódica (en inglés para el modelo)
+    def observe(self, observation: str, action: str, result: str) -> None:
+        # Almacenar la acción tomada en el almacén de memoria episódica (en inglés para el modelo)
         self._store_experience(
-            text=f"At turn {self.current_step}, executed action '{chosen_action}' after observation: {observation[:120]}...",
+            text=f"At turn {self.current_step}, executed action '{action}' after observation: {observation[:120]}...",
             category="action_decision",
         )
 
-        return chosen_action
-
-    def get_metrics(self) -> dict[str, Any]:
-        total_tokens = self.total_prompt_tokens + self.total_completion_tokens
-        avg_latency = (
-            round(self.total_latency_ms / max(1, self.api_calls_count or self.current_step), 1)
-        )
-        return {
-            "prompt_tokens": self.total_prompt_tokens,
-            "completion_tokens": self.total_completion_tokens,
-            "total_tokens": total_tokens,
-            "avg_inference_latency_ms": avg_latency,
-            "api_calls": self.api_calls_count,
-            "estimated_cost_usd": 0.0,
-            "total_memories_indexed": self.total_memories_stored,
-            "status": "online",
-            "is_mock": False,
-        }
+    def extra_metrics(self) -> dict[str, Any]:
+        return {"total_memories_indexed": self.total_memories_stored}
 
     def get_representation(self) -> dict[str, Any]:
         """Devuelve la representación vectorial detallada, estructurada y topológica de la memoria RAG."""

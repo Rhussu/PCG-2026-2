@@ -31,6 +31,7 @@ class ChatController(QObject):
         self.env_id = None
         self.current_obs = ""
         self.valid_commands: list[str] = []
+        self.current_infos: dict = {}
         self.done = False
 
         self.set_agent(agent_type, agent_config)
@@ -86,6 +87,8 @@ class ChatController(QObject):
         if request_infos is None:
             request_infos = EnvInfos(
                 admissible_commands=True,
+                verbs=True,
+                command_templates=True,
                 location=True,
                 facts=True,
             )
@@ -123,6 +126,7 @@ class ChatController(QObject):
         # Solo limpiamos el texto original
         self.current_obs = self._clean_obs(obs)
         self.valid_commands = infos.get("admissible_commands", ["look"])
+        self.current_infos = infos
         self.done = False
         self.graph_controller.update_map(infos)
 
@@ -172,7 +176,7 @@ class ChatController(QObject):
             self.add_game_message("El juego ya terminó.")
             return
 
-        action = self.agente.answer(self.current_obs, self.valid_commands)
+        action = self.agente.answer(self.current_obs, self.current_infos)
         self.add_action_message(action)
 
         obs, reward, self.done, infos = self.env.step(action)
@@ -180,6 +184,7 @@ class ChatController(QObject):
         
         self.current_obs = self._clean_obs(obs)
         self.valid_commands = infos.get("admissible_commands", ["look"])
+        self.current_infos = infos
         self.graph_controller.update_map(infos)
 
         self.add_game_message(self.current_obs)

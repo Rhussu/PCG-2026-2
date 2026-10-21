@@ -53,9 +53,9 @@ def test_connection() -> int:
 
         # 2. Probar extracción de comando y razonamiento
         print("\n[2/3] Probando sanitizador de comandos y razonamiento <think>...")
-        matched_cmd = BaseAgent.clean_and_match_command(raw_output, ["look", "inventory"])
+        matched_cmd, parse_status = BaseAgent.match_command(raw_output, ["look", "inventory"])
         reasoning = BaseAgent.extract_reasoning(raw_output)
-        print(f"  🎯 Comando extraído con éxito: '{matched_cmd}'")
+        print(f"  🎯 Comando extraído: '{matched_cmd}' (parse_status: {parse_status})")
         if reasoning:
             res_preview = reasoning[:120] + "..." if len(reasoning) > 120 else reasoning
             print(f"  💭 Razonamiento detectado: '{res_preview}'")

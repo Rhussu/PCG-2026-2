@@ -60,7 +60,7 @@ def create_agent(agent_type: str = "random", config: AgentConfig | dict[str, Any
         return RAGMemoryAgent(config=cfg)
 
     elif agent_type_clean in {"random", "aleatorio", "baseline"}:
-        return RandomAgent()
+        return RandomAgent(config=cfg)
 
     # Sin fallback: un tipo desconocido no debe convertirse silenciosamente en el baseline
     valid_ids = ", ".join(a["id"] for a in AVAILABLE_AGENTS)

@@ -1505,6 +1505,8 @@ class ConfigPanel(QWidget):
 
         request_infos = EnvInfos(
             admissible_commands=True,
+            verbs=True,
+            command_templates=True,
             location=True,
             facts=True,
             description=self.chk_description.isChecked(),
@@ -1669,6 +1671,8 @@ class ConfigPanel(QWidget):
 
         request_infos = EnvInfos(
             admissible_commands=True,
+            verbs=True,
+            command_templates=True,
             location=True,
             facts=True,
             description=req_dict.get("description", True),

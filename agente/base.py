@@ -14,11 +14,13 @@ class BaseAgent(ABC):
         self.agent_type = agent_type
         self.description = description
         self.current_step: int = 0
+        # Traza de la última decisión (salida del modelo, parseo, tokens, latencia); None si no aplica
+        self.last_trace: dict[str, Any] | None = None
 
     @abstractmethod
-    def answer(self, observation: str, valid_commands: list[str]) -> str:
-        """Dado el texto de observación del entorno y la lista de comandos válidos,
-        retorna el comando exacto a ejecutar.
+    def answer(self, observation: str, infos: dict[str, Any]) -> str:
+        """Dado el texto de observación y los infos del entorno (admissible_commands, verbs,
+        command_templates...), retorna el comando a ejecutar.
         """
         pass
 
@@ -56,72 +58,59 @@ class BaseAgent(ABC):
         return None
 
     @staticmethod
-    def clean_and_match_command(raw_text: str, valid_commands: list[str]) -> str:
-        """Limpia la respuesta generada por el LLM y la mapea estrictamente a un comando válido.
-        Soporta modelos de razonamiento (como qwen3:32b o deepseek-r1) eliminando bloques <think>...</think>.
-        """
-        if not valid_commands:
-            return "look"
-
-        if not raw_text:
-            return valid_commands[0]
-
-        # 0. Eliminar bloques de razonamiento/pensamiento de Qwen3 / DeepSeek
-        cleaned = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL).strip()
-        if not cleaned:
-            # Si el modelo no cerró la etiqueta o sólo emitió think, remover la etiqueta de apertura
-            cleaned = re.sub(r"</?think>", "", raw_text, flags=re.IGNORECASE).strip()
-
-        # 1. Limpieza básica de comillas, saltos de línea y puntos
-        cleaned = cleaned.strip("'\"`").strip()
-        lines = [line.strip().strip("'\"`").strip() for line in cleaned.split("\n") if line.strip()]
-        if not lines:
-            return valid_commands[0]
-
-        # 2. Revisión de coincidencia directa en cualquiera de las líneas
-        # (por si el LLM emitió un saludo o cabecera y el comando en una línea siguiente)
-        valid_lower_map = {cmd.lower(): cmd for cmd in valid_commands}
-        for line in lines:
-            line_clean = re.sub(
-                r"^(action|command|comando|i choose|i will|execute|run)\s*:\s*",
-                "",
-                line,
-                flags=re.IGNORECASE,
-            ).strip().strip("'\"`").strip()
-            if line_clean.endswith("."):
-                line_clean = line_clean[:-1].strip()
-
-            if line_clean.lower() in valid_lower_map:
-                return valid_lower_map[line_clean.lower()]
-
-        # 3. Analizar la primera línea candidata
-        candidate = lines[0]
-        candidate = re.sub(
+    def _strip_command_text(text: str) -> str:
+        """Quita prefijos tipo 'Action:', comillas y el punto final de una línea candidata."""
+        text = re.sub(
             r"^(action|command|comando|i choose|i will|execute|run)\s*:\s*",
             "",
-            candidate,
+            text.strip().strip("'\"`").strip(),
             flags=re.IGNORECASE,
         ).strip().strip("'\"`").strip()
-        if candidate.endswith("."):
-            candidate = candidate[:-1].strip()
+        if text.endswith("."):
+            text = text[:-1].strip()
+        return text
 
+    @staticmethod
+    def match_command(raw_text: str, valid_commands: list[str]) -> tuple[str, str]:
+        """Mapea la salida del LLM a un comando válido y retorna (comando, parse_status).
+        parse_status: 'exact' si el texto completo es el comando, 'fuzzy' si hubo que extraerlo o
+        aproximarlo, 'unmatched' si no calza con ninguno (se retorna el texto limpio tal cual, sin fallback).
+        Elimina bloques <think>...</think> de modelos de razonamiento (qwen3, deepseek-r1).
+        """
+        cleaned = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL).strip()
+        if not cleaned:
+            # Si el modelo no cerró la etiqueta o sólo emitió think, remover la etiqueta de apertura
+            cleaned = re.sub(r"</?think>", "", raw_text or "", flags=re.IGNORECASE).strip()
+
+        lines = [BaseAgent._strip_command_text(line) for line in cleaned.split("\n") if line.strip()]
+        lines = [line for line in lines if line]
+        if not lines:
+            return "", "unmatched"
+
+        valid_lower_map = {cmd.lower(): cmd for cmd in valid_commands}
+
+        # 1. El texto completo es el comando (ignorando mayúsculas, comillas, prefijo y punto final)
+        if len(lines) == 1 and lines[0].lower() in valid_lower_map:
+            return valid_lower_map[lines[0].lower()], "exact"
+
+        # 2. El comando está en alguna línea (por si el LLM emitió un saludo o cabecera antes)
+        for line in lines:
+            if line.lower() in valid_lower_map:
+                return valid_lower_map[line.lower()], "fuzzy"
+
+        candidate = lines[0]
         candidate_lower = candidate.lower()
-        if candidate_lower in valid_lower_map:
-            return valid_lower_map[candidate_lower]
 
-        # 4. Coincidencia por contención (ej. si el LLM dijo "take the brass key" y el comando es "take brass key")
+        # 3. Coincidencia por contención (ej. "take the brass key" frente a "take brass key")
         for cmd in valid_commands:
             cmd_lower = cmd.lower()
             if cmd_lower in candidate_lower or candidate_lower in cmd_lower:
-                return cmd
+                return cmd, "fuzzy"
 
-        # 5. Coincidencia difusa (difflib)
-        matches = difflib.get_close_matches(candidate_lower, [c.lower() for c in valid_commands], n=1, cutoff=0.6)
+        # 4. Coincidencia difusa (difflib)
+        matches = difflib.get_close_matches(candidate_lower, list(valid_lower_map), n=1, cutoff=0.6)
         if matches:
-            best_match = matches[0]
-            for cmd in valid_commands:
-                if cmd.lower() == best_match:
-                    return cmd
+            return valid_lower_map[matches[0]], "fuzzy"
 
-        # 6. Fallback seguro al primer comando válido
-        return valid_commands[0]
+        # 5. Sin coincidencia: el texto va tal cual al entorno y cuenta como acción inválida
+        return candidate, "unmatched"

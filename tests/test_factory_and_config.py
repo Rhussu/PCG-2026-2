@@ -57,3 +57,25 @@ def test_from_dict_ignores_unknown_and_none_values():
 def test_to_dict_masks_api_key():
     assert AgentConfig(llm_api_key="secreto").to_dict()["llm_api_key"] == "***"
     assert AgentConfig(llm_api_key="EMPTY").to_dict()["llm_api_key"] == "EMPTY"
+
+
+def test_unknown_command_mode_raises():
+    with pytest.raises(ValueError, match="Modo de comandos"):
+        AgentConfig(command_mode="libre")
+
+
+def test_random_agent_is_reproducible_with_seed():
+    infos = {"admissible_commands": [f"cmd {i}" for i in range(20)]}
+    a, b = create_agent("random", {"agent_seed": 7}), create_agent("random", {"agent_seed": 7})
+    assert [a.answer("obs", infos) for _ in range(10)] == [b.answer("obs", infos) for _ in range(10)]
+    assert a.get_metrics()["seed"] == 7
+
+
+def test_random_agent_generates_and_records_a_seed():
+    agent = create_agent("random")
+    assert isinstance(agent.get_metrics()["seed"], int)
+
+
+def test_random_agent_rejects_free_guided():
+    with pytest.raises(ValueError, match="admissible"):
+        create_agent("random", {"command_mode": "free_guided"})

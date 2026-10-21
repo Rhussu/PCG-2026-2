@@ -4,6 +4,7 @@ import random
 from typing import Any
 
 from agente.base import BaseAgent
+from agente.config import AgentConfig
 
 
 class RandomAgent(BaseAgent):
@@ -11,23 +12,27 @@ class RandomAgent(BaseAgent):
     entre los comandos admisibles. Sirve como control para comparar el rendimiento de LLMs.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, config: AgentConfig | None = None) -> None:
         super().__init__(
             name="Agente Aleatorio (Baseline)",
             agent_type="random",
             description="Elige comandos al azar entre las opciones admisibles. Control de referencia.",
         )
+        self.config = config or AgentConfig()
+        if self.config.command_mode != "admissible":
+            raise ValueError("El agente aleatorio solo funciona en modo 'admissible' (necesita la lista de comandos).")
+        # La seed se fija una vez por sesión: reset() no la reinicia, así cada partida es distinta pero reproducible
+        self.seed: int = self.config.agent_seed if self.config.agent_seed is not None else random.randrange(2**32)
+        self._rng = random.Random(self.seed)
         self.decisions_count: int = 0
 
-    def answer(self, observation: str, valid_commands: list[str]) -> str:
+    def answer(self, observation: str, infos: dict[str, Any]) -> str:
+        valid_commands = infos.get("admissible_commands")
+        if not valid_commands:
+            raise ValueError("El agente aleatorio necesita admissible_commands en los infos del entorno (EnvInfos).")
         self.current_step += 1
         self.decisions_count += 1
-
-        if not valid_commands:
-            return "look"
-
-        comando = random.choice(valid_commands)
-        return comando
+        return self._rng.choice(valid_commands)
 
     def reset(self) -> None:
         self.current_step = 0
@@ -38,9 +43,11 @@ class RandomAgent(BaseAgent):
             "prompt_tokens": 0,
             "completion_tokens": 0,
             "total_tokens": 0,
+            "total_latency_ms": 0.0,
             "avg_inference_latency_ms": 0.0,
             "api_calls": 0,
             "estimated_cost_usd": 0.0,
+            "seed": self.seed,
             "status": "ready",
             "is_mock": False,
         }

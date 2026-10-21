@@ -179,6 +179,8 @@ class TestRunnerEngine:
 
                 req = EnvInfos(
                     admissible_commands=True,
+                    verbs=True,
+                    command_templates=True,
                     location=True,
                     facts=True,
                     won=True,
@@ -201,7 +203,7 @@ class TestRunnerEngine:
                 clean_obs = clean_observation(obs)
                 local_gc.update_map(infos)
 
-                transcript: list[dict[str, str]] = [
+                transcript: list[dict[str, Any]] = [
                     {"role": "agent", "text": clean_obs}
                 ]
 
@@ -220,9 +222,11 @@ class TestRunnerEngine:
                     if self.on_step_progress:
                         self.on_step_progress(it, step_count, self.max_steps)
 
-                    valid_cmds = infos.get("admissible_commands", ["look"])
-                    action = agent.answer(clean_obs, valid_cmds)
-                    transcript.append({"role": "user", "text": action})
+                    action = agent.answer(clean_obs, infos)
+                    entry: dict[str, Any] = {"role": "user", "text": action}
+                    if agent.last_trace is not None:
+                        entry["trace"] = agent.last_trace
+                    transcript.append(entry)
 
                     obs, reward, done, infos = env.step(action)
                     clean_obs = clean_observation(obs)
@@ -354,6 +358,8 @@ class TestRunnerEngine:
                 "agent_type": self.agent_type,
                 "agent_name": agent.name,
                 "agent_config": self.agent_config,
+                # Configuración realmente usada (incluye lo que vino de .env, como command_mode)
+                "agent_effective_config": agent.config.to_dict(),
                 "mode": self.mode,
                 "world_config": self.world_config,
                 "test_config": self.test_config,

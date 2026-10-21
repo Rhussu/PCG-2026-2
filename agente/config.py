@@ -45,6 +45,16 @@ class AgentConfig:
         default_factory=lambda: os.getenv("EMBEDDING_MODEL", "bge-m3:latest")
     )
 
+    # Modo de comandos: "admissible" (lista de comandos válidos) o "free_guided" (texto libre con verbos y plantillas)
+    command_mode: str = field(
+        default_factory=lambda: os.getenv("COMMAND_MODE", "admissible")
+    )
+
+    # Seed del agente (solo la usa el agente aleatorio); si es None se genera una y queda registrada
+    agent_seed: int | None = field(
+        default_factory=lambda: int(os.environ["AGENT_SEED"]) if os.getenv("AGENT_SEED") else None
+    )
+
     # Memoria Clásica (Historial): número de turnos (pares observación-acción) a retener
     classic_history_window: int = field(
         default_factory=lambda: int(os.getenv("CLASSIC_HISTORY_WINDOW", "10"))
@@ -54,6 +64,11 @@ class AgentConfig:
     rag_top_k: int = field(
         default_factory=lambda: int(os.getenv("RAG_TOP_K", "4"))
     )
+
+    def __post_init__(self) -> None:
+        from agente.prompts import validate_command_mode
+
+        validate_command_mode(self.command_mode)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> AgentConfig:
@@ -71,6 +86,8 @@ class AgentConfig:
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
             "request_timeout": self.request_timeout,
+            "command_mode": self.command_mode,
+            "agent_seed": self.agent_seed,
             "classic_history_window": self.classic_history_window,
             "rag_top_k": self.rag_top_k,
             "embedding_base_url": self.embedding_base_url,
