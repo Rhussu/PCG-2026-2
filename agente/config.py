@@ -24,8 +24,13 @@ class AgentConfig:
     llm_model: str = field(
         default_factory=lambda: os.getenv("LLM_MODEL", "qwen3:32b")
     )
+    # Muestreo recomendado por Qwen con thinking (decodificación casi greedy provoca repeticiones);
+    # top_k no se manda: queda el del modelo en Ollama (20 en qwen3)
     temperature: float = field(
-        default_factory=lambda: float(os.getenv("LLM_TEMPERATURE", "0.1"))
+        default_factory=lambda: float(os.getenv("LLM_TEMPERATURE", "0.6"))
+    )
+    top_p: float = field(
+        default_factory=lambda: float(os.getenv("LLM_TOP_P", "0.95"))
     )
     max_tokens: int = field(
         default_factory=lambda: int(os.getenv("LLM_MAX_TOKENS", "8192"))
@@ -84,6 +89,7 @@ class AgentConfig:
             "llm_api_key": self.llm_api_key if self.llm_api_key == "EMPTY" else "***",
             "llm_model": self.llm_model,
             "temperature": self.temperature,
+            "top_p": self.top_p,
             "max_tokens": self.max_tokens,
             "request_timeout": self.request_timeout,
             "command_mode": self.command_mode,

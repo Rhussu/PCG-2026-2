@@ -79,3 +79,10 @@ def test_random_agent_generates_and_records_a_seed():
 def test_random_agent_rejects_free_guided():
     with pytest.raises(ValueError, match="admissible"):
         create_agent("random", {"command_mode": "free_guided"})
+
+
+def test_sampling_parameters_reach_the_llm_client():
+    agent = create_agent("classic_memory", {**OFFLINE, "temperature": 0.6, "top_p": 0.95})
+    assert agent._llm.temperature == 0.6
+    assert agent._llm.top_p == 0.95
+    assert agent.config.to_dict()["top_p"] == 0.95

@@ -62,6 +62,7 @@ class LLMAgentBase(BaseAgent):
             api_key=self.config.llm_api_key,
             model=self.config.llm_model,
             temperature=self.config.temperature,
+            top_p=self.config.top_p,
             max_tokens=self.config.max_tokens,
             timeout=self.config.request_timeout,
             max_retries=1,
