@@ -48,6 +48,11 @@ class BaseAgent(ABC):
         """Retorna la estructura y estado de la información almacenada en memoria/representación interna del agente."""
         pass
 
+    def get_representation_summary(self) -> dict[str, Any]:
+        """Resumen liviano de la representación (tipo, nombre y estadísticas) para el JSON de cada partida."""
+        full = self.get_representation()
+        return {key: full[key] for key in ("type", "agent_type", "name", "stats") if key in full}
+
     def get_info(self) -> dict[str, Any]:
         """Retorna metadatos identificativos del agente."""
         return {

@@ -39,6 +39,15 @@ def clean_observation(obs: str) -> str:
     return "\n".join(cleaned).strip()
 
 
+def storable_trace(trace: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Traza sin el razonamiento del modelo (es lo que más pesa en el JSON); se guarda solo su largo."""
+    if trace is None:
+        return None
+    stored = {key: value for key, value in trace.items() if key != "reasoning"}
+    stored["reasoning_chars"] = len(trace.get("reasoning") or "")
+    return stored
+
+
 def agent_infos(infos: dict[str, Any]) -> dict[str, Any]:
     """Filtra los infos del entorno y deja solo los que el agente puede ver."""
     return {key: infos[key] for key in AGENT_INFO_KEYS if key in infos}
@@ -105,7 +114,7 @@ class Episode:
         in_admissible = action in self.infos.get("admissible_commands", [])
         entry: dict[str, Any] = {"role": "user", "text": action, "in_admissible": in_admissible}
         if self.agent.last_trace is not None:
-            entry["trace"] = self.agent.last_trace
+            entry["trace"] = storable_trace(self.agent.last_trace)
         self.transcript.append(entry)
 
         obs, _, done, self.infos = self.env.step(action)
@@ -133,7 +142,7 @@ class Episode:
             self.probes.append({
                 "step": self.steps,
                 **score_probe(probe, answer),
-                "trace": getattr(self.agent, "last_probe_trace", None),
+                "trace": storable_trace(getattr(self.agent, "last_probe_trace", None)),
             })
 
     def run(

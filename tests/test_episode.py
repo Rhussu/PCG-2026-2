@@ -105,3 +105,12 @@ def test_rooms_and_admissibility_are_recorded_per_step():
     actions = [e for e in episode.transcript if e["role"] == "user"]
     # El agente aleatorio siempre elige de la lista
     assert all(e["in_admissible"] for e in actions)
+
+
+def test_stored_traces_drop_the_reasoning_but_keep_its_length():
+    from experiments.episode import storable_trace
+
+    trace = {"command": "go north", "reasoning": "I should explore north.", "tool_called": True}
+    assert storable_trace(trace) == {"command": "go north", "tool_called": True, "reasoning_chars": 23}
+    assert storable_trace({"command": "look", "reasoning": None})["reasoning_chars"] == 0
+    assert storable_trace(None) is None

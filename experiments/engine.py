@@ -29,6 +29,9 @@ def new_session_id() -> str:
     return f"{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(2)}"
 
 
+# Cuánto de la representación de la memoria se guarda por partida
+REPRESENTATION_MODES = ("summary", "full")
+
 # Desafíos de TextWorld que se configuran con un nivel
 LEVELED_CHALLENGES = {"tw-treasure_hunter", "tw-coin_collector"}
 
@@ -132,6 +135,11 @@ class TestRunnerEngine:
         self.step_delay_ms: int = int(self.test_config.get("step_delay_ms", 0))
         # Sondeos de memoria cada N pasos y al final (0 = sin sondeos)
         self.probe_every: int = int(self.test_config.get("probe_every", 10))
+        # "summary": cada partida guarda solo un resumen de la representación de la memoria;
+        # "full": además escribe la representación completa en un archivo aparte
+        self.representation: str = self.test_config.get("representation", "summary")
+        if self.representation not in REPRESENTATION_MODES:
+            raise ValueError(f"'representation' debe ser uno de {REPRESENTATION_MODES}, no '{self.representation}'.")
 
         # Callbacks opcionales de reporte
         self.on_test_started = on_test_started
@@ -312,7 +320,7 @@ class TestRunnerEngine:
         else:
             status_text = "Interrumpido"
 
-        return {
+        data = {
             "iteration": it,
             "game_seed": self._game_seed(it),
             "game_file": episode.game_file,
@@ -336,8 +344,19 @@ class TestRunnerEngine:
             "probe_summary": summarize_probes(episode.probes) if agent.supports_probes and self.probe_every > 0 else None,
             "transcript": episode.transcript,
             "map_snapshot": episode.graph.get_snapshot(),
-            "representation_snapshot": agent.get_representation(),
+            "representation_summary": agent.get_representation_summary(),
         }
+        if self.representation == "full":
+            data["representation_file"] = self._save_representation(it, agent)
+        return data
+
+    def _save_representation(self, it: int, agent: BaseAgent) -> str:
+        """Escribe la representación completa de la memoria junto al JSON de la sesión y retorna su ruta."""
+        base = os.path.splitext(self.session_data["saved_filepath"])[0]
+        path = f"{base}.it{it}.representation.json"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(agent.get_representation(), f, ensure_ascii=False, indent=2)
+        return path
 
     def _summary(self, results: list[dict], total_elapsed: float) -> dict:
         """Resumen de la sesión calculado solo con las partidas completas."""

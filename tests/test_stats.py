@@ -31,7 +31,7 @@ def session(won: bool, steps: int, probe_mean: float | None) -> dict:
     if probe_mean is not None:
         probes = {"mean_score": probe_mean, "final_mean_score": probe_mean, "by_type": {}}
     return {"iterations": [{
-        "won": won, "steps": steps, "score": int(won), "max_score": 1, "rooms_discovered": 3,
+        "won": won, "lost": not won, "steps": steps, "score": int(won), "max_score": 1, "rooms_discovered": 3,
         "metrics": {
             "loops": {"loop_flag": False, "max_room_visits": 2, "repeated_actions": 0},
             "invalid_actions": {"outside_admissible_rate": 0.0, "env_rejection_rate": 0.1},
@@ -72,6 +72,7 @@ def test_cells_and_aggregates(matrix_dir):
     classic = next(c for c in stats["cells"] if c["agent"] == "classic_memory")
     assert classic["n_games"] == 2
     assert classic["metrics"]["won"]["mean"] == 1.0
+    assert classic["metrics"]["steps_won"]["mean"] == 10.0
     assert classic["metrics"]["probe_mean"]["mean"] == pytest.approx(0.65)
     random_cell = next(c for c in stats["cells"] if c["agent"] == "random")
     # Random no se sondea: la métrica no aparece en vez de contarse como 0
@@ -87,6 +88,9 @@ def test_paired_differences_use_shared_worlds_and_random_as_reference(matrix_dir
     assert pair["n_worlds"] == 2
     assert pair["metrics"]["won"]["mean"] == 1.0
     assert pair["metrics"]["steps"]["mean"] == -10.0
+    assert pair["metrics"]["lost"]["mean"] == -1.0
+    # Random nunca gana: no hay mundos ganados por ambos para comparar la eficiencia
+    assert "steps_won" not in pair["metrics"]
     assert "probe_mean" not in pair["metrics"]
     assert stats["paired_cells"][0]["level"] == 1
 

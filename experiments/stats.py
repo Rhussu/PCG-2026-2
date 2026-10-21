@@ -36,7 +36,10 @@ def game_metrics(session: dict) -> dict[str, float | None]:
     api_calls = agent.get("api_calls", 0)
     return {
         "won": float(it["won"]),
+        "lost": float(it["lost"]),
         "steps": float(it["steps"]),
+        # Pasos solo de las partidas ganadas (eficiencia): en una derrota temprana "menos pasos" no es mejor
+        "steps_won": float(it["steps"]) if it["won"] else None,
         "score_norm": it["score"] / it["max_score"] if it["max_score"] else None,
         "rooms_discovered": float(it["rooms_discovered"]),
         "probe_mean": probes["mean_score"] if probes else None,
@@ -58,7 +61,7 @@ def game_metrics(session: dict) -> dict[str, float | None]:
 
 # Métricas de game_metrics, en el orden en que se reportan
 METRICS = (
-    "won", "steps", "score_norm", "rooms_discovered", "probe_mean", "probe_final", "probe_where_is",
+    "won", "lost", "steps", "steps_won", "score_norm", "rooms_discovered", "probe_mean", "probe_final", "probe_where_is",
     "probe_direction", "probe_inventory", "loop_flag", "max_room_visits", "repeated_actions",
     "outside_admissible_rate", "env_rejection_rate", "prompt_tokens", "completion_tokens", "probe_tokens",
     "decision_latency_ms",

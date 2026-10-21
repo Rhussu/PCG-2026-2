@@ -176,3 +176,27 @@ def test_same_seed_reproduces_the_same_world(run_challenge):
     second = run_challenge(seed=7, iterations=1)
     assert first["session_id"] != second["session_id"]
     assert first["iterations"][0]["transcript"][0] == second["iterations"][0]["transcript"][0]
+
+
+def test_games_store_only_a_representation_summary_by_default(run_engine):
+    data, _ = run_engine(FailingAgent())
+    it = data["iterations"][0]
+    assert "representation_snapshot" not in it and "representation_file" not in it
+    assert it["representation_summary"]["agent_type"] == "random"
+    assert "stats" in it["representation_summary"]
+
+
+def test_full_representation_is_written_apart(run_engine):
+    def setup(engine):
+        engine.representation = "full"
+
+    data, _ = run_engine(FailingAgent(), setup)
+    paths = [it["representation_file"] for it in data["iterations"]]
+    assert [os.path.basename(p).split(".")[-3] for p in paths] == ["it1", "it2", "it3"]
+    with open(paths[0], encoding="utf-8") as f:
+        assert json.load(f)["description"]
+
+
+def test_unknown_representation_mode_is_rejected():
+    with pytest.raises(ValueError, match="representation"):
+        engine_module.TestRunnerEngine(mode="file", world_config={}, test_config={"representation": "todo"})

@@ -38,6 +38,7 @@ def config(**matrix_changes):
         (config(agents=["random", "abm"]), "Agentes desconocidos"),
         (config(command_modes=["libre"]), "'command_modes'"),
         (config(max_steps=0), "'max_steps'"),
+        (config(representation="todo"), "'representation'"),
         ({**BASE, "agent_config": {"llm_model": "qwen3:32b"}}, "no puede fijar"),
     ],
 )

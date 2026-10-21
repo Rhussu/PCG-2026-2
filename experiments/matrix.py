@@ -13,6 +13,7 @@ from agente.factory import get_available_agents
 from agente.prompts import COMMAND_MODES
 from experiments.engine import (
     LEVELED_CHALLENGES,
+    REPRESENTATION_MODES,
     RUNS_DIR,
     TestRunnerEngine,
     compile_game,
@@ -81,6 +82,9 @@ def validate_matrix_config(cfg: dict) -> dict:
     probe_every = matrix.get("probe_every", 10)
     if not isinstance(probe_every, int) or probe_every < 0:
         errors.append("'probe_every' debe ser un entero no negativo (0 = sin sondeos).")
+
+    if matrix.get("representation", "summary") not in REPRESENTATION_MODES:
+        errors.append(f"'representation' debe ser uno de {REPRESENTATION_MODES}.")
 
     agent_config = cfg.get("agent_config", {})
     if not isinstance(agent_config, dict):
@@ -253,6 +257,7 @@ class MatrixRunner:
                 "num_iterations": 1,
                 "probe_every": cfg["matrix"].get("probe_every", 10),
                 "probe_seed": run["seed"],
+                "representation": cfg["matrix"].get("representation", "summary"),
             },
             max_steps=cfg["matrix"]["max_steps"],
             agent_type=run["agent"],
