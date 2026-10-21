@@ -38,7 +38,10 @@ def test_missing_agent_defaults_to_random():
     assert cfg["agent_config"] == {}
 
 
-@pytest.mark.parametrize("path", sorted(glob.glob("test_configs/*.json")))
+MATRIX_CONFIGS = sorted(glob.glob("test_configs/matrix*.json"))
+
+
+@pytest.mark.parametrize("path", sorted(set(glob.glob("test_configs/*.json")) - set(MATRIX_CONFIGS)))
 def test_bundled_configs_use_single_schema(path):
     cfg = load_test_configuration(path)
     assert cfg["agent_type"] in VALID_AGENT_IDS

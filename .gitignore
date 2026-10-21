@@ -32,6 +32,7 @@ htmlcov/
 *.sqlite3
 *.db
 test_results/*.json
+test_results/matrix_*/
 tw/test_*
 tw/runs/
 

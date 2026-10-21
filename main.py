@@ -97,7 +97,33 @@ def run_gui() -> int:
     return app.exec()
 
 
+def run_matrix_cli(argv: list[str]) -> int:
+    """Subcomando `matrix`: crea una matriz de experimentos desde una config o reanuda una existente."""
+    parser = argparse.ArgumentParser(
+        prog="main.py matrix",
+        description="Runner de matriz: desafíos × niveles × seeds × modelos × agentes × modos de comandos.",
+    )
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("config", nargs="?", help="Config JSON de la matriz (ver test_configs/matrix_example.json).")
+    group.add_argument("--resume", metavar="DIR", help="Reanuda la matriz guardada en DIR (test_results/matrix_<id>).")
+    args = parser.parse_args(argv)
+
+    from experiments.cli import run_matrix
+
+    try:
+        run_matrix(config_path=args.config, resume_dir=args.resume)
+        return 0
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        print(f"\n[ERROR] {exc}", file=sys.stderr)
+        return 1
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "matrix":
+        return run_matrix_cli(sys.argv[2:])
+
     parser = argparse.ArgumentParser(
         description="TextWorld Agent Platform - Interfaz Gráfica y Benchmark Headless CLI"
     )

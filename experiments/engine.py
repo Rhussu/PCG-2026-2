@@ -27,6 +27,64 @@ def new_session_id() -> str:
     return f"{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(2)}"
 
 
+# Desafíos de TextWorld que se configuran con un nivel
+LEVELED_CHALLENGES = {"tw-treasure_hunter", "tw-coin_collector"}
+
+
+def game_filename(mode: str, world_config: dict, seed: int | None) -> str:
+    """Nombre del archivo compilado. Nunca empieza con "tw-": Jericho trata esos archivos como juegos
+    soportados y llena infos["location"] con sus objetos internos, lo que rompe el mapa de GraphController.
+    """
+    if mode == "challenge":
+        challenge = world_config.get("challenge_type", "tw-treasure_hunter")
+        level = f"_L{world_config['level']}" if challenge in LEVELED_CHALLENGES and "level" in world_config else ""
+        return f"{challenge.removeprefix('tw-')}{level}_seed{seed}.z8"
+    return f"custom_seed{seed}.z8"
+
+
+def compile_game(mode: str, world_config: dict, seed: int | None, games_dir: str) -> str:
+    """Compila un juego "custom" o "challenge" con esa seed dentro de games_dir y retorna la ruta del .z8."""
+    if mode not in {"custom", "challenge"}:
+        raise ValueError(f"Modo desconocido: {mode}")
+
+    opts = tw_gen.GameOptions()
+    opts.seeds = seed
+    opts.force_recompile = True
+    opts.grammar.only_last_action = world_config.get("only_last_action", False)
+    opts.path = os.path.abspath(os.path.join(games_dir, game_filename(mode, world_config, seed)))
+    os.makedirs(os.path.dirname(opts.path), exist_ok=True)
+
+    if mode == "custom":
+        opts.nb_rooms = world_config["nb_rooms"]
+        opts.nb_objects = world_config["nb_objects"]
+        opts.quest_length = world_config["quest_length"]
+        opts.quest_breadth = world_config["quest_breadth"]
+        opts.nb_parallel_quests = world_config["nb_parallel_quests"]
+
+        opts.chaining.subquests = world_config.get("subquests", False)
+        opts.chaining.independent_chains = world_config.get("independent_chains", False)
+
+        opts.grammar.theme = world_config.get("theme", "house")
+        opts.grammar.include_adj = world_config.get("include_adj", False)
+        opts.grammar.blend_descriptions = world_config.get("blend_descriptions", False)
+        opts.grammar.blend_instructions = world_config.get("blend_instructions", False)
+        opts.grammar.ambiguous_instructions = world_config.get("ambiguous_instructions", False)
+        opts.grammar.allowed_variables_numbering = world_config.get("entity_numbering", False)
+
+        game = tw_gen.make_game(opts)
+    else:
+        import textworld.challenges as challenges
+        challenge = world_config.get("challenge_type", "tw-treasure_hunter")
+        _, make_fn, _ = challenges.CHALLENGES[challenge]
+
+        settings = {}
+        if challenge in LEVELED_CHALLENGES:
+            settings["level"] = int(world_config.get("level", 1))
+        game = make_fn(settings, opts)
+
+    return tw_gen.compile_game(game, opts)
+
+
 class TestRunnerEngine:
     """Motor desacoplado para ejecutar benchmarks y suites de test de agentes TextWorld.
     Puede ejecutarse en terminal CLI pura (headless) o embebido dentro de hilos Qt.
@@ -40,6 +98,8 @@ class TestRunnerEngine:
         max_steps: int = 50,
         agent_type: str = "random",
         agent_config: dict | None = None,
+        output_path: str | None = None,
+        metadata: dict | None = None,
         on_test_started: Callable[[int], None] | None = None,
         on_iteration_started: Callable[[int, int], None] | None = None,
         on_step_progress: Callable[[int, int, int], None] | None = None,
@@ -54,6 +114,10 @@ class TestRunnerEngine:
         self.max_steps = int(max_steps or 50)
         self.agent_type = agent_type or "random"
         self.agent_config = agent_config if agent_config is not None else {}
+        # Ruta del JSON de la sesión (por defecto test_results/test_session_<session_id>.json)
+        self.output_path = output_path
+        # Datos extra que se guardan tal cual en la sesión (ej. la corrida de la matriz a la que pertenece)
+        self.metadata = metadata
 
         self._is_cancelled: bool = False
         # Datos de la sesión en curso; se reescriben en disco después de cada partida
@@ -94,45 +158,7 @@ class TestRunnerEngine:
                 raise FileNotFoundError(f"Archivo no encontrado: {game_path}")
             return game_path
 
-        if self.mode not in {"custom", "challenge"}:
-            raise ValueError(f"Modo desconocido: {self.mode}")
-
-        opts = tw_gen.GameOptions()
-        opts.seeds = seed
-        opts.force_recompile = True
-        opts.grammar.only_last_action = self.world_config.get("only_last_action", False)
-        prefix = self.world_config.get("challenge_type", "tw-treasure_hunter") if self.mode == "challenge" else "custom"
-        opts.path = os.path.abspath(os.path.join(RUNS_DIR, self.session_id, f"{prefix}_seed{seed}.z8"))
-        os.makedirs(os.path.dirname(opts.path), exist_ok=True)
-
-        if self.mode == "custom":
-            opts.nb_rooms = self.world_config["nb_rooms"]
-            opts.nb_objects = self.world_config["nb_objects"]
-            opts.quest_length = self.world_config["quest_length"]
-            opts.quest_breadth = self.world_config["quest_breadth"]
-            opts.nb_parallel_quests = self.world_config["nb_parallel_quests"]
-
-            opts.chaining.subquests = self.world_config.get("subquests", False)
-            opts.chaining.independent_chains = self.world_config.get("independent_chains", False)
-
-            opts.grammar.theme = self.world_config.get("theme", "house")
-            opts.grammar.include_adj = self.world_config.get("include_adj", False)
-            opts.grammar.blend_descriptions = self.world_config.get("blend_descriptions", False)
-            opts.grammar.blend_instructions = self.world_config.get("blend_instructions", False)
-            opts.grammar.ambiguous_instructions = self.world_config.get("ambiguous_instructions", False)
-            opts.grammar.allowed_variables_numbering = self.world_config.get("entity_numbering", False)
-
-            game = tw_gen.make_game(opts)
-        else:
-            import textworld.challenges as challenges
-            _, make_fn, _ = challenges.CHALLENGES[prefix]
-
-            settings = {}
-            if prefix in {"tw-treasure_hunter", "tw-coin_collector"}:
-                settings["level"] = int(self.world_config.get("level", 1))
-            game = make_fn(settings, opts)
-
-        return tw_gen.compile_game(game, opts)
+        return compile_game(self.mode, self.world_config, seed, os.path.join(RUNS_DIR, self.session_id))
 
     def run(self) -> dict:
         """Ejecuta la sesión y reescribe el JSON después de cada partida, con `status` en_curso,
@@ -220,8 +246,11 @@ class TestRunnerEngine:
 
     def _new_session(self, agent: BaseAgent) -> dict:
         """Cabecera de la sesión; las partidas, el resumen y las métricas se completan al guardar."""
-        os.makedirs("test_results", exist_ok=True)
-        return {
+        saved_filepath = os.path.abspath(
+            self.output_path or os.path.join("test_results", f"test_session_{self.session_id}.json")
+        )
+        os.makedirs(os.path.dirname(saved_filepath), exist_ok=True)
+        session = {
             "session_id": self.session_id,
             "timestamp": datetime.now().isoformat(),
             "status": "en_curso",
@@ -238,8 +267,11 @@ class TestRunnerEngine:
             "summary": {},
             "agent_metrics": {},
             "iterations": [],
-            "saved_filepath": os.path.abspath(os.path.join("test_results", f"test_session_{self.session_id}.json")),
+            "saved_filepath": saved_filepath,
         }
+        if self.metadata is not None:
+            session["metadata"] = self.metadata
+        return session
 
     def _save_session(self, results: list[dict], agent: BaseAgent, start_wall_time: float) -> None:
         """Actualiza el resumen y reescribe el JSON de la sesión de forma atómica (archivo temporal + rename),

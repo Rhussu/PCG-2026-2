@@ -156,6 +156,9 @@ def test_generated_seed_is_recorded_and_games_live_in_session_dir(run_challenge)
     session_dir = os.path.abspath(os.path.join("tw", "runs", data["session_id"]))
     for it in data["iterations"]:
         assert it["game_seed"] == data["base_seed"]
+        # Regresión: un nombre "tw-*.z8" hace que Jericho llene location con sus objetos y el mapa queda vacío
+        assert not os.path.basename(it["game_file"]).startswith("tw-")
+        assert it["rooms_discovered"] >= 1
         assert os.path.dirname(it["game_file"]) == session_dir
         assert os.path.exists(it["game_file"])
     assert data["saved_filepath"].endswith(f"test_session_{data['session_id']}.json")

@@ -1,19 +1,33 @@
-"""Ejecución de sesiones de test desde la terminal (modo headless)."""
+"""Ejecución de sesiones de test y matrices de experimentos desde la terminal (modo headless)."""
 from __future__ import annotations
 
 import signal
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from experiments.engine import TestRunnerEngine, load_test_configuration
+from experiments.matrix import MatrixRunner, load_matrix_config
 
 
 def _raise_keyboard_interrupt(signum, frame) -> None:
     raise KeyboardInterrupt(f"señal {signal.Signals(signum).name}")
 
 
+@contextmanager
+def cancel_on_signals() -> Iterator[None]:
+    """Un kill normal (SIGTERM) o el corte de la conexión SSH (SIGHUP) cancelan y guardan igual que Ctrl+C."""
+    previous_handlers = {sig: signal.signal(sig, _raise_keyboard_interrupt) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield
+    finally:
+        for sig, handler in previous_handlers.items():
+            signal.signal(sig, handler)
+
+
 def run_test_from_config(config_path: str, overrides: dict | None = None) -> dict:
     """Ejecuta una sesión de pruebas desde la terminal en modo headless y muestra el progreso simplificado."""
-    import sys
-
     cfg = load_test_configuration(config_path)
     overrides = overrides or {}
 
@@ -118,10 +132,9 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
         on_progress_updated=on_progress_updated,
     )
 
-    # Un kill normal (SIGTERM) o el corte de la conexión SSH (SIGHUP) cancelan y guardan igual que Ctrl+C
-    previous_handlers = {sig: signal.signal(sig, _raise_keyboard_interrupt) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        session_data = engine.run()
+        with cancel_on_signals():
+            session_data = engine.run()
     except KeyboardInterrupt:
         print(f"\n{C_YELLOW}[!] Interrupción detectada. Sesión guardada como 'cancelado'.{C_RESET}", flush=True)
         if engine.session_data:
@@ -132,9 +145,6 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
         if engine.session_data:
             print(f"  Sesión guardada como 'error' en: {C_BOLD}{engine.session_data['saved_filepath']}{C_RESET}", flush=True)
         raise
-    finally:
-        for sig, handler in previous_handlers.items():
-            signal.signal(sig, handler)
 
     summary = session_data.get("summary", {})
     saved_path = session_data.get("saved_filepath", "")
@@ -159,3 +169,42 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
     sys.stdout.flush()
 
     return session_data
+
+
+def run_matrix(config_path: str | None = None, resume_dir: str | None = None) -> dict[str, int]:
+    """Crea una matriz desde una config (o reanuda una existente) y juega sus corridas pendientes de a una."""
+    start = time.time()
+
+    def on_run_started(index: int, total: int, run: dict) -> None:
+        print(f"[{index}/{total}] {run['run_id']} ...", flush=True)
+
+    def on_run_finished(index: int, total: int, run: dict, session: dict | None) -> None:
+        elapsed = time.time() - start
+        eta_h = elapsed / index * (total - index) / 3600
+        if session is not None and session["iterations"]:
+            it = session["iterations"][0]
+            detail = f"{it['status']} en {it['steps']} pasos ({it['duration']} s)"
+        else:
+            detail = run.get("error", "")
+        print(f"    -> {run['status']}: {detail} | ETA {eta_h:.1f} h", flush=True)
+
+    callbacks = {"on_run_started": on_run_started, "on_run_finished": on_run_finished}
+    if resume_dir:
+        runner = MatrixRunner.resume(resume_dir, **callbacks)
+    else:
+        runner = MatrixRunner.create(load_matrix_config(config_path), **callbacks)
+
+    total = len(runner.manifest["runs"])
+    done = runner.counts().get("completado", 0)
+    print(f"Matriz {runner.manifest['matrix_id']}: {total} corridas, {done} ya completadas.")
+    print(f"  Resultados : {runner.matrix_dir}")
+    print(f"  Reanudar   : python main.py matrix --resume {runner.matrix_dir}\n", flush=True)
+
+    try:
+        with cancel_on_signals():
+            counts = runner.run()
+    except KeyboardInterrupt:
+        print(f"\n[!] Interrupción detectada. Estado guardado; reanuda con --resume {runner.matrix_dir}", flush=True)
+        raise
+    print(f"\nMatriz terminada: {counts}", flush=True)
+    return counts
