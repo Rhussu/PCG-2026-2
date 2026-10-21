@@ -28,10 +28,10 @@ class AgentConfig:
         default_factory=lambda: float(os.getenv("LLM_TEMPERATURE", "0.1"))
     )
     max_tokens: int = field(
-        default_factory=lambda: int(os.getenv("LLM_MAX_TOKENS", "512"))
+        default_factory=lambda: int(os.getenv("LLM_MAX_TOKENS", "8192"))
     )
     request_timeout: float = field(
-        default_factory=lambda: float(os.getenv("LLM_REQUEST_TIMEOUT", "60.0"))
+        default_factory=lambda: float(os.getenv("LLM_REQUEST_TIMEOUT", "300.0"))
     )
 
     # Conexión Embeddings para RAG

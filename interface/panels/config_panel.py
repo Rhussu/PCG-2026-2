@@ -1102,7 +1102,7 @@ class ConfigPanel(QWidget):
         temp_row.addWidget(self.agent_temp_val_lbl)
 
         self.agent_tokens_slider, self.agent_tokens_val_lbl = self._create_slider_control(
-            "Tokens Máx:", min_val=64, max_val=1024, default_val=self.base_agent_config.max_tokens
+            "Tokens Máx:", min_val=64, max_val=16384, default_val=self.base_agent_config.max_tokens
         )
         tokens_row = QHBoxLayout()
         tokens_lbl = QLabel("Tokens Máx:", self.hw_setting_widget)
@@ -1265,7 +1265,7 @@ class ConfigPanel(QWidget):
         model_name = (self.agent_model_combo.currentData() or self.agent_model_combo.currentText().strip()).split()[0] if hasattr(self, "agent_model_combo") else "qwen3:32b"
         emb_model = self.agent_emb_combo.currentData() if hasattr(self, "agent_emb_combo") else "bge-m3:latest"
         temp = (self.agent_temp_slider.value() / 100.0) if hasattr(self, "agent_temp_slider") else 0.10
-        max_tokens = self.agent_tokens_slider.value() if hasattr(self, "agent_tokens_slider") else 512
+        max_tokens = self.agent_tokens_slider.value() if hasattr(self, "agent_tokens_slider") else 8192
         window = self.agent_history_slider.value() if hasattr(self, "agent_history_slider") else 10
         rag_k = self.agent_rag_k_slider.value() if hasattr(self, "agent_rag_k_slider") else 4
 

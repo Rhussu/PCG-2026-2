@@ -30,7 +30,7 @@
     "embedding_base_url": "http://localhost:11434/v1",
     "embedding_model": "bge-m3:latest",
     "temperature": 0.1,
-    "max_tokens": 512,
+    "max_tokens": 8192,
     "classic_history_window": 10,
     "rag_top_k": 4
   }
