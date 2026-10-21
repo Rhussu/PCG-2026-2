@@ -6,7 +6,6 @@ import pytest
 import experiments.engine as engine_module
 from agente.config import AgentConfig
 from agente.random_agent import RandomAgent
-from experiments.engine import TestRunnerEngine
 
 GAME_FILE = os.path.abspath("tw/custom_world.z8")
 
@@ -40,7 +39,7 @@ def run_engine(tmp_path, monkeypatch):
 
     def run(agent, setup=None):
         monkeypatch.setattr(engine_module, "create_agent", lambda *_: agent)
-        engine = TestRunnerEngine(
+        engine = engine_module.TestRunnerEngine(
             mode="file",
             world_config={"file_path": GAME_FILE},
             test_config={"num_iterations": 3},
@@ -127,3 +126,50 @@ def test_cancel_between_steps(run_engine):
     assert data["status"] == "cancelado"
     assert len(data["iterations"]) == 2
     assert not data["iterations"][-1]["complete"]
+
+
+def test_session_ids_are_unique():
+    assert len({engine_module.new_session_id() for _ in range(50)}) == 50
+
+
+@pytest.fixture
+def run_challenge(tmp_path, monkeypatch):
+    """Corre una sesión corta de treasure_hunter nivel 1 en un directorio temporal y retorna el JSON."""
+    monkeypatch.chdir(tmp_path)
+
+    def run(seed=None, variation_mode="same_world", iterations=2):
+        monkeypatch.setattr(engine_module, "create_agent", lambda *_: FailingAgent())
+        engine = engine_module.TestRunnerEngine(
+            mode="challenge",
+            world_config={"challenge_type": "tw-treasure_hunter", "level": 1, "seed": seed},
+            test_config={"num_iterations": iterations, "variation_mode": variation_mode},
+            max_steps=3,
+        )
+        return engine.run()
+
+    return run
+
+
+def test_generated_seed_is_recorded_and_games_live_in_session_dir(run_challenge):
+    data = run_challenge(seed=None)
+    assert isinstance(data["base_seed"], int)
+    session_dir = os.path.abspath(os.path.join("tw", "runs", data["session_id"]))
+    for it in data["iterations"]:
+        assert it["game_seed"] == data["base_seed"]
+        assert os.path.dirname(it["game_file"]) == session_dir
+        assert os.path.exists(it["game_file"])
+    assert data["saved_filepath"].endswith(f"test_session_{data['session_id']}.json")
+
+
+def test_distinct_seeds_use_one_game_per_iteration(run_challenge):
+    data = run_challenge(seed=40, variation_mode="distinct_seeds")
+    assert data["base_seed"] == 40
+    assert [it["game_seed"] for it in data["iterations"]] == [41, 42]
+    assert len({it["game_file"] for it in data["iterations"]}) == 2
+
+
+def test_same_seed_reproduces_the_same_world(run_challenge):
+    first = run_challenge(seed=7, iterations=1)
+    second = run_challenge(seed=7, iterations=1)
+    assert first["session_id"] != second["session_id"]
+    assert first["iterations"][0]["transcript"][0] == second["iterations"][0]["transcript"][0]

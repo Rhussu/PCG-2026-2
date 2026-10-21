@@ -33,6 +33,7 @@ htmlcov/
 *.db
 test_results/*.json
 tw/test_*
+tw/runs/
 
 # IDEs y editores
 .vscode/

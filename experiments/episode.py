@@ -55,6 +55,7 @@ class Episode:
         graph_controller: GraphController | None = None,
     ) -> None:
         self.agent = agent
+        self.game_file = game_file
         self.max_steps = int(max_steps)
         self.graph = graph_controller or GraphController()
         env_id = textworld.gym.register_game(game_file, max_episode_steps=self.max_steps, request_infos=ENV_INFOS)

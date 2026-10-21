@@ -4,6 +4,8 @@ from __future__ import annotations
 import glob
 import json
 import os
+import random
+import secrets
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -14,6 +16,15 @@ import textworld.generator as tw_gen
 from agente.base import BaseAgent
 from agente.factory import create_agent
 from experiments.episode import Episode
+
+
+# Carpeta donde se compilan y conservan los juegos de cada sesión: tw/runs/<session_id>/
+RUNS_DIR = os.path.join("tw", "runs")
+
+
+def new_session_id() -> str:
+    """Fecha y hora más un sufijo aleatorio, para que dos sesiones que parten en el mismo segundo no choquen."""
+    return f"{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(2)}"
 
 
 class TestRunnerEngine:
@@ -47,6 +58,9 @@ class TestRunnerEngine:
         self._is_cancelled: bool = False
         # Datos de la sesión en curso; se reescriben en disco después de cada partida
         self.session_data: dict | None = None
+        self.session_id: str = ""
+        # Seed de juego base (la de world_config o una generada); None en modo "file"
+        self.base_seed: int | None = None
         self.num_iterations: int = int(self.test_config.get("num_iterations", 5))
         self.variation_mode: str = self.test_config.get("variation_mode", "same_world")
         self.step_delay_ms: int = int(self.test_config.get("step_delay_ms", 0))
@@ -64,13 +78,34 @@ class TestRunnerEngine:
         """Solicita la cancelación limpia del proceso de test."""
         self._is_cancelled = True
 
-    def _compile_or_get_game(self, iteration: int) -> str:
-        """Obtiene o compila el archivo .z8 para la iteración actual."""
-        os.makedirs("tw", exist_ok=True)
-        os.makedirs("test_results", exist_ok=True)
+    def _game_seed(self, iteration: int) -> int | None:
+        """Seed de juego de una partida: la base en same_world, base + iteración en distinct_seeds."""
+        if self.base_seed is None:
+            return None
+        if self.variation_mode == "distinct_seeds":
+            return self.base_seed + iteration
+        return self.base_seed
+
+    def _compile_game(self, seed: int | None) -> str:
+        """Compila el juego con esa seed en tw/runs/<session_id>/ (o retorna el archivo en modo "file")."""
+        if self.mode == "file":
+            game_path = self.world_config.get("file_path", "")
+            if not os.path.exists(game_path):
+                raise FileNotFoundError(f"Archivo no encontrado: {game_path}")
+            return game_path
+
+        if self.mode not in {"custom", "challenge"}:
+            raise ValueError(f"Modo desconocido: {self.mode}")
+
+        opts = tw_gen.GameOptions()
+        opts.seeds = seed
+        opts.force_recompile = True
+        opts.grammar.only_last_action = self.world_config.get("only_last_action", False)
+        prefix = self.world_config.get("challenge_type", "tw-treasure_hunter") if self.mode == "challenge" else "custom"
+        opts.path = os.path.abspath(os.path.join(RUNS_DIR, self.session_id, f"{prefix}_seed{seed}.z8"))
+        os.makedirs(os.path.dirname(opts.path), exist_ok=True)
 
         if self.mode == "custom":
-            opts = tw_gen.GameOptions()
             opts.nb_rooms = self.world_config["nb_rooms"]
             opts.nb_objects = self.world_config["nb_objects"]
             opts.quest_length = self.world_config["quest_length"]
@@ -84,56 +119,20 @@ class TestRunnerEngine:
             opts.grammar.include_adj = self.world_config.get("include_adj", False)
             opts.grammar.blend_descriptions = self.world_config.get("blend_descriptions", False)
             opts.grammar.blend_instructions = self.world_config.get("blend_instructions", False)
-            opts.grammar.only_last_action = self.world_config.get("only_last_action", False)
             opts.grammar.ambiguous_instructions = self.world_config.get("ambiguous_instructions", False)
             opts.grammar.allowed_variables_numbering = self.world_config.get("entity_numbering", False)
 
-            base_seed = self.world_config.get("seed")
-            if self.variation_mode == "distinct_seeds":
-                opts.seeds = (int(base_seed) if base_seed is not None else 1000) + iteration
-            else:
-                if base_seed is not None:
-                    opts.seeds = int(base_seed)
-
-            output_path = os.path.abspath(f"tw/test_world_{iteration if self.variation_mode == 'distinct_seeds' else 'base'}.z8")
-            opts.path = output_path
-            opts.force_recompile = True
-
             game = tw_gen.make_game(opts)
-            compiled_path = tw_gen.compile_game(game, opts)
-            return compiled_path
-
-        elif self.mode == "challenge":
+        else:
             import textworld.challenges as challenges
-            ch_type = self.world_config.get("challenge_type", "tw-treasure_hunter")
-            name, make_fn, _ = challenges.CHALLENGES[ch_type]
-
-            opts = tw_gen.GameOptions()
-            opts.path = os.path.abspath(f"tw/test_{ch_type}_{iteration if self.variation_mode == 'distinct_seeds' else 'base'}.z8")
-            opts.force_recompile = True
-            opts.grammar.only_last_action = self.world_config.get("only_last_action", False)
-
-            base_seed = self.world_config.get("seed")
-            if self.variation_mode == "distinct_seeds":
-                opts.seeds = (int(base_seed) if base_seed is not None else 1000) + iteration
-            elif base_seed is not None:
-                opts.seeds = int(base_seed)
+            _, make_fn, _ = challenges.CHALLENGES[prefix]
 
             settings = {}
-            if ch_type in {"tw-treasure_hunter", "tw-coin_collector"}:
+            if prefix in {"tw-treasure_hunter", "tw-coin_collector"}:
                 settings["level"] = int(self.world_config.get("level", 1))
-
             game = make_fn(settings, opts)
-            compiled_path = tw_gen.compile_game(game, opts)
-            return compiled_path
 
-        elif self.mode == "file":
-            game_path = self.world_config.get("file_path", "")
-            if not os.path.exists(game_path):
-                raise FileNotFoundError(f"Archivo no encontrado: {game_path}")
-            return game_path
-
-        raise ValueError(f"Modo desconocido: {self.mode}")
+        return tw_gen.compile_game(game, opts)
 
     def run(self) -> dict:
         """Ejecuta la sesión y reescribe el JSON después de cada partida, con `status` en_curso,
@@ -148,15 +147,21 @@ class TestRunnerEngine:
         # Partida en juego: (iteración, episodio, métricas antes, inicio); None entre partidas
         current: tuple[int, Episode, dict, float] | None = None
 
-        try:
-            # Si es same_world, compilamos el juego una sola vez para máxima eficiencia
-            shared_game_path: str | None = None
-            if self.variation_mode == "same_world" and self.mode in {"custom", "challenge"}:
-                shared_game_path = self._compile_or_get_game(0)
+        self.session_id = new_session_id()
+        if self.mode != "file":
+            # Sin seed en la config se genera una, y queda registrada para poder reproducir la sesión
+            seed = self.world_config.get("seed")
+            self.base_seed = int(seed) if seed is not None else random.randrange(1_000_000)
 
+        try:
             agent = create_agent(self.agent_type, self.agent_config)
             self.session_data = self._new_session(agent)
             self._save_session(results, agent, start_wall_time)
+
+            # Si es same_world, compilamos el juego una sola vez para máxima eficiencia
+            shared_game_path: str | None = None
+            if self.variation_mode == "same_world" or self.mode == "file":
+                shared_game_path = self._compile_game(self._game_seed(0))
 
             for it in range(1, self.num_iterations + 1):
                 if self._is_cancelled:
@@ -166,7 +171,7 @@ class TestRunnerEngine:
                     self.on_iteration_started(it, self.num_iterations)
                 it_start_time = time.time()
 
-                game_file = shared_game_path if shared_game_path else self._compile_or_get_game(it)
+                game_file = shared_game_path or self._compile_game(self._game_seed(it))
 
                 metrics_before = agent.get_metrics()
                 episode = Episode(agent, game_file, self.max_steps)
@@ -215,10 +220,9 @@ class TestRunnerEngine:
 
     def _new_session(self, agent: BaseAgent) -> dict:
         """Cabecera de la sesión; las partidas, el resumen y las métricas se completan al guardar."""
-        timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         os.makedirs("test_results", exist_ok=True)
         return {
-            "session_id": timestamp_str,
+            "session_id": self.session_id,
             "timestamp": datetime.now().isoformat(),
             "status": "en_curso",
             "agent_type": self.agent_type,
@@ -228,11 +232,13 @@ class TestRunnerEngine:
             "agent_effective_config": agent.config.to_dict(),
             "mode": self.mode,
             "world_config": self.world_config,
+            # Seed de juego realmente usada (la de world_config o la generada); cada partida guarda la suya
+            "base_seed": self.base_seed,
             "test_config": self.test_config,
             "summary": {},
             "agent_metrics": {},
             "iterations": [],
-            "saved_filepath": os.path.abspath(os.path.join("test_results", f"test_session_{timestamp_str}.json")),
+            "saved_filepath": os.path.abspath(os.path.join("test_results", f"test_session_{self.session_id}.json")),
         }
 
     def _save_session(self, results: list[dict], agent: BaseAgent, start_wall_time: float) -> None:
@@ -268,6 +274,8 @@ class TestRunnerEngine:
 
         return {
             "iteration": it,
+            "game_seed": self._game_seed(it),
+            "game_file": episode.game_file,
             "status": status_text,
             "complete": episode.done,
             "won": episode.won,
