@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 5 hechos; preguntas 3 y 4 decididas; siguiente: programar el paso 6).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 6 hechos; siguiente: paso 7, estadística).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -10,7 +10,7 @@
 | 0 | Corregir la presentación de avance (LaTeX) | ✅ Editada · ⏳ falta revisarla en Overleaf · ⏳ `documents/latex/` **sin commitear** |
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
-| 3 | Motor de experimentos y métricas | 🔄 En curso (pasos 1–5 ✅) |
+| 3 | Motor de experimentos y métricas | 🔄 En curso (pasos 1–6 ✅) |
 | 4 | RAG moderno (línea base justa) | ⬜ |
 | 5 | TUI por terminal y reportes HTML | ⬜ |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
@@ -18,7 +18,7 @@
 
 ### Para retomar en la próxima sesión (Fase 3)
 - Fases 2 y 3 (pasos 1–5) commiteadas en `main` (`b485801`..`4e504ee`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
-- Las cuatro preguntas abiertas de la Fase 3 están **decididas** (21-oct, sesión 3; detalle en "Detalles de la Fase 3"). Siguiente: **programar el paso 6** (métricas). Qué desafíos y niveles usar en el experimento real sigue sin decidir.
+- Las cuatro preguntas abiertas de la Fase 3 están **decididas** (21-oct, sesión 3; detalle en "Detalles de la Fase 3"). Siguiente: **paso 7** (estadística). Qué desafíos y niveles usar en el experimento real sigue sin decidir.
 - Datos útiles: un JSON de 8 pasos pesa 50–90 KB con los agentes LLM (casi todo es `representation_snapshot`); cada acción trae su `trace` y cada partida su `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`.
 
 ### Pendientes del usuario (fuera de las fases)
@@ -129,7 +129,15 @@
    - Verificado (3 pasos con el agente clásico por modelo): los 6 cargan con contexto 16384 en una sola GPU y usan tool calling (17/18 decisiones; mistral-small respondió una vez con texto → `fuzzy`). Todos menos los Mistral entregan razonamiento. Latencia por decisión: mistral 0,2–1,7 s, gemma4 1–7 s, qwen3:8b 2–8 s, qwen3:32b 5–10 s.
    - **Tiempo estimado** de la matriz completa (90 mundos × 3 agentes LLM × 2 modos × 6 modelos, 50 pasos, de a una partida): ~120–170 h (5–7 días). Decisión del usuario: **partidas de a una** (las latencias son una métrica y no deben competir por Ollama).
    - **Guardado** (decisión del usuario): **un JSON por partida** en `test_results/matrix_<id>/`, con un manifest; reanudar = saltar las partidas `completado`. Cada mundo se compila una vez y lo comparten todos los agentes.
-6. **Métricas** (`experiments/metrics.py`): bucles (visitas por sala desde `GraphController`, ciclos de acciones, flag tipo MazeEval ≥N); acciones inválidas (comando fuera de `admissible_commands` del paso, más el feedback del entorno); sondeos cada N pasos y al final, generados desde `infos["facts"]`, con `BaseAgent.answer_probe(question)` que **no** escribe en la memoria y cuenta tokens aparte.
+6. ✅ **Métricas** (`experiments/metrics.py`, `experiments/probes.py`): bucles, acciones inválidas y sondeos de memoria, según las decisiones de "Detalles de la Fase 3".
+   - **Por partida** (en el JSON de cada iteración): `room_trajectory` (sala antes de cada acción y al final, sacada de `at(P, sala)` en los facts), `metrics.loops` (`room_visits`, `max_room_visits`, `loop_flag` con umbral 10, `repeated_actions`, `most_repeated_action`), `metrics.invalid_actions` (`outside_admissible` y `env_rejections` con sus tasas, por separado), `probes` (cada pregunta con `step`, `type`, `expected`, `answer`, `score` y la traza) y `probe_summary` (media total, por tipo y del corte final). Para random, `probes` y `probe_summary` son `null` (N/A). Cada acción del transcript lleva `in_admissible`.
+   - **Rechazos del entorno**: patrones de las respuestas estándar de Inform 7 recogidas de TextWorld ("I beg your pardon?", "That's not a verb I recognise", "You can't see any such thing", "You can't go that way", "isn't something you can"…); no se usa "You can't" a secas porque aparece en textos normales.
+   - **Percepción** (`PerceptionTracker`): nombres de entidades de los facts que aparecieron en alguna observación (búsqueda por palabra completa, sin mayúsculas) y conexiones cruzadas con `go <dir>`. La pregunta de dirección usa la verdad actual de los facts restringida a esas conexiones.
+   - **Sondeos**: `Episode(probe_every, probe_seed)` sondea cada `probe_every` pasos y al terminar (no si se cancela). Seed de cada corte = `"<probe_seed>:<paso>"`; `probe_seed` = seed del juego (o la de la corrida en la matriz). `probe_every` va en `test_config` (por defecto 10, 0 = sin sondeos) y en `matrix.probe_every`. La GUI no sondea.
+   - **Agentes**: `BaseAgent.supports_probes` / `answer_probe(question, observation)`; `LLMAgentBase.answer_probe` usa `PROBE_SYSTEM_PROMPT` y la herramienta `answer_question`, cierra la transición pendiente y cuenta aparte `probe_prompt_tokens`, `probe_completion_tokens`, `probe_latency_ms` y `probe_calls` (también restados por partida en `metrics_delta`). `_invoke` ya no acumula: cada llamador suma donde corresponde. El RAG sobrescribe `probe_memory_context` para solo recuperar (su `build_memory_context` indexa hasta la Fase 4) sin cambiar la última consulta que muestra la representación.
+   - Tests: `tests/test_metrics.py`, `tests/test_probes.py` (facts sintéticos), `tests/test_llm_base.py` (sondeo con LLM falso) y `tests/test_episode.py` (cortes de sondeo).
+   - Verificado con `pcg-qwen3-8b` en treasure_hunter: nivel 5 (clásico y RAG en `admissible`, clásico en `free_guided`; ganaron en 3–5 pasos, solo sondeo final) y nivel 15 con 20 pasos (cortes en los pasos 10 y 20, 14 preguntas, media 0,93). Todas las respuestas llegaron por `answer_question`. El RAG falló 2 de 3 preguntas de dirección, el clásico ninguna; en `free_guided`, `take broom from floor` contó como fuera de la lista y como rechazo. Los sondeos cuestan del orden de lo que cuesta jugar (nivel 15: 19,6k tokens de prompt de sondeo frente a 24,9k de juego; 52 s).
+   - **Pendiente de decidir (hallazgo)**: el **objetivo de la partida solo aparece en la primera observación** ("Please lift the worm from the floor of the kitchenette"); el prompt base no lo repite aunque `infos["objective"]` llega al agente. El clásico lo pierde al salir de su ventana de 10 turnos (en la prueba de nivel 15 respondió "unknown" a "¿dónde está el worm?"), lo que afecta también la tasa de éxito. ¿Se agrega un bloque OBJECTIVE fijo al prompt de todos los agentes? (Es igual para todos; la Fase 4 ya planeaba usar el objetivo como consulta del RAG.)
 7. **Estadística**: media, desviación estándar e IC 95% por bootstrap.
 8. **JSON liviano**: `representation_snapshot` resumido por iteración; el completo, opcional y aparte.
 
