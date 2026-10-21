@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 5 hechos; siguiente: paso 6, que necesita respuesta a las preguntas abiertas 3 y 4).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 5 hechos; preguntas 3 y 4 decididas; siguiente: programar el paso 6).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -17,11 +17,8 @@
 | 7 | Documentación (informe y README) | ⬜ |
 
 ### Para retomar en la próxima sesión (Fase 3)
-- Fases 2 y 3 (pasos 1–4) commiteadas en `main` (`b485801`..`c387038`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
-- Preguntas 1 y 2 **decididas** (21-oct, sesión 3; ver "Detalles de la Fase 3"): una seed = un mundo, compartido por todos los agentes; muestreo 0.6 / 0.95 sin seed del LLM.
-- Preguntas abiertas que hay que hacerle al usuario **antes de programar** el paso 6 de la Fase 3 (no están decididas; hay recomendaciones en "Detalles de la Fase 3"):
-  3. **Sondeos**: qué tipos de preguntas se generan desde `facts` (ej. "¿dónde está X?", "¿qué hay al norte de Y?", "¿qué llevas?"), cada cuántos pasos (N) y cómo se puntúan. Hoy la última transición de la partida no llega a `observe()`; `answer_probe` debe recibirla o el engine debe llamar a `observe` al terminar.
-  4. **Umbrales**: N de visitas para el flag de bucle tipo MazeEval (el paper usa ≥10) y qué cuenta como acción inválida (fuera de `admissible_commands` del paso, el feedback del entorno, o ambos). El engine ya pide `admissible_commands` en los dos modos, así que se puede medir también en `free_guided`.
+- Fases 2 y 3 (pasos 1–5) commiteadas en `main` (`b485801`..`4e504ee`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
+- Las cuatro preguntas abiertas de la Fase 3 están **decididas** (21-oct, sesión 3; detalle en "Detalles de la Fase 3"). Siguiente: **programar el paso 6** (métricas). Qué desafíos y niveles usar en el experimento real sigue sin decidir.
 - Datos útiles: un JSON de 8 pasos pesa 50–90 KB con los agentes LLM (casi todo es `representation_snapshot`); cada acción trae su `trace` y cada partida su `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`.
 
 ### Pendientes del usuario (fuera de las fases)
@@ -140,11 +137,17 @@
 
 ### Detalles de la Fase 3 (21-oct-2026, sesión 3)
 
-**Preguntas abiertas.** Las 1 y 2 están **decididas** por el usuario (21-oct, sesión 3); las 3 y 4 siguen siendo recomendaciones de Claude **sin confirmar** (preguntar antes del paso 6):
+**Preguntas abiertas.** Las cuatro están **decididas** por el usuario (21-oct, sesión 3):
 1. ✅ **Variación de mundos** (decidido): en la matriz **una seed = un mundo** (seed de juego), **una partida por mundo y agente**, y **todos los agentes usan las mismas seeds** para comparar en pares. `same_world` queda solo para depurar.
 2. ✅ **Muestreo** (decidido): **temperature 0.6 y top_p 0.95** para todos los agentes LLM (lo que recomienda Qwen con thinking), registrado en el JSON. `top_k` no se manda: queda el 20 del Modelfile (verificado con `/api/show` en Ollama 0.20.7: el modelo trae por defecto temperature 0.6, top_k 20, top_p 0.95). **No se fija la seed del LLM** (decisión del usuario): cada partida es una muestra independiente y la variabilidad se cubre con los mundos. (Se verificó que `/v1` sí respeta `seed`: con la misma seed y temperatura 0.6 Ollama devuelve la misma respuesta; queda disponible si se quiere reproducir algo puntual.) Aplicado en el paso 5.
-3. **Sondeos**: tres tipos generados desde `facts`: "¿dónde está X?", "¿qué hay al <dirección> de Y?" y "¿qué llevas?". Se hacen cada 10 pasos y al final, y **solo sobre lo que el agente ya vio** (objetos y salas que aparecieron en sus observaciones), para no castigar lo que no exploró. Se puntúa por coincidencia exacta tras normalizar (minúsculas, sin artículos).
-4. **Umbrales**: bucle tipo MazeEval con ≥10 visitas a una sala. Las acciones inválidas se miden de dos formas, **por separado**: comando fuera de `admissible_commands` del paso, y feedback del entorno ("I beg your pardon?", "You can't…" o similar).
+3. ✅ **Sondeos** (decidido):
+   - **Tipos** (generados desde `infos["facts"]`): "¿dónde está X?" (sala o soporte/contenedor actual, desde `at/on/in`), "¿qué hay al <dirección> de Y?" (desde `north_of/south_of/east_of/west_of`) y "¿qué llevas?" (inventario, `in(x, I)`). **Se descartó** "¿cómo llegas de A a B?".
+   - **Solo sobre lo que el agente percibió**: un objeto es elegible si su nombre apareció en alguna observación; una conexión, si el agente la cruzó (pasó de una sala a otra con `go <dir>`). En coin_collector casi solo aplican las espaciales (hay una sola moneda).
+   - **Frecuencia**: cada 10 pasos y al final; en cada corte, hasta ~3 preguntas por tipo, elegidas al azar con seed fija entre las elegibles.
+   - **Puntuación determinista** (sin LLM juez): normalizar (minúsculas, sin artículos ni puntuación) y comparar; exacta para lugares y salas, por conjunto (precisión/recall) para el inventario.
+   - **Protocolo**: `answer_probe(question, observation)` primero **registra la transición pendiente** (la última acción → observación, igual que haría el siguiente `answer`) y luego pregunta; el sondeo en sí **no escribe en la memoria** y sus tokens y latencia se cuentan aparte. El agente responde con una **herramienta `answer_question(answer)`** (mismo protocolo de tool calling; en la Fase 6 el ABM podrá consultar su mapa antes de responder); si no la llama, se usa el texto y queda en la traza.
+   - **Random no se sondea**: sus métricas de sondeo quedan N/A y no entran en los promedios.
+4. ✅ **Umbrales** (decidido): bucles = visitas por sala, máximo de visitas y **flag si alguna sala llega a ≥10 visitas** (como MazeEval), más repeticiones de la misma acción en la misma sala (el caso `examine cabinet`). Acciones inválidas, **por separado**: comando fuera de `admissible_commands` del paso (se mide también en `free_guided`) y feedback del entorno ("I beg your pardon?", "You can't…" o similar).
 
 **Hallazgos en el código** (a corregir dentro de la fase):
 - ✅ (paso 2) El engine le pasa al agente los infos completos, **incluidos `facts` y `location`**. Hoy ningún agente los lee, pero `run_episode` debería pasarle solo las claves permitidas (`admissible_commands`, `verbs`, `command_templates`, `objective`…), para que la libertad epistémica la garantice el engine y no cada agente (importante para el ABM).
