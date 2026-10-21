@@ -50,8 +50,8 @@ class TestRunnerEngine:
         self.test_config = dict(test_config or {})
         self.max_steps = int(max_steps or 50)
         self.request_infos = request_infos
-        self.agent_type = agent_type or self.test_config.get("agent_type", "random")
-        self.agent_config = agent_config if agent_config is not None else self.test_config.get("agent_config", {})
+        self.agent_type = agent_type or "random"
+        self.agent_config = agent_config if agent_config is not None else {}
 
         self._is_cancelled: bool = False
         self.num_iterations: int = int(self.test_config.get("num_iterations", 5))
@@ -406,8 +406,8 @@ class TestRunnerWorker(QThread):
         self.test_config = test_config
         self.max_steps = max_steps
         self.request_infos = request_infos
-        self.agent_type = agent_type or test_config.get("agent_type", "random")
-        self.agent_config = agent_config if agent_config is not None else test_config.get("agent_config", {})
+        self.agent_type = agent_type or "random"
+        self.agent_config = agent_config if agent_config is not None else {}
 
         self.num_iterations: int = int(test_config.get("num_iterations", 5))
         self.variation_mode: str = test_config.get("variation_mode", "same_world")
@@ -450,6 +450,20 @@ class TestRunnerWorker(QThread):
             pass
 
 
+def normalize_test_configuration(data: dict) -> dict:
+    """Lleva una configuración al esquema único: `agent_type` y `agent_config` solo en el nivel superior.
+    Acepta el formato antiguo, donde también venían duplicados dentro de `test_config`.
+    """
+    cfg = dict(data)
+    test_config = dict(cfg.get("test_config", {}))
+    nested_type = test_config.pop("agent_type", None)
+    nested_config = test_config.pop("agent_config", None)
+    cfg["test_config"] = test_config
+    cfg["agent_type"] = cfg.get("agent_type") or nested_type or "random"
+    cfg["agent_config"] = cfg.get("agent_config") or nested_config or {}
+    return cfg
+
+
 def load_test_configuration(filepath: str) -> dict:
     """Carga y valida un archivo de configuración JSON para pruebas."""
     if not os.path.exists(filepath):
@@ -461,7 +475,7 @@ def load_test_configuration(filepath: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError("El archivo de configuración debe contener un objeto JSON válido.")
 
-    return data
+    return normalize_test_configuration(data)
 
 
 def save_test_configuration(config_data: dict, filepath: str) -> str:
@@ -485,11 +499,8 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
     max_steps = int(overrides.get("max_steps", cfg.get("max_steps", 50)))
     request_infos = cfg.get("request_infos", {})
 
-    agent_type = overrides.get(
-        "agent_type",
-        cfg.get("agent_type", test_config.get("agent_type", "random"))
-    )
-    agent_config = cfg.get("agent_config", test_config.get("agent_config", {}))
+    agent_type = overrides.get("agent_type", cfg["agent_type"])
+    agent_config = cfg["agent_config"]
 
     if "num_iterations" in overrides and overrides["num_iterations"] is not None:
         test_config["num_iterations"] = int(overrides["num_iterations"])

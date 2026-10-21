@@ -10,19 +10,7 @@
   "test_config": {
     "num_iterations": 10,
     "variation_mode": "same_world",
-    "step_delay_ms": 0,
-    "agent_type": "classic_memory",
-    "agent_config": {
-      "llm_base_url": "http://localhost:11434/v1",
-      "llm_model": "gemma4:latest",
-      "embedding_base_url": "http://localhost:11434/v1",
-      "embedding_model": "bge-m3:latest",
-      "temperature": 0.1,
-      "max_tokens": 512,
-      "classic_history_window": 10,
-      "rag_top_k": 4,
-      "fallback_if_offline": false
-    }
+    "step_delay_ms": 0
   },
   "max_steps": 50,
   "request_infos": {
@@ -44,7 +32,6 @@
     "temperature": 0.1,
     "max_tokens": 512,
     "classic_history_window": 10,
-    "rag_top_k": 4,
-    "fallback_if_offline": false
+    "rag_top_k": 4
   }
 }

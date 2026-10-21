@@ -1637,8 +1637,6 @@ class ConfigPanel(QWidget):
             "num_iterations": self.test_iterations_slider.value(),
             "variation_mode": "same_world" if (self.radio_var_same.isChecked() or mode_id == 1) else "distinct_seeds",
             "step_delay_ms": self.test_delay_slider.value(),
-            "agent_type": agent_type,
-            "agent_config": agent_config,
         }
 
         full_config = {

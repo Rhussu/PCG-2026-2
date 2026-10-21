@@ -21,9 +21,7 @@
   "test_config": {
     "num_iterations": 3,
     "variation_mode": "same_world",
-    "step_delay_ms": 0,
-    "agent_type": "random",
-    "agent_config": {}
+    "step_delay_ms": 0
   },
   "max_steps": 30,
   "request_infos": {
