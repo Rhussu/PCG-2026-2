@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 7 hechos; siguiente: paso 8, JSON liviano).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 terminada; siguiente: Fase 4, RAG moderno).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -10,16 +10,18 @@
 | 0 | Corregir la presentación de avance (LaTeX) | ✅ Editada · ⏳ falta revisarla en Overleaf · ⏳ `documents/latex/` **sin commitear** |
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
-| 3 | Motor de experimentos y métricas | 🔄 En curso (pasos 1–7 ✅) |
-| 4 | RAG moderno (línea base justa) | ⬜ |
+| 3 | Motor de experimentos y métricas | ✅ Hecha |
+| 4 | RAG moderno (línea base justa) | ⬜ Siguiente |
 | 5 | TUI por terminal y reportes HTML | ⬜ |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
 | 7 | Documentación (informe y README) | ⬜ |
 
-### Para retomar en la próxima sesión (Fase 3)
-- Fases 2 y 3 (pasos 1–5) commiteadas en `main` (`b485801`..`4e504ee`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
-- Las cuatro preguntas abiertas de la Fase 3 están **decididas** (21-oct, sesión 3; detalle en "Detalles de la Fase 3"). Siguiente: **paso 8** (JSON liviano). Qué desafíos y niveles usar en el experimento real sigue sin decidir.
-- Datos útiles: un JSON de 8 pasos pesa 50–90 KB con los agentes LLM (casi todo es `representation_snapshot`); cada acción trae su `trace` y cada partida su `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`.
+### Para retomar en la próxima sesión (Fase 4)
+- Fases 2 y 3 commiteadas en `main` (desde `b485801`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
+- La Fase 3 dejó listo el motor: `Episode` (game loop único), guardado incremental, matriz reanudable (`main.py matrix`), métricas y sondeos por partida, estadística (`main.py stats`) y JSON liviano. Todo está en "Fase 3" y sus "Detalles".
+- **Antes de la Fase 4, preguntar al usuario**: (1) el backend del RAG (Chroma en memoria o `InMemoryVectorStore`); (2) si la consulta del RAG puede incluir el objetivo, que choca con la decisión de no repetir el objetivo en el prompt (ver Fase 4, punto 3).
+- **Sin decidir todavía**: qué desafíos y niveles usar en el experimento real (el runner solo acepta `tw-treasure_hunter` y `tw-coin_collector`; `test_configs/matrix_example.json` es ilustrativo).
+- Datos útiles: un JSON de partida de 10 pasos pesa ~37 KB (clásico y RAG); cada acción trae su `trace` (sin razonamiento, solo `reasoning_chars`) y cada partida sus `metrics`, `probes`, `probe_summary` y `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`. Los modelos de la matriz son los `pcg-*` (ver `ollama/`).
 
 ### Pendientes del usuario (fuera de las fases)
 - Revisar la presentación en Overleaf: subir `presentacion_avance/` **y** `informe_avance/` (el diagrama se carga desde `../informe_avance/figures/`). La diapositiva 14, "Protocolo Experimental y Métricas", es densa; revisar que no se desborde. Se actualizó el 21-oct (sesión 4): misma percepción, sin reintentos, varios LLM, mismo límite de pasos e IC por bootstrap. Pasó a `\footnotesize`.
@@ -141,12 +143,17 @@
 7. ✅ **Estadística** (`experiments/stats.py`): media, desviación estándar muestral e IC 95% por bootstrap percentil de la media (10.000 remuestreos, seed 0, solo numpy; sin IC si n < 2).
    - **Grupos** (decisión del usuario): por **celda** (modelo, agente, modo, desafío, nivel; cada seed es una muestra) y **agregado** por (modelo, agente, modo), que junta desafíos y niveles.
    - **Diferencias pareadas** (decisión del usuario): para cada par de agentes con el mismo modelo y modo, diferencia `agente_b − agente_a` por mundo (desafío, nivel, seed) y su IC por bootstrap; solo los mundos que ambos completaron. Random (sin modelo) entra como referencia en los grupos `admissible` de cada modelo. Por celda y agregadas.
-   - **Métricas por partida** (`game_metrics`): `won`, `steps`, `score_norm`, `rooms_discovered`, `probe_mean`, `probe_final`, `probe_where_is`, `probe_direction`, `probe_inventory`, `loop_flag`, `max_room_visits`, `repeated_actions`, `outside_admissible_rate`, `env_rejection_rate`, `prompt_tokens`, `completion_tokens`, `probe_tokens`, `decision_latency_ms`. Lo que no aplica (sondeos de random) queda fuera, no como 0.
+   - **Métricas por partida** (`game_metrics`): `won`, `lost`, `steps`, `steps_won` (pasos solo de partidas ganadas; eficiencia), `score_norm`, `rooms_discovered`, `probe_mean`, `probe_final`, `probe_where_is`, `probe_direction`, `probe_inventory`, `loop_flag`, `max_room_visits`, `repeated_actions`, `outside_admissible_rate`, `env_rejection_rate`, `prompt_tokens`, `completion_tokens`, `probe_tokens`, `decision_latency_ms`. Lo que no aplica (sondeos de random) queda fuera, no como 0.
    - **Salida** (decisión del usuario): `python main.py stats <matrix_dir>` escribe `stats.json` y `stats.csv` (una fila por grupo × métrica) en la carpeta de la matriz; la matriz lo hace sola al terminar. Con una matriz a medias usa solo las corridas `completado` y lo indica (`complete: false`, `runs_by_status`).
    - Tests en `tests/test_stats.py` (matriz sintética: bootstrap reproducible, exclusión de corridas no completadas, random sin sondeos, pareadas solo sobre mundos comunes, CSV).
    - Verificado con una matriz real (random, clásico y RAG con `pcg-qwen3-8b`, treasure_hunter nivel 10, 3 seeds, 15 pasos): 9/9 corridas, `stats.json` y `stats.csv` (180 filas) escritos al terminar y con `main.py stats`. Con n = 3 los IC son muy anchos (es solo una prueba del cálculo).
-   - **Pendiente de decidir (hallazgo)**: en treasure_hunter **tomar el objeto equivocado hace perder**, y en la prueba la mayoría de las partidas LLM terminaron en derrota temprana (el clásico perdió en 1 paso en una seed). Así, `steps` mezcla derrotas tempranas con partidas largas y "menos pasos" no significa mejor. ¿Se agrega una métrica de pasos solo de las partidas ganadas (eficiencia) y/o la tasa de derrota aparte?
-8. **JSON liviano**: `representation_snapshot` resumido por iteración; el completo, opcional y aparte.
+   - ✅ **Pasos y derrotas** (decisión del usuario): en treasure_hunter **tomar el objeto equivocado hace perder**, y en la prueba la mayoría de las partidas LLM terminaron en derrota temprana; `steps` mezcla derrotas tempranas con partidas largas. Se agregaron `steps_won` (solo partidas ganadas; en las pareadas, solo mundos que ambos ganaron) y `lost` (tasa de derrota).
+8. ✅ **JSON liviano**:
+   - Medido antes (10 pasos, nivel 15, `pcg-qwen3-8b`): clásico 112 KB (transcript 54 KB, de ellos ~44 KB de razonamiento; representación 21 KB, con el historial repetido en markdown, texto plano y turnos); RAG 137 KB (representación 59 KB, de ellos 30 KB de aristas entre todos los pares de memorias, que crecen O(n²)).
+   - **Representación** (decisión del usuario): cada partida guarda solo `representation_summary` (`type`, `agent_type`, `name`, `stats`; `BaseAgent.get_representation_summary()`). Con `representation: "full"` (en `test_config` o en `matrix`) la completa se escribe aparte en `<sesión>.it<k>.representation.json` y la partida guarda su ruta en `representation_file`. Por defecto, `"summary"`. La clave `representation_snapshot` desapareció (la GUI vieja ya no muestra la representación de partidas guardadas).
+   - **Razonamiento** (decisión del usuario): **no se guarda** en el JSON; las trazas de decisiones y sondeos guardan solo `reasoning_chars` (su largo), como medida barata de cuánto "pensó" el modelo (`storable_trace` en `experiments/episode.py`). `agent.last_trace` en memoria sigue teniéndolo.
+   - Tests: resumen por defecto, archivo aparte con `"full"`, modo inválido rechazado (engine y matriz), trazas sin razonamiento.
+   - Medido después (misma prueba): clásico **112 → 37 KB**, RAG **137 → 38 KB**; ahora lo que más pesa es `map_snapshot` (12 KB). Con `"full"`, la representación del RAG quedó aparte (70 KB). El razonamiento era de 600 a 4.700 caracteres por decisión con qwen3:8b.
 
 **Verificación**: matriz mínima (1 desafío × 1 nivel × 2 seeds × random) que termina, se reanuda tras un kill y produce métricas coherentes; tests de las métricas con transcripts sintéticos.
 
