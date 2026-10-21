@@ -198,6 +198,7 @@ class TestRunnerEngine:
                 env = textworld.gym.make(env_id)
 
                 agent.reset()
+                metrics_before = agent.get_metrics()
                 local_gc = GraphController()
                 obs, infos = env.reset()
                 clean_obs = clean_observation(obs)
@@ -267,6 +268,7 @@ class TestRunnerEngine:
                     "rooms_discovered": len(local_gc.visited_rooms),
                     "total_rooms": len(local_gc.rooms_data),
                     "inventory": list(local_gc.player_inventory),
+                    "agent_metrics": metrics_delta(metrics_before, agent.get_metrics()),
                     "transcript": transcript,
                     "map_snapshot": local_gc.get_snapshot(),
                     "representation_snapshot": agent.get_representation(),
@@ -454,6 +456,32 @@ class TestRunnerWorker(QThread):
         except Exception:
             # El error ya fue capturado y emitido a través de on_test_error
             pass
+
+
+# Contadores acumulados de get_metrics() que se pueden restar para obtener el gasto de una partida
+CUMULATIVE_METRIC_KEYS = (
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "estimated_token_calls",
+    "api_calls",
+    "total_latency_ms",
+)
+
+
+def metrics_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Métricas de una partida a partir de dos snapshots de get_metrics() (antes y después).
+    Los contadores acumulados se restan; el resto (ej. memorias indexadas, seed) se toma del snapshot final.
+    """
+    delta = dict(after)
+    for key in CUMULATIVE_METRIC_KEYS:
+        if key in after:
+            value = after[key] - before.get(key, 0)
+            delta[key] = round(value, 1) if isinstance(value, float) else value
+    if "avg_inference_latency_ms" in after:
+        calls = delta.get("api_calls", 0)
+        delta["avg_inference_latency_ms"] = round(delta.get("total_latency_ms", 0.0) / calls, 1) if calls else 0.0
+    return delta
 
 
 def normalize_test_configuration(data: dict) -> dict:

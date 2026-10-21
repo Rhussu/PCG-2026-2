@@ -50,3 +50,25 @@ def test_bundled_configs_use_single_schema(path):
 def test_clean_observation_removes_score_header():
     obs = ">Attic=-0/9\nYou are in the attic.\n\nThere is a key here."
     assert clean_observation(obs) == "You are in the attic.\n\nThere is a key here."
+
+
+def test_metrics_delta_subtracts_counters_and_keeps_state():
+    from controllers.test_controller import metrics_delta
+
+    before = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110, "api_calls": 2,
+              "total_latency_ms": 4000.0, "avg_inference_latency_ms": 2000.0, "total_memories_indexed": 9}
+    after = {"prompt_tokens": 250, "completion_tokens": 40, "total_tokens": 290, "api_calls": 5,
+             "total_latency_ms": 10000.0, "avg_inference_latency_ms": 2000.0, "total_memories_indexed": 4}
+    delta = metrics_delta(before, after)
+    assert (delta["prompt_tokens"], delta["completion_tokens"], delta["total_tokens"]) == (150, 30, 180)
+    assert delta["api_calls"] == 3
+    assert delta["total_latency_ms"] == 6000.0
+    assert delta["avg_inference_latency_ms"] == 2000.0
+    assert delta["total_memories_indexed"] == 4
+
+
+def test_metrics_delta_without_calls():
+    from controllers.test_controller import metrics_delta
+
+    metrics = {"api_calls": 0, "total_latency_ms": 0.0, "avg_inference_latency_ms": 0.0, "seed": 3}
+    assert metrics_delta(metrics, metrics) == metrics
