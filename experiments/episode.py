@@ -83,7 +83,6 @@ class Episode:
         if self.done:
             raise RuntimeError("La partida ya terminó.")
 
-        self.steps += 1
         action = self.agent.answer(self.observation, agent_infos(self.infos))
         entry: dict[str, Any] = {"role": "user", "text": action}
         if self.agent.last_trace is not None:
@@ -91,6 +90,8 @@ class Episode:
         self.transcript.append(entry)
 
         obs, _, done, self.infos = self.env.step(action)
+        # El paso cuenta recién cuando el entorno lo ejecutó (una excepción antes no lo suma)
+        self.steps += 1
         self.observation = clean_observation(obs)
         self.transcript.append({"role": "agent", "text": self.observation})
         self.graph.update_map(self.infos)

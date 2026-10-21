@@ -11,6 +11,7 @@ from typing import Any
 
 import textworld.generator as tw_gen
 
+from agente.base import BaseAgent
 from agente.factory import create_agent
 from experiments.episode import Episode
 
@@ -44,6 +45,8 @@ class TestRunnerEngine:
         self.agent_config = agent_config if agent_config is not None else {}
 
         self._is_cancelled: bool = False
+        # Datos de la sesión en curso; se reescriben en disco después de cada partida
+        self.session_data: dict | None = None
         self.num_iterations: int = int(self.test_config.get("num_iterations", 5))
         self.variation_mode: str = self.test_config.get("variation_mode", "same_world")
         self.step_delay_ms: int = int(self.test_config.get("step_delay_ms", 0))
@@ -133,19 +136,27 @@ class TestRunnerEngine:
         raise ValueError(f"Modo desconocido: {self.mode}")
 
     def run(self) -> dict:
-        try:
-            if self.on_test_started:
-                self.on_test_started(self.num_iterations)
-            start_wall_time = time.time()
-            results: list[dict] = []
+        """Ejecuta la sesión y reescribe el JSON después de cada partida, con `status` en_curso,
+        completado, cancelado o error. Ante Ctrl+C (KeyboardInterrupt) o un error guarda lo jugado,
+        incluida la partida a medias, y vuelve a levantar la excepción.
+        """
+        if self.on_test_started:
+            self.on_test_started(self.num_iterations)
+        start_wall_time = time.time()
+        results: list[dict] = []
+        agent: BaseAgent | None = None
+        # Partida en juego: (iteración, episodio, métricas antes, inicio); None entre partidas
+        current: tuple[int, Episode, dict, float] | None = None
 
+        try:
             # Si es same_world, compilamos el juego una sola vez para máxima eficiencia
             shared_game_path: str | None = None
             if self.variation_mode == "same_world" and self.mode in {"custom", "challenge"}:
                 shared_game_path = self._compile_or_get_game(0)
 
-            total_wins = 0
             agent = create_agent(self.agent_type, self.agent_config)
+            self.session_data = self._new_session(agent)
+            self._save_session(results, agent, start_wall_time)
 
             for it in range(1, self.num_iterations + 1):
                 if self._is_cancelled:
@@ -159,6 +170,7 @@ class TestRunnerEngine:
 
                 metrics_before = agent.get_metrics()
                 episode = Episode(agent, game_file, self.max_steps)
+                current = (it, episode, metrics_before, it_start_time)
 
                 def on_step(step: int) -> None:
                     if self.step_delay_ms > 0 and step > 1:
@@ -171,151 +183,154 @@ class TestRunnerEngine:
                 finally:
                     episode.close()
 
-                won = episode.won
-                lost = episode.lost
-                score = episode.score
-                step_count = episode.steps
-                it_duration = round(time.time() - it_start_time, 2)
-
-                if won:
-                    total_wins += 1
-                    status_text = "Victoria"
-                elif lost:
-                    status_text = "Derrota"
-                elif episode.done:
-                    status_text = "Límite de pasos"
-                else:
-                    status_text = "Interrumpido"
-
-                iteration_data = {
-                    "iteration": it,
-                    "status": status_text,
-                    "won": won,
-                    "lost": lost,
-                    "steps": step_count,
-                    "max_steps": self.max_steps,
-                    "score": score,
-                    "max_score": episode.max_score,
-                    "duration": it_duration,
-                    "rooms_discovered": len(episode.graph.visited_rooms),
-                    "total_rooms": len(episode.graph.rooms_data),
-                    "inventory": list(episode.graph.player_inventory),
-                    "agent_metrics": metrics_delta(metrics_before, agent.get_metrics()),
-                    "transcript": episode.transcript,
-                    "map_snapshot": episode.graph.get_snapshot(),
-                    "representation_snapshot": agent.get_representation(),
-                }
+                current = None
+                iteration_data = self._iteration_data(it, episode, agent, metrics_before, it_start_time)
                 results.append(iteration_data)
+                self._save_session(results, agent, start_wall_time)
                 if self.on_iteration_completed:
                     self.on_iteration_completed(iteration_data)
 
-                # Calcular métricas globales intermedias y ETA
-                elapsed = time.time() - start_wall_time
-                avg_time_per_it = elapsed / it
-                remaining_its = self.num_iterations - it
-                eta = round(avg_time_per_it * remaining_its, 1)
-
-                completed_count = len(results)
-                win_rate = round((total_wins / completed_count) * 100, 1)
-                avg_steps = round(sum(r["steps"] for r in results) / completed_count, 1)
-                avg_score = round(sum(r["score"] for r in results) / completed_count, 2)
-
                 if self.on_progress_updated:
-                    self.on_progress_updated({
-                        "completed": completed_count,
-                        "total": self.num_iterations,
-                        "percent": round((completed_count / self.num_iterations) * 100, 1),
-                        "elapsed_s": round(elapsed, 1),
-                        "eta_s": max(0.0, eta) if not self._is_cancelled else 0.0,
-                        "wins": total_wins,
-                        "win_rate": win_rate,
-                        "avg_steps": avg_steps,
-                        "avg_score": avg_score,
-                        "is_cancelled": self._is_cancelled,
-                    })
+                    self.on_progress_updated(self._progress(results, it, start_wall_time))
 
-            # Generar resumen de sesión
-            total_elapsed = round(time.time() - start_wall_time, 2)
-            n_completed = len(results)
-
-            if n_completed > 0:
-                steps_list = [r["steps"] for r in results]
-                scores_list = [r["score"] for r in results]
-                rooms_list = [r["rooms_discovered"] for r in results]
-
-                summary = {
-                    "total_runs": n_completed,
-                    "target_runs": self.num_iterations,
-                    "status": "Cancelado" if self._is_cancelled else "Completado",
-                    "total_duration_s": total_elapsed,
-                    "wins": total_wins,
-                    "losses": sum(1 for r in results if r["lost"]),
-                    "timeouts": sum(1 for r in results if not r["won"] and not r["lost"]),
-                    "win_rate_percent": round((total_wins / n_completed) * 100, 1),
-                    "avg_steps": round(sum(steps_list) / n_completed, 2),
-                    "min_steps": min(steps_list),
-                    "max_steps": max(steps_list),
-                    "avg_score": round(sum(scores_list) / n_completed, 2),
-                    "max_score_achieved": max(scores_list),
-                    "avg_rooms_discovered": round(sum(rooms_list) / n_completed, 1),
-                    "efficiency_ratio": round(sum(scores_list) / max(1, sum(steps_list)), 4),
-                }
-            else:
-                summary = {
-                    "total_runs": 0,
-                    "target_runs": self.num_iterations,
-                    "status": "Cancelado sin partidas completadas",
-                    "total_duration_s": total_elapsed,
-                    "wins": 0,
-                    "losses": 0,
-                    "timeouts": 0,
-                    "win_rate_percent": 0.0,
-                    "avg_steps": 0,
-                    "min_steps": 0,
-                    "max_steps": 0,
-                    "avg_score": 0.0,
-                    "max_score_achieved": 0,
-                    "avg_rooms_discovered": 0,
-                    "efficiency_ratio": 0.0,
-                }
-
-            # Métricas acumuladas del agente durante la sesión
-            agent_metrics = agent.get_metrics()
-
-            timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-            saved_filename = f"test_session_{timestamp_str}.json"
-            saved_filepath = os.path.abspath(os.path.join("test_results", saved_filename))
-
-            session_data = {
-                "session_id": timestamp_str,
-                "timestamp": datetime.now().isoformat(),
-                "agent_type": self.agent_type,
-                "agent_name": agent.name,
-                "agent_config": self.agent_config,
-                # Configuración realmente usada (incluye lo que vino de .env, como command_mode)
-                "agent_effective_config": agent.config.to_dict(),
-                "mode": self.mode,
-                "world_config": self.world_config,
-                "test_config": self.test_config,
-                "summary": summary,
-                "agent_metrics": agent_metrics,
-                "iterations": results,
-                "saved_filepath": saved_filepath,
-            }
-
-            # Guardar en disco
-            with open(saved_filepath, "w", encoding="utf-8") as f:
-                json.dump(session_data, f, ensure_ascii=False, indent=2)
-
-            if self.on_test_finished:
-                self.on_test_finished(session_data)
-
-            return session_data
-
-        except Exception as exc:
-            if self.on_test_error:
+        except BaseException as exc:
+            interrupted = isinstance(exc, KeyboardInterrupt)
+            if self.session_data is not None and agent is not None:
+                if current is not None:
+                    it, episode, metrics_before, it_start_time = current
+                    results.append(self._iteration_data(it, episode, agent, metrics_before, it_start_time))
+                self.session_data["status"] = "cancelado" if interrupted else "error"
+                if not interrupted:
+                    self.session_data["error"] = f"{type(exc).__name__}: {exc}"
+                self._save_session(results, agent, start_wall_time)
+            if self.on_test_error and not interrupted:
                 self.on_test_error(str(exc))
             raise
+
+        self.session_data["status"] = "cancelado" if self._is_cancelled else "completado"
+        self._save_session(results, agent, start_wall_time)
+        if self.on_test_finished:
+            self.on_test_finished(self.session_data)
+        return self.session_data
+
+    def _new_session(self, agent: BaseAgent) -> dict:
+        """Cabecera de la sesión; las partidas, el resumen y las métricas se completan al guardar."""
+        timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        os.makedirs("test_results", exist_ok=True)
+        return {
+            "session_id": timestamp_str,
+            "timestamp": datetime.now().isoformat(),
+            "status": "en_curso",
+            "agent_type": self.agent_type,
+            "agent_name": agent.name,
+            "agent_config": self.agent_config,
+            # Configuración realmente usada (incluye lo que vino de .env, como command_mode)
+            "agent_effective_config": agent.config.to_dict(),
+            "mode": self.mode,
+            "world_config": self.world_config,
+            "test_config": self.test_config,
+            "summary": {},
+            "agent_metrics": {},
+            "iterations": [],
+            "saved_filepath": os.path.abspath(os.path.join("test_results", f"test_session_{timestamp_str}.json")),
+        }
+
+    def _save_session(self, results: list[dict], agent: BaseAgent, start_wall_time: float) -> None:
+        """Actualiza el resumen y reescribe el JSON de la sesión de forma atómica (archivo temporal + rename),
+        para que un corte durante la escritura no deje un JSON a medias.
+        """
+        data = self.session_data
+        data["summary"] = self._summary(results, round(time.time() - start_wall_time, 2))
+        # Métricas acumuladas del agente durante la sesión
+        data["agent_metrics"] = agent.get_metrics()
+        data["iterations"] = results
+
+        path = data["saved_filepath"]
+        tmp_path = f"{path}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+
+    def _iteration_data(
+        self, it: int, episode: Episode, agent: BaseAgent, metrics_before: dict, it_start_time: float
+    ) -> dict:
+        """Resultado de una partida. Si no terminó (cancelación, Ctrl+C o error) queda con `complete: False`
+        y status 'Interrumpido', y no cuenta en el resumen.
+        """
+        if episode.won:
+            status_text = "Victoria"
+        elif episode.lost:
+            status_text = "Derrota"
+        elif episode.done:
+            status_text = "Límite de pasos"
+        else:
+            status_text = "Interrumpido"
+
+        return {
+            "iteration": it,
+            "status": status_text,
+            "complete": episode.done,
+            "won": episode.won,
+            "lost": episode.lost,
+            "steps": episode.steps,
+            "max_steps": self.max_steps,
+            "score": episode.score,
+            "max_score": episode.max_score,
+            "duration": round(time.time() - it_start_time, 2),
+            "rooms_discovered": len(episode.graph.visited_rooms),
+            "total_rooms": len(episode.graph.rooms_data),
+            "inventory": list(episode.graph.player_inventory),
+            "agent_metrics": metrics_delta(metrics_before, agent.get_metrics()),
+            "transcript": episode.transcript,
+            "map_snapshot": episode.graph.get_snapshot(),
+            "representation_snapshot": agent.get_representation(),
+        }
+
+    def _summary(self, results: list[dict], total_elapsed: float) -> dict:
+        """Resumen de la sesión calculado solo con las partidas completas."""
+        complete = [r for r in results if r["complete"]]
+        n = len(complete)
+        steps_list = [r["steps"] for r in complete]
+        scores_list = [r["score"] for r in complete]
+        rooms_list = [r["rooms_discovered"] for r in complete]
+        wins = sum(1 for r in complete if r["won"])
+        return {
+            "total_runs": n,
+            "incomplete_runs": len(results) - n,
+            "target_runs": self.num_iterations,
+            "total_duration_s": total_elapsed,
+            "wins": wins,
+            "losses": sum(1 for r in complete if r["lost"]),
+            "timeouts": sum(1 for r in complete if not r["won"] and not r["lost"]),
+            "win_rate_percent": round((wins / n) * 100, 1) if n else 0.0,
+            "avg_steps": round(sum(steps_list) / n, 2) if n else 0,
+            "min_steps": min(steps_list, default=0),
+            "max_steps": max(steps_list, default=0),
+            "avg_score": round(sum(scores_list) / n, 2) if n else 0.0,
+            "max_score_achieved": max(scores_list, default=0),
+            "avg_rooms_discovered": round(sum(rooms_list) / n, 1) if n else 0,
+            "efficiency_ratio": round(sum(scores_list) / max(1, sum(steps_list)), 4),
+        }
+
+    def _progress(self, results: list[dict], it: int, start_wall_time: float) -> dict:
+        """Avance de la sesión y ETA para los callbacks de progreso."""
+        elapsed = time.time() - start_wall_time
+        eta = round(elapsed / it * (self.num_iterations - it), 1)
+        complete = [r for r in results if r["complete"]]
+        n = max(1, len(complete))
+        wins = sum(1 for r in complete if r["won"])
+        return {
+            "completed": len(complete),
+            "total": self.num_iterations,
+            "percent": round((len(complete) / self.num_iterations) * 100, 1),
+            "elapsed_s": round(elapsed, 1),
+            "eta_s": max(0.0, eta) if not self._is_cancelled else 0.0,
+            "wins": wins,
+            "win_rate": round((wins / n) * 100, 1),
+            "avg_steps": round(sum(r["steps"] for r in complete) / n, 1),
+            "avg_score": round(sum(r["score"] for r in complete) / n, 2),
+            "is_cancelled": self._is_cancelled,
+        }
 
 
 # Contadores acumulados de get_metrics() que se pueden restar para obtener el gasto de una partida

@@ -1,7 +1,13 @@
 """Ejecución de sesiones de test desde la terminal (modo headless)."""
 from __future__ import annotations
 
+import signal
+
 from experiments.engine import TestRunnerEngine, load_test_configuration
+
+
+def _raise_keyboard_interrupt(signum, frame) -> None:
+    raise KeyboardInterrupt(f"señal {signal.Signals(signum).name}")
 
 
 def run_test_from_config(config_path: str, overrides: dict | None = None) -> dict:
@@ -112,15 +118,23 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
         on_progress_updated=on_progress_updated,
     )
 
+    # Un kill normal (SIGTERM) o el corte de la conexión SSH (SIGHUP) cancelan y guardan igual que Ctrl+C
+    previous_handlers = {sig: signal.signal(sig, _raise_keyboard_interrupt) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
         session_data = engine.run()
     except KeyboardInterrupt:
-        print(f"\n{C_YELLOW}[!] Interrupción detectada (Ctrl+C). Cancelando y guardando datos...{C_RESET}", flush=True)
-        engine.cancel()
+        print(f"\n{C_YELLOW}[!] Interrupción detectada. Sesión guardada como 'cancelado'.{C_RESET}", flush=True)
+        if engine.session_data:
+            print(f"  -> {C_BOLD}{engine.session_data['saved_filepath']}{C_RESET}", flush=True)
         raise
     except Exception as exc:
-        print(f"\n{C_RED}[ERROR CRÍTICO] La ejecución del test se detuvo debido a un fallo en el modelo: {exc}{C_RESET}", flush=True)
+        print(f"\n{C_RED}[ERROR CRÍTICO] La ejecución del test se detuvo: {exc}{C_RESET}", flush=True)
+        if engine.session_data:
+            print(f"  Sesión guardada como 'error' en: {C_BOLD}{engine.session_data['saved_filepath']}{C_RESET}", flush=True)
         raise
+    finally:
+        for sig, handler in previous_handlers.items():
+            signal.signal(sig, handler)
 
     summary = session_data.get("summary", {})
     saved_path = session_data.get("saved_filepath", "")
@@ -128,9 +142,9 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
     print(f"\n{C_CYAN}{'-'*75}{C_RESET}")
     print(f"{C_BOLD}{C_GREEN}  RESUMEN FINAL DEL BENCHMARK:{C_RESET}")
     print(f"{C_CYAN}{'-'*75}{C_RESET}")
-    print(f"  {C_BOLD}Estado              :{C_RESET} {summary.get('status', 'Completado')}")
+    print(f"  {C_BOLD}Estado              :{C_RESET} {session_data['status']}")
     print(f"  {C_BOLD}Duración Total      :{C_RESET} {summary.get('total_duration_s', 0)}s")
-    print(f"  {C_BOLD}Partidas            :{C_RESET} {summary.get('total_runs', 0)} / {summary.get('target_runs', num_iterations)}")
+    print(f"  {C_BOLD}Partidas            :{C_RESET} {summary.get('total_runs', 0)} / {summary.get('target_runs', num_iterations)} (incompletas: {summary.get('incomplete_runs', 0)})")
     print(f"  {C_BOLD}Victorias           :{C_RESET} {C_GREEN}{summary.get('wins', 0)}{C_RESET} ({summary.get('win_rate_percent', 0.0)}%)")
     print(f"  {C_BOLD}Derrotas            :{C_RESET} {C_RED}{summary.get('losses', 0)}{C_RESET}")
     print(f"  {C_BOLD}Límite de Pasos     :{C_RESET} {C_YELLOW}{summary.get('timeouts', 0)}{C_RESET}")
