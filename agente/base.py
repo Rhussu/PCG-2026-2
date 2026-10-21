@@ -9,6 +9,9 @@ from typing import Any
 class BaseAgent(ABC):
     """Clase base abstracta para todos los agentes decisores en TextWorld."""
 
+    # Si el agente responde sondeos de memoria (answer_probe); el agente aleatorio no
+    supports_probes: bool = False
+
     def __init__(self, name: str, agent_type: str, description: str) -> None:
         self.name = name
         self.agent_type = agent_type
@@ -23,6 +26,12 @@ class BaseAgent(ABC):
         command_templates...), retorna el comando a ejecutar.
         """
         pass
+
+    def answer_probe(self, question: str, observation: str) -> str:
+        """Responde un sondeo de memoria sobre el juego sin escribir en la memoria. `observation` es la
+        observación actual (cierra la transición pendiente, igual que haría el siguiente `answer`).
+        """
+        raise NotImplementedError(f"El agente '{self.agent_type}' no responde sondeos.")
 
     @abstractmethod
     def reset(self) -> None:

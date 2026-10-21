@@ -11,7 +11,7 @@ from langchain_openai import ChatOpenAI
 
 from agente.base import BaseAgent
 from agente.config import AgentConfig
-from agente.prompts import build_system_prompt, build_turn_message
+from agente.prompts import PROBE_SYSTEM_PROMPT, build_probe_message, build_system_prompt, build_turn_message
 
 
 @tool
@@ -19,6 +19,13 @@ def execute_action(command: str) -> str:
     """Execute exactly one text command in the game (for example: 'go north' or 'take brass key')."""
     # El entorno ejecuta el comando: la herramienta solo sirve para que el LLM lo declare
     return command
+
+
+@tool
+def answer_question(answer: str) -> str:
+    """Answer the question about the game with a short answer (for example: 'kitchen' or 'brass key, apple')."""
+    # Solo sirve para que el LLM declare su respuesta a un sondeo de memoria
+    return answer
 
 
 class ReasoningChatOpenAI(ChatOpenAI):
@@ -43,6 +50,8 @@ class LLMAgentBase(BaseAgent):
     cómo construyen el contexto de memoria y qué guardan de cada transición.
     """
 
+    supports_probes = True
+
     def __init__(self, name: str, agent_type: str, description: str, config: AgentConfig | None = None) -> None:
         super().__init__(name=name, agent_type=agent_type, description=description)
         self.config = config or AgentConfig()
@@ -53,6 +62,12 @@ class LLMAgentBase(BaseAgent):
         self.estimated_token_calls: int = 0
         self.total_latency_ms: float = 0.0
         self.api_calls_count: int = 0
+        # Sondeos de memoria: se cuentan aparte para no mezclarlos con el costo de jugar
+        self.probe_prompt_tokens: int = 0
+        self.probe_completion_tokens: int = 0
+        self.probe_latency_ms: float = 0.0
+        self.probe_calls: int = 0
+        self.last_probe_trace: dict[str, Any] | None = None
 
         # Transición pendiente: se completa cuando llega la observación resultante
         self._pending: tuple[str, str] | None = None
@@ -80,11 +95,25 @@ class LLMAgentBase(BaseAgent):
     def reset_memory(self) -> None:
         """Vacía la memoria propia del agente al comenzar una nueva partida."""
 
+    def probe_memory_context(self, question: str) -> str:
+        """Contexto de memoria para responder un sondeo. No debe escribir en la memoria; por defecto es el mismo
+        de las decisiones (las subclases cuyo build_memory_context escribe lo sobrescriben).
+        """
+        return self.build_memory_context(question)
+
     def reset(self) -> None:
         self.current_step = 0
         self._pending = None
         self.last_trace = None
+        self.last_probe_trace = None
         self.reset_memory()
+
+    def _flush_pending(self, observation: str) -> None:
+        """Registra la transición pendiente ahora que llegó su observación resultante."""
+        if self._pending is not None:
+            prev_obs, prev_action = self._pending
+            self.observe(prev_obs, prev_action, observation)
+            self._pending = None
 
     def answer(self, observation: str, infos: dict[str, Any]) -> str:
         mode = self.config.command_mode
@@ -95,10 +124,7 @@ class LLMAgentBase(BaseAgent):
                 f"El modo '{mode}' necesita {', '.join(missing)} en los infos del entorno (EnvInfos)."
             )
 
-        if self._pending is not None:
-            prev_obs, prev_action = self._pending
-            self.observe(prev_obs, prev_action, observation)
-            self._pending = None
+        self._flush_pending(observation)
 
         self.current_step += 1
         self.last_trace = None
@@ -111,8 +137,12 @@ class LLMAgentBase(BaseAgent):
         ]
 
         t_llm = time.time()
-        response, usage = self._invoke(messages)
+        self.api_calls_count += 1
+        response, usage = self._invoke(messages, self.tools())
         llm_latency_ms = (time.time() - t_llm) * 1000.0
+        self.total_prompt_tokens += usage["prompt_tokens"]
+        self.total_completion_tokens += usage["completion_tokens"]
+        self.estimated_token_calls += int(usage["tokens_estimated"])
 
         tool_args = self._find_action_call(response)
         proposed = self.extract_command(response)
@@ -144,17 +174,57 @@ class LLMAgentBase(BaseAgent):
         self._pending = (observation, chosen_action)
         return chosen_action
 
+    def answer_probe(self, question: str, observation: str) -> str:
+        """Responde un sondeo con la herramienta `answer_question`. Primero cierra la transición pendiente
+        (igual que el siguiente `answer`); el sondeo no escribe en la memoria y sus tokens se cuentan aparte.
+        """
+        self._flush_pending(observation)
+        t_start = time.time()
+        messages: list[BaseMessage] = [
+            SystemMessage(content=PROBE_SYSTEM_PROMPT),
+            HumanMessage(content=build_probe_message(self.probe_memory_context(question), observation, question)),
+        ]
+        self.probe_calls += 1
+        response, usage = self._invoke(messages, self.probe_tools())
+        latency_ms = (time.time() - t_start) * 1000.0
+        self.probe_prompt_tokens += usage["prompt_tokens"]
+        self.probe_completion_tokens += usage["completion_tokens"]
+        self.probe_latency_ms += latency_ms
+
+        args = self._find_tool_call(response, answer_question.name)
+        content = str(response.content)
+        text = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+        answer = str(args.get("answer", "")) if args is not None else text
+        self.last_probe_trace = {
+            "tool_called": args is not None,
+            "reasoning": response.additional_kwargs.get("reasoning") or self.extract_reasoning(content),
+            "content": text,
+            **usage,
+            "finish_reason": response.response_metadata.get("finish_reason"),
+            "latency_ms": round(latency_ms, 1),
+        }
+        return answer
+
     def tools(self) -> list[BaseTool]:
         """Herramientas que se le ofrecen al LLM; el ABM agregará las suyas."""
         return [execute_action]
 
+    def probe_tools(self) -> list[BaseTool]:
+        """Herramientas de los sondeos; el ABM agregará sus consultas al mapa."""
+        return [answer_question]
+
+    @staticmethod
+    def _find_tool_call(response: AIMessage, name: str) -> dict[str, Any] | None:
+        """Retorna los argumentos de la primera llamada a la herramienta `name`, o None si no la hubo."""
+        for call in response.tool_calls:
+            if call["name"] == name:
+                return dict(call["args"])
+        return None
+
     @staticmethod
     def _find_action_call(response: AIMessage) -> dict[str, Any] | None:
         """Retorna los argumentos de la primera llamada a `execute_action`, o None si no la hubo."""
-        for call in response.tool_calls:
-            if call["name"] == execute_action.name:
-                return dict(call["args"])
-        return None
+        return LLMAgentBase._find_tool_call(response, execute_action.name)
 
     @staticmethod
     def extract_command(response: AIMessage) -> str:
@@ -164,13 +234,12 @@ class LLMAgentBase(BaseAgent):
             return str(args.get("command", ""))
         return re.sub(r"<think>.*?</think>", "", str(response.content), flags=re.DOTALL).strip()
 
-    def _invoke(self, messages: list[BaseMessage]) -> tuple[AIMessage, dict[str, Any]]:
-        """Invoca el LLM con las herramientas y acumula los tokens. Ante cualquier fallo levanta error (sin fallbacks).
-        Retorna la respuesta y el uso de tokens de esta llamada.
+    def _invoke(self, messages: list[BaseMessage], tools: list[BaseTool]) -> tuple[AIMessage, dict[str, Any]]:
+        """Invoca el LLM con esas herramientas. Ante cualquier fallo levanta error (sin fallbacks).
+        Retorna la respuesta y el uso de tokens de esta llamada; quien llama decide dónde acumularlo.
         """
         try:
-            self.api_calls_count += 1
-            response = self._llm.bind_tools(self.tools()).invoke(messages)
+            response = self._llm.bind_tools(tools).invoke(messages)
         except Exception as exc:
             raise RuntimeError(
                 f"Error crítico en el modelo LLM '{self.config.llm_model}' ({self.config.llm_base_url}): {exc}"
@@ -184,10 +253,7 @@ class LLMAgentBase(BaseAgent):
             # El servidor no informó uso: estimación aproximada de 4 caracteres por token
             prompt_tokens = sum(len(str(m.content)) for m in messages) // 4
             completion_tokens = (len(str(response.content)) + len(str(response.tool_calls))) // 4
-            self.estimated_token_calls += 1
 
-        self.total_prompt_tokens += prompt_tokens
-        self.total_completion_tokens += completion_tokens
         return response, {
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
@@ -208,6 +274,10 @@ class LLMAgentBase(BaseAgent):
             "total_latency_ms": round(self.total_latency_ms, 1),
             "avg_inference_latency_ms": avg_latency,
             "api_calls": self.api_calls_count,
+            "probe_prompt_tokens": self.probe_prompt_tokens,
+            "probe_completion_tokens": self.probe_completion_tokens,
+            "probe_latency_ms": round(self.probe_latency_ms, 1),
+            "probe_calls": self.probe_calls,
             "estimated_cost_usd": 0.0,  # Inferencia local en 2x 4090
             **self.extra_metrics(),
             "status": "online",

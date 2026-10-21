@@ -64,3 +64,27 @@ def build_turn_message(memory_context: str, observation: str, mode: str, infos: 
         f"{commands_section}\n\n"
         "What is your next action?"
     )
+
+
+# Prompt de los sondeos de memoria: preguntas sobre el juego que el agente responde con `answer_question`
+PROBE_SYSTEM_PROMPT = """You are an autonomous agent playing an interactive text adventure game in TextWorld.
+The game is paused and you are asked a question about it.
+
+You receive:
+- MEMORY: information about previous turns provided by your memory system (it may be empty).
+- CURRENT OBSERVATION: what the game shows you now.
+- QUESTION: what you must answer.
+
+RULES:
+1. Answer by calling the `answer_question` tool exactly once, with a short answer in the format the question asks for.
+2. Use only what you know from MEMORY and CURRENT OBSERVATION. If you do not know, answer 'unknown'.
+"""
+
+
+def build_probe_message(memory_context: str, observation: str, question: str) -> str:
+    """Arma el mensaje de un sondeo: memoria, observación actual y la pregunta."""
+    return (
+        f"MEMORY:\n{memory_context or EMPTY_MEMORY}\n\n"
+        f"CURRENT OBSERVATION:\n{observation}\n\n"
+        f"QUESTION:\n{question}"
+    )

@@ -188,3 +188,42 @@ def test_missing_infos_for_the_mode_raise():
     agent = classic_with_responses(tool_call("look"))
     with pytest.raises(ValueError, match="admissible_commands"):
         agent.answer("You are in a kitchen.", {"admissible_commands": []})
+
+
+def answer_call(answer: str) -> AIMessage:
+    usage = {"input_tokens": 50, "output_tokens": 4, "total_tokens": 54}
+    return AIMessage(content="", usage_metadata=usage,
+                     tool_calls=[{"name": "answer_question", "args": {"answer": answer}, "id": "call_p"}])
+
+
+def test_probe_answer_comes_from_answer_question_and_is_counted_apart():
+    usage = {"input_tokens": 120, "output_tokens": 3, "total_tokens": 123}
+    agent = classic_with_responses(AIMessage(content="go north", usage_metadata=usage), answer_call("kitchen"))
+    agent.answer("You are in the attic.", INFOS)
+    assert agent.answer_probe("Which room is to the north of the attic?", "You are in the kitchen.") == "kitchen"
+
+    metrics = agent.get_metrics()
+    assert (metrics["prompt_tokens"], metrics["api_calls"]) == (120, 1)
+    assert (metrics["probe_prompt_tokens"], metrics["probe_completion_tokens"], metrics["probe_calls"]) == (50, 4, 1)
+    assert agent.last_probe_trace["tool_called"] is True
+    human = agent._llm.received[1][1].content
+    assert "QUESTION:\nWhich room is to the north of the attic?" in human
+
+
+def test_probe_records_the_pending_transition_but_writes_nothing_else():
+    agent = classic_with_responses(AIMessage(content="go north"), answer_call("kitchen"), AIMessage(content="look"))
+    agent.answer("You are in the attic.", INFOS)
+    agent.answer_probe("Where are you?", "You are in the kitchen.")
+    # El sondeo cierra la última transición (y la incluye en su memoria), pero no agrega nada propio
+    expected = [{"observation": "You are in the attic.", "action": "go north", "result": "You are in the kitchen."}]
+    assert agent.history == expected
+    assert "You are in the attic." in agent._llm.received[1][1].content
+    # El siguiente turno no vuelve a registrar la transición
+    agent.answer("You are in the kitchen.", INFOS)
+    assert agent.history == expected
+
+
+def test_probe_without_tool_call_uses_the_text():
+    agent = classic_with_responses(AIMessage(content="<think>hmm</think>\nkitchen"))
+    assert agent.answer_probe("Where are you?", "You are in the kitchen.") == "kitchen"
+    assert agent.last_probe_trace["tool_called"] is False

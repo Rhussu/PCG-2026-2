@@ -162,6 +162,18 @@ class RAGMemoryAgent(LLMAgentBase):
         lines.extend(f"- Memory {i+1}: {mem}" for i, mem in enumerate(recalled))
         return "\n".join(lines)
 
+    def probe_memory_context(self, question: str) -> str:
+        # Solo recuperar: build_memory_context indexa la observación (se corrige en la Fase 4) y el sondeo no
+        # debe escribir en la memoria; tampoco debe cambiar la última consulta que muestra la representación
+        last_query, last_retrieved = self.last_query, list(self.last_retrieved_memories)
+        recalled = self._retrieve_relevant_memories(question)
+        self.last_query, self.last_retrieved_memories = last_query, last_retrieved
+        if not recalled:
+            return ""
+        lines = ["Retrieved memories (most relevant first):"]
+        lines.extend(f"- Memory {i+1}: {mem}" for i, mem in enumerate(recalled))
+        return "\n".join(lines)
+
     def observe(self, observation: str, action: str, result: str) -> None:
         # Almacenar la acción tomada en el almacén de memoria episódica (en inglés para el modelo)
         self._store_experience(
