@@ -1,0 +1,26 @@
+# CLAUDE.md
+
+Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacial externa basada en un ABM para agentes LLM, evaluada en TextWorld frente a líneas base de historial y RAG.
+
+## Antes de empezar
+- **Lee `documents/PLAN_CORRECCIONES.md`**: tiene el estado de cada fase, las decisiones de diseño ya tomadas con el usuario y el contexto que no está en el código. Trabaja la siguiente fase pendiente y actualiza su estado al terminar.
+- No reabras decisiones ya registradas ahí; si algo no está decidido, pregúntale al usuario.
+
+## Cómo trabajar
+- Responde en **español**. Avanza poco a poco y pregunta antes de cada decisión de diseño.
+- Commits directos en `main`, uno por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
+- El usuario trabaja por SSH en Magi (2× RTX 4090, Ollama en `http://localhost:11434/v1` con `qwen3:32b` y `bge-m3`). LaTeX se compila en Overleaf.
+
+## Comandos
+- Tests (no necesitan GPU): `venv/bin/python -m pytest -q`
+- Corrida headless corta: `venv/bin/python main.py -c test_configs/config.json -n 1 --max-steps 5 -a random`. Deja un JSON en `test_results/`; bórralo si era solo una prueba.
+- Verificar la conexión con el LLM: `venv/bin/python agente/verify_llm_connection.py`
+- GUI (obsoleta, solo con X11): `./run_app.sh`
+
+## Estructura
+- `agente/`: `BaseAgent` (`base.py`), la factory, `AgentConfig` (lee `.env`) y los agentes random, clásico y RAG.
+- `controllers/test_controller.py`: `TestRunnerEngine`, CLI headless y esquema de config (`normalize_test_configuration`).
+- `controllers/graph_controller.py`: mapa real a partir de los `facts` de TextWorld. Solo para inspección y métricas; el ABM nunca debe leerlo.
+- `interface/`: GUI PySide6 (obsoleta, solo mantenimiento).
+- `test_configs/`: configuraciones JSON (agente solo en el nivel superior). `test_results/` y `tw/test_*` están en `.gitignore`.
+- `documents/latex/`: presentación (entregable principal) e informe de avance.
