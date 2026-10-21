@@ -25,5 +25,5 @@ Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacia
 - `controllers/test_controller.py`: solo `TestRunnerWorker` (QThread de la GUI obsoleta, envuelve el engine).
 - `controllers/graph_controller.py`: mapa real a partir de los `facts` de TextWorld. Solo para inspección y métricas; el ABM nunca debe leerlo.
 - `interface/`: GUI PySide6 (obsoleta, solo mantenimiento).
-- `test_configs/`: configuraciones JSON (agente solo en el nivel superior). `test_results/` y `tw/test_*` están en `.gitignore`.
+- `test_configs/`: configuraciones JSON (agente solo en el nivel superior). `test_results/`, `tw/test_*` y `tw/runs/` (juegos compilados por sesión) están en `.gitignore`.
 - `documents/latex/`: presentación (entregable principal) e informe de avance.

@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 3 hechos; siguiente: paso 4).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 4 hechos; siguiente: paso 5, que necesita respuesta a las preguntas abiertas 1 y 2).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -26,7 +26,7 @@
 - Datos útiles: un JSON de 8 pasos pesa 50–90 KB con los agentes LLM (casi todo es `representation_snapshot`); cada acción trae su `trace` y cada partida su `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`.
 
 ### Pendientes del usuario (fuera de las fases)
-- Revisar la presentación en Overleaf: subir `presentacion_avance/` **y** `informe_avance/` (el diagrama se carga desde `../informe_avance/figures/`). La diapositiva nueva "Protocolo Experimental y Métricas" es densa; revisar que no se desborde.
+- Revisar la presentación en Overleaf: subir `presentacion_avance/` **y** `informe_avance/` (el diagrama se carga desde `../informe_avance/figures/`). La diapositiva 14, "Protocolo Experimental y Métricas", es densa; revisar que no se desborde. Se actualizó el 21-oct (sesión 4): misma percepción, sin reintentos, varios LLM, mismo límite de pasos e IC por bootstrap. Pasó a `\footnotesize`.
 - `documents/latex/` **no se commitea por ahora** (decisión del usuario, 21-oct).
 - Decidir si se reescribe el historial de git para borrar los PDFs de terceros (hoy siguen en commits antiguos; requiere push forzado).
 - Hacer push de los commits de las Fases 1 y 2 cuando quiera.
@@ -50,6 +50,7 @@
 - **Protocolo**: dos modos de comandos, `admissible` (con lista) y `free_guided` (texto libre con guía de verbos y plantillas de TextWorld).
 - **Métricas de consistencia**: preguntas de sondeo contra los `facts`, detección de bucles y tasa de acciones inválidas. (La "precisión del ABM contra los facts" se descartó.)
 - **Escala**: mediana (~3 desafíos × 2-3 niveles × 10 seeds × 3-4 agentes).
+- **Varios modelos** (usuario, 21-oct, sesión 4): la comparación se repite con LLMs locales de distinto tamaño, para ver si el aporte del ABM depende de la escala (podría servir más a los modelos pequeños o a los grandes). Dentro de cada comparación todas las memorias usan el mismo LLM. La matriz (Fase 3, paso 5) debe tener el modelo como dimensión. **Sin decidir**: qué modelos.
 - **Interfaz**: TUI con **Textual** para configurar y lanzar; **reportes HTML estáticos** para ver resultados y chats. La GUI PySide6 queda **obsoleta pero en el repo**.
 - **Documentos**: la presentación muestra **el diseño objetivo**, no el estado actual. El backlog oficial es el de la presentación (HU-00..HU-12, 65 pts; hoy 18/65). No se muestran los resultados preliminares.
 
@@ -102,8 +103,13 @@
    - `Episode.steps` cuenta un paso recién cuando el entorno lo ejecutó.
    - Tests en `tests/test_engine_saving.py` (completada, reescritura por partida, Ctrl+C, error, cancelación). Verificado con un proceso real y las tres señales.
    - Ojo (paso 4): el `session_id` tiene resolución de segundos; dos sesiones que empiezan en el mismo segundo se pisarían el JSON.
-4. **Rutas únicas y seeds registradas**: `tw/runs/<session_id>/…z8`; si `seed` es None, generar una y guardarla.
-5. **Runner de matriz** (`python main.py matrix <config>`): listas `challenges × levels × seeds × agents × command_modes`, `max_steps` igual para todos (validado), reanudable.
+4. ✅ **Rutas únicas y seeds registradas**:
+   - `session_id` = fecha + sufijo hex aleatorio (`20261021_142201_5898`, `new_session_id()`; decisión del usuario), usado en `test_results/test_session_<session_id>.json` y en la carpeta de juegos.
+   - Los juegos se compilan en `tw/runs/<session_id>/<challenge|custom>_seed<N>.z8` y **se conservan** (decisión del usuario; `tw/runs/` está en `.gitignore`). Ojo con el tamaño: un treasure_hunter nivel 15 ocupa ~480 KB (`.z8` ~400 KB + `.json` + `.ni`); una matriz de ~300 juegos serían ~150 MB.
+   - Si `world_config.seed` es None se genera una (0–999.999). La sesión guarda `base_seed` y cada partida `game_seed` y `game_file`. `same_world` usa la base; `distinct_seeds`, base + iteración (igual que antes). Verificado: con seed 40 sale el mismo juego que compilaba el código anterior.
+   - `_compile_or_get_game` se reemplazó por `_game_seed(it)` + `_compile_game(seed)` (sin duplicar las opciones entre custom y challenge). `Episode` guarda `game_file`.
+   - Tests: ids únicos, seed generada y registrada, una seed por partida en `distinct_seeds`, misma seed → mismo mundo.
+5. **Runner de matriz** (`python main.py matrix <config>`): listas `challenges × levels × seeds × models × agents × command_modes`, `max_steps` igual para todos (validado), reanudable.
 6. **Métricas** (`experiments/metrics.py`): bucles (visitas por sala desde `GraphController`, ciclos de acciones, flag tipo MazeEval ≥N); acciones inválidas (comando fuera de `admissible_commands` del paso, más el feedback del entorno); sondeos cada N pasos y al final, generados desde `infos["facts"]`, con `BaseAgent.answer_probe(question)` que **no** escribe en la memoria y cuenta tokens aparte.
 7. **Estadística**: media, desviación estándar e IC 95% por bootstrap.
 8. **JSON liviano**: `representation_snapshot` resumido por iteración; el completo, opcional y aparte.
