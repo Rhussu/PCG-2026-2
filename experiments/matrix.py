@@ -78,6 +78,10 @@ def validate_matrix_config(cfg: dict) -> dict:
     if not isinstance(max_steps, int) or max_steps <= 0:
         errors.append("'max_steps' debe ser un entero positivo (el mismo para todas las corridas).")
 
+    probe_every = matrix.get("probe_every", 10)
+    if not isinstance(probe_every, int) or probe_every < 0:
+        errors.append("'probe_every' debe ser un entero no negativo (0 = sin sondeos).")
+
     agent_config = cfg.get("agent_config", {})
     if not isinstance(agent_config, dict):
         errors.append("'agent_config' debe ser un objeto.")
@@ -239,7 +243,11 @@ class MatrixRunner:
         engine = TestRunnerEngine(
             mode="file",
             world_config={"file_path": game_path},
-            test_config={"num_iterations": 1},
+            test_config={
+                "num_iterations": 1,
+                "probe_every": cfg["matrix"].get("probe_every", 10),
+                "probe_seed": run["seed"],
+            },
             max_steps=cfg["matrix"]["max_steps"],
             agent_type=run["agent"],
             agent_config=agent_config,

@@ -16,6 +16,8 @@ import textworld.generator as tw_gen
 from agente.base import BaseAgent
 from agente.factory import create_agent
 from experiments.episode import Episode
+from experiments.metrics import episode_metrics
+from experiments.probes import summarize_probes
 
 
 # Carpeta donde se compilan y conservan los juegos de cada sesión: tw/runs/<session_id>/
@@ -128,6 +130,8 @@ class TestRunnerEngine:
         self.num_iterations: int = int(self.test_config.get("num_iterations", 5))
         self.variation_mode: str = self.test_config.get("variation_mode", "same_world")
         self.step_delay_ms: int = int(self.test_config.get("step_delay_ms", 0))
+        # Sondeos de memoria cada N pasos y al final (0 = sin sondeos)
+        self.probe_every: int = int(self.test_config.get("probe_every", 10))
 
         # Callbacks opcionales de reporte
         self.on_test_started = on_test_started
@@ -200,7 +204,11 @@ class TestRunnerEngine:
                 game_file = shared_game_path or self._compile_game(self._game_seed(it))
 
                 metrics_before = agent.get_metrics()
-                episode = Episode(agent, game_file, self.max_steps)
+                # Seed de los sondeos: la del juego (o la que indique test_config, ej. la corrida de la matriz)
+                probe_seed = self._game_seed(it)
+                if probe_seed is None:
+                    probe_seed = int(self.test_config.get("probe_seed", 0))
+                episode = Episode(agent, game_file, self.max_steps, probe_every=self.probe_every, probe_seed=probe_seed)
                 current = (it, episode, metrics_before, it_start_time)
 
                 def on_step(step: int) -> None:
@@ -321,6 +329,11 @@ class TestRunnerEngine:
             "total_rooms": len(episode.graph.rooms_data),
             "inventory": list(episode.graph.player_inventory),
             "agent_metrics": metrics_delta(metrics_before, agent.get_metrics()),
+            "room_trajectory": episode.rooms,
+            "metrics": episode_metrics(episode.transcript, episode.rooms),
+            # Sondeos de memoria; None (N/A) si el agente no los responde
+            "probes": episode.probes if agent.supports_probes and self.probe_every > 0 else None,
+            "probe_summary": summarize_probes(episode.probes) if agent.supports_probes and self.probe_every > 0 else None,
             "transcript": episode.transcript,
             "map_snapshot": episode.graph.get_snapshot(),
             "representation_snapshot": agent.get_representation(),
@@ -381,6 +394,10 @@ CUMULATIVE_METRIC_KEYS = (
     "estimated_token_calls",
     "api_calls",
     "total_latency_ms",
+    "probe_prompt_tokens",
+    "probe_completion_tokens",
+    "probe_latency_ms",
+    "probe_calls",
 )
 
 

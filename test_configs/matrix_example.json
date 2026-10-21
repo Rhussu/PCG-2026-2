@@ -15,7 +15,8 @@
     ],
     "agents": ["random", "classic_memory", "rag_memory"],
     "command_modes": ["admissible", "free_guided"],
-    "max_steps": 50
+    "max_steps": 50,
+    "probe_every": 10
   },
   "world_config": {
     "only_last_action": true

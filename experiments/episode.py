@@ -1,6 +1,7 @@
 """Game loop único: una partida de un agente en TextWorld, usada por el engine y por la GUI."""
 from __future__ import annotations
 
+import random
 from collections.abc import Callable
 from typing import Any
 
@@ -9,6 +10,7 @@ import textworld.gym
 
 from agente.base import BaseAgent
 from controllers.graph_controller import GraphController
+from experiments.probes import PerceptionTracker, generate_probes, player_room, score_probe
 
 # Infos que recibe el agente. El resto (facts, location, description, inventory...) solo lo usan el mapa
 # y las métricas: mirar la sala o el inventario le cuesta un paso ('look', 'inventory'), y los facts
@@ -44,7 +46,8 @@ def agent_infos(infos: dict[str, Any]) -> dict[str, Any]:
 
 class Episode:
     """Una partida de un agente en un juego compilado. El engine la juega completa con `run()`
-    y la GUI avanza de a un paso con `step()`.
+    y la GUI avanza de a un paso con `step()`. Con `probe_every` > 0 sondea la memoria del agente cada
+    esos pasos y al terminar (solo si el agente responde sondeos).
     """
 
     def __init__(
@@ -53,6 +56,8 @@ class Episode:
         game_file: str,
         max_steps: int,
         graph_controller: GraphController | None = None,
+        probe_every: int = 0,
+        probe_seed: int = 0,
     ) -> None:
         self.agent = agent
         self.game_file = game_file
@@ -67,6 +72,13 @@ class Episode:
         self.steps: int = 0
         self.done: bool = False
 
+        self.probe_every = int(probe_every)
+        self.probe_seed = probe_seed
+        # Sala del jugador antes de cada acción y al final (según los facts): len = pasos + 1
+        self.rooms: list[str] = []
+        self.perception = PerceptionTracker()
+        self.probes: list[dict[str, Any]] = []
+
     def reset(self) -> str:
         """Reinicia el agente, el mapa y el entorno. Retorna la observación inicial."""
         self.agent.reset()
@@ -77,6 +89,10 @@ class Episode:
         self.transcript = [{"role": "agent", "text": self.observation}]
         self.steps = 0
         self.done = False
+        self.rooms = [player_room(self.infos["facts"])]
+        self.perception = PerceptionTracker()
+        self.perception.observe(self.observation, self.infos["facts"])
+        self.probes = []
         return self.observation
 
     def step(self) -> str:
@@ -85,7 +101,9 @@ class Episode:
             raise RuntimeError("La partida ya terminó.")
 
         action = self.agent.answer(self.observation, agent_infos(self.infos))
-        entry: dict[str, Any] = {"role": "user", "text": action}
+        # Se mide en ambos modos de comandos (en free_guided el agente no ve la lista)
+        in_admissible = action in self.infos.get("admissible_commands", [])
+        entry: dict[str, Any] = {"role": "user", "text": action, "in_admissible": in_admissible}
         if self.agent.last_trace is not None:
             entry["trace"] = self.agent.last_trace
         self.transcript.append(entry)
@@ -97,7 +115,26 @@ class Episode:
         self.transcript.append({"role": "agent", "text": self.observation})
         self.graph.update_map(self.infos)
         self.done = bool(done) or self.steps >= self.max_steps
+
+        room = player_room(self.infos["facts"])
+        self.perception.observe(self.observation, self.infos["facts"])
+        self.perception.move(self.rooms[-1], action, room)
+        self.rooms.append(room)
+
+        if self.probe_every > 0 and self.agent.supports_probes and (self.done or self.steps % self.probe_every == 0):
+            self.probe()
         return action
+
+    def probe(self) -> None:
+        """Corte de sondeo: genera preguntas sobre lo que el agente percibió, se las hace y las puntúa."""
+        rng = random.Random(f"{self.probe_seed}:{self.steps}")
+        for probe in generate_probes(self.infos["facts"], self.perception, rng):
+            answer = self.agent.answer_probe(probe["question"], self.observation)
+            self.probes.append({
+                "step": self.steps,
+                **score_probe(probe, answer),
+                "trace": getattr(self.agent, "last_probe_trace", None),
+            })
 
     def run(
         self,

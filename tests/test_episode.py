@@ -56,3 +56,52 @@ def test_should_stop_cancels_between_steps():
 
     assert episode.steps == 2
     assert not episode.done
+
+
+class ProbedAgent(RecordingAgent):
+    """Agente aleatorio que acepta sondeos y responde siempre 'nothing'."""
+
+    supports_probes = True
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.probe_questions: list[tuple[str, str]] = []
+
+    def answer_probe(self, question, observation):
+        self.probe_questions.append((question, observation))
+        return "nothing"
+
+
+def play(agent, max_steps, probe_every):
+    episode = Episode(agent, GAME_FILE, max_steps=max_steps, probe_every=probe_every, probe_seed=3)
+    try:
+        episode.run()
+    finally:
+        episode.close()
+    return episode
+
+
+def test_probes_every_n_steps_and_at_the_end():
+    agent = ProbedAgent()
+    episode = play(agent, max_steps=5, probe_every=2)
+    assert sorted({p["step"] for p in episode.probes}) == [2, 4, 5]
+    # Una pregunta de inventario por corte, y todas puntuadas
+    assert sum(p["type"] == "inventory" for p in episode.probes) == 3
+    assert all("score" in p for p in episode.probes)
+    assert len(agent.probe_questions) == len(episode.probes)
+    # Se sondea con la observación actual del corte
+    assert agent.probe_questions[-1][1] == episode.observation
+
+
+def test_agents_without_probe_support_are_not_probed():
+    episode = play(RecordingAgent(), max_steps=4, probe_every=2)
+    assert episode.probes == []
+
+
+def test_rooms_and_admissibility_are_recorded_per_step():
+    episode = play(RecordingAgent(), max_steps=4, probe_every=0)
+    assert len(episode.rooms) == episode.steps + 1
+    assert all(episode.rooms)
+    actions = [e for e in episode.transcript if e["role"] == "user"]
+    # El agente aleatorio siempre elige de la lista
+    assert all(e["in_admissible"] for e in actions)
