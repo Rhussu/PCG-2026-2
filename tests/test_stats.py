@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from experiments.stats import compute_stats, describe, write_stats
+from experiments.stats import compute_stats, describe, game_metrics, write_stats
 
 
 def test_describe_mean_std_and_bootstrap_ci():
@@ -93,6 +93,50 @@ def test_paired_differences_use_shared_worlds_and_random_as_reference(matrix_dir
     assert "steps_won" not in pair["metrics"]
     assert "probe_mean" not in pair["metrics"]
     assert stats["paired_cells"][0]["level"] == 1
+
+
+def decision(parse_status: str, tool_called: bool = True, finish_reason: str = "tool_calls", chars: int = 0) -> dict:
+    return {"role": "user", "text": "go north", "trace": {
+        "tool_called": tool_called, "parse_status": parse_status, "finish_reason": finish_reason,
+        "reasoning_chars": chars}}
+
+
+def test_per_decision_and_trace_metrics():
+    data = session(True, 4, 1.0)
+    it = data["iterations"][0]
+    it.update(total_rooms=6, transcript=[
+        {"role": "agent", "text": "obs"}, decision("exact", chars=100), decision("fuzzy", tool_called=False),
+        decision("exact", finish_reason="length", chars=300), decision("unmatched"),
+    ], probes=[{"trace": {"tool_called": True}}, {"trace": {"tool_called": False}}])
+    it["metrics"]["loops"]["repeated_actions"] = 1
+    it["agent_metrics"].update(probe_prompt_tokens=30, probe_completion_tokens=10, probe_calls=2)
+    metrics = game_metrics(data)
+    assert metrics["rooms_ratio"] == 0.5
+    assert metrics["repeated_action_rate"] == 0.25
+    assert (metrics["prompt_tokens_per_decision"], metrics["completion_tokens_per_decision"]) == (25.0, 2.5)
+    assert metrics["probe_tokens_per_question"] == 20.0
+    assert metrics["embedding_tokens_per_decision"] is None
+    assert metrics["tool_call_rate"] == 0.75
+    assert metrics["exact_match_rate"] == 0.5
+    assert metrics["truncated_rate"] == 0.25
+    assert metrics["reasoning_chars_per_decision"] == 100.0
+    assert metrics["probe_tool_call_rate"] == 0.5
+
+
+def test_trace_metrics_not_applicable():
+    # Random: sin trazas ni llamadas al LLM
+    random_game = session(False, 5, None)
+    random_game["iterations"][0]["agent_metrics"] = {"total_latency_ms": 0.0, "api_calls": 0}
+    metrics = game_metrics(random_game)
+    for key in ("tool_call_rate", "exact_match_rate", "truncated_rate", "reasoning_chars_per_decision",
+                "probe_tool_call_rate", "prompt_tokens_per_decision", "probe_tokens_per_question"):
+        assert metrics[key] is None
+    # free_guided: el comando va tal cual, no hay calce exacto que medir
+    free = session(True, 2, 1.0)
+    free["iterations"][0]["transcript"] = [decision("free"), decision("free")]
+    metrics = game_metrics(free)
+    assert metrics["exact_match_rate"] is None
+    assert metrics["tool_call_rate"] == 1.0
 
 
 def test_write_stats_creates_json_and_csv(matrix_dir):

@@ -25,6 +25,29 @@ AGGREGATE_KEYS = ("model", "agent", "command_mode")
 WORLD_KEYS = ("challenge", "level", "seed")
 
 
+def _rate(count: int, total: int) -> float | None:
+    return count / total if total else None
+
+
+def trace_metrics(it: dict) -> dict[str, float | None]:
+    """Uso del protocolo según las trazas de las decisiones y los sondeos. None si no hay trazas (random) o si
+    la métrica no aplica (calce exacto en free_guided, donde el comando va tal cual con parse_status 'free').
+    """
+    traces = [e["trace"] for e in it.get("transcript", []) if e.get("role") == "user" and e.get("trace")]
+    matched = [t for t in traces if t.get("parse_status") in ("exact", "fuzzy", "unmatched")]
+    probe_traces = [p["trace"] for p in it.get("probes") or [] if p.get("trace")]
+    return {
+        "tool_call_rate": _rate(sum(1 for t in traces if t.get("tool_called")), len(traces)),
+        "exact_match_rate": _rate(sum(1 for t in matched if t["parse_status"] == "exact"), len(matched)),
+        # Respuestas cortadas por max_tokens (el thinking puede consumirlas antes del tool call)
+        "truncated_rate": _rate(sum(1 for t in traces if t.get("finish_reason") == "length"), len(traces)),
+        "reasoning_chars_per_decision": (
+            sum(t.get("reasoning_chars", 0) for t in traces) / len(traces) if traces else None
+        ),
+        "probe_tool_call_rate": _rate(sum(1 for t in probe_traces if t.get("tool_called")), len(probe_traces)),
+    }
+
+
 def game_metrics(session: dict) -> dict[str, float | None]:
     """Valores de una partida (la única de la sesión de una corrida). None = no aplica (ej. sondeos del random)."""
     it = session["iterations"][0]
@@ -34,6 +57,7 @@ def game_metrics(session: dict) -> dict[str, float | None]:
     probes = it.get("probe_summary")
     by_type = probes["by_type"] if probes else {}
     api_calls = agent.get("api_calls", 0)
+    probe_tokens = agent.get("probe_prompt_tokens", 0) + agent.get("probe_completion_tokens", 0)
     return {
         "won": float(it["won"]),
         "lost": float(it["lost"]),
@@ -42,6 +66,7 @@ def game_metrics(session: dict) -> dict[str, float | None]:
         "steps_won": float(it["steps"]) if it["won"] else None,
         "score_norm": it["score"] / it["max_score"] if it["max_score"] else None,
         "rooms_discovered": float(it["rooms_discovered"]),
+        "rooms_ratio": _rate(it["rooms_discovered"], it.get("total_rooms", 0)),
         "probe_mean": probes["mean_score"] if probes else None,
         "probe_final": probes["final_mean_score"] if probes else None,
         "probe_where_is": by_type.get("where_is", {}).get("mean_score"),
@@ -50,23 +75,34 @@ def game_metrics(session: dict) -> dict[str, float | None]:
         "loop_flag": float(loops["loop_flag"]),
         "max_room_visits": float(loops["max_room_visits"]),
         "repeated_actions": float(loops["repeated_actions"]),
+        "repeated_action_rate": _rate(loops["repeated_actions"], it["steps"]),
         "outside_admissible_rate": invalid["outside_admissible_rate"],
         "env_rejection_rate": invalid["env_rejection_rate"],
         "prompt_tokens": float(agent.get("prompt_tokens", 0)),
         "completion_tokens": float(agent.get("completion_tokens", 0)),
-        "probe_tokens": float(agent.get("probe_prompt_tokens", 0) + agent.get("probe_completion_tokens", 0)),
+        "probe_tokens": float(probe_tokens),
         # Solo el RAG usa embeddings: para los demás no aplica
         "embedding_tokens": float(agent["embedding_tokens"]) if "embedding_tokens" in agent else None,
+        # Por decisión o pregunta: comparables entre partidas de distinto largo (las derrotas tempranas son cortas)
+        "prompt_tokens_per_decision": _rate(agent.get("prompt_tokens", 0), api_calls),
+        "completion_tokens_per_decision": _rate(agent.get("completion_tokens", 0), api_calls),
+        "probe_tokens_per_question": _rate(probe_tokens, agent.get("probe_calls", 0)),
+        "embedding_tokens_per_decision": (
+            _rate(agent["embedding_tokens"], api_calls) if "embedding_tokens" in agent else None
+        ),
         "decision_latency_ms": agent["total_latency_ms"] / api_calls if api_calls else None,
+        **trace_metrics(it),
     }
 
 
 # Métricas de game_metrics, en el orden en que se reportan
 METRICS = (
-    "won", "lost", "steps", "steps_won", "score_norm", "rooms_discovered", "probe_mean", "probe_final", "probe_where_is",
-    "probe_direction", "probe_inventory", "loop_flag", "max_room_visits", "repeated_actions",
-    "outside_admissible_rate", "env_rejection_rate", "prompt_tokens", "completion_tokens", "probe_tokens",
-    "embedding_tokens", "decision_latency_ms",
+    "won", "lost", "steps", "steps_won", "score_norm", "rooms_discovered", "rooms_ratio", "probe_mean", "probe_final",
+    "probe_where_is", "probe_direction", "probe_inventory", "loop_flag", "max_room_visits", "repeated_actions",
+    "repeated_action_rate", "outside_admissible_rate", "env_rejection_rate", "prompt_tokens", "completion_tokens",
+    "probe_tokens", "embedding_tokens", "prompt_tokens_per_decision", "completion_tokens_per_decision",
+    "probe_tokens_per_question", "embedding_tokens_per_decision", "decision_latency_ms", "tool_call_rate",
+    "exact_match_rate", "truncated_rate", "reasoning_chars_per_decision", "probe_tool_call_rate",
 )
 
 
