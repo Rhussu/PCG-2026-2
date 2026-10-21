@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026**.
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 2 terminada, sin commit).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -9,8 +9,8 @@
 |---|---|---|
 | 0 | Corregir la presentación de avance (LaTeX) | ✅ Editada · ⏳ falta revisarla en Overleaf · ⏳ `documents/latex/` **sin commitear** |
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
-| 2 | Protocolo común para los agentes LLM | ⬜ Siguiente |
-| 3 | Motor de experimentos y métricas | ⬜ |
+| 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado) · ⏳ **sin commitear** |
+| 3 | Motor de experimentos y métricas | ⬜ Siguiente |
 | 4 | RAG moderno (línea base justa) | ⬜ |
 | 5 | TUI por terminal y reportes HTML | ⬜ |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
@@ -18,7 +18,7 @@
 
 ### Pendientes del usuario (fuera de las fases)
 - Revisar la presentación en Overleaf: subir `presentacion_avance/` **y** `informe_avance/` (el diagrama se carga desde `../informe_avance/figures/`). La diapositiva nueva "Protocolo Experimental y Métricas" es densa; revisar que no se desborde.
-- Decidir si se commitea `documents/latex/`.
+- `documents/latex/` **no se commitea por ahora** (decisión del usuario, 21-oct).
 - Decidir si se reescribe el historial de git para borrar los PDFs de terceros (hoy siguen en commits antiguos; requiere push forzado).
 - Hacer push de los commits de la Fase 1 cuando quiera.
 
@@ -35,7 +35,8 @@
 ## Decisiones de diseño (21-oct-2026)
 
 - **ABM**: no existía código ni diseño formal (HU-04 no estaba hecho, aunque los documentos lo daban por terminado). Se alimenta **solo de lo que percibe el LLM** (libertad epistémica: nunca lee los `facts` de TextWorld). El LLM lo **escribe y consulta con tool calling**. Implementación **propia sobre networkx**. **Sin dinámica temporal**: solo reglas lógicas y espaciales. El título "Espacio-Temporal" se mantiene; lo temporal queda como trabajo futuro.
-- **Comparación justa**: los tres agentes LLM usan **el mismo protocolo de tool calling** (`ejecutar_accion`) y el mismo prompt base; solo cambia la memoria. **qwen3 sin thinking**.
+- **Comparación justa**: los tres agentes LLM usan **el mismo protocolo de tool calling** (`execute_action`) y el mismo prompt base; solo cambia la memoria. **qwen3 con su thinking nativo** (cambio del 21-oct, sesión 2: se descartó desactivarlo).
+- **Nombres de herramientas en inglés** (y sus argumentos), para que a los modelos les resulte más fácil usarlas.
 - **RAG moderno**: recuperar antes de indexar; triples obs→acción→resultado; búsqueda **híbrida** embeddings + BM25 con fusión RRF; ventana corta de turnos recientes. El usuario no conoce Chroma: el backend se decide al inicio de la Fase 4.
 - **Protocolo**: dos modos de comandos, `admissible` (con lista) y `free_guided` (texto libre con guía de verbos y plantillas de TextWorld).
 - **Métricas de consistencia**: preguntas de sondeo contra los `facts`, detección de bucles y tasa de acciones inválidas. (La "precisión del ABM contra los facts" se descartó.)
@@ -55,19 +56,27 @@
   - MazeEval: O3 navega perfecto hasta 30×30; los otros 7 de 8 modelos colapsan pasado 9×9 y el 100% de sus fallas son bucles (≥10 visitas), aun con historial. No probó un mapa externo.
   - SpaMEM: evalúa **VLMs con visión**. Los modelos llevan bien la cuenta con un registro textual (dependencia de andamiaje simbólico); sin él, la ubicación espacial cae casi a cero (Space-Time Dissonance) y hay "secuestro perceptual".
 - `EnvInfos` de TextWorld 1.7 soporta `command_templates`, `verbs`, `entities`, `objective`, `feedback` y `last_action` (útiles para `free_guided` y los sondeos).
-- Hay un test (`tests/test_command_parsing.py::test_unrecognized_output_falls_back_to_first_command`) que deja registrado el fallback silencioso actual; se debe actualizar en la Fase 2.
+- `test_configs/config.json` usa **gemma4**, no qwen3 (las de qwen3 son `config-qwen.json` y `config-qwen-rag.json`). Ollama manda el razonamiento de gemma4 en un campo `reasoning` aparte y el de qwen3 dentro de `content` con `<think>`; `ReasoningChatOpenAI` (`agente/llm_base.py`) conserva ambos.
+- qwen3:32b en Ollama 0.20.7: contexto de 40.960 tokens, unos 40-50 tokens/s de salida.
 
 ---
 
 ## Fase 2 — Protocolo común para los agentes LLM
 
-1. **`LLMAgentBase`** (`agente/llm_base.py`): concentra lo duplicado entre `agente/classic_memory_agent.py` y `agente/rag_memory_agent.py` (init de `ChatOpenAI`, invoke, tokens, latencia, métricas). Cada subclase implementa solo `build_memory_context()` y `observe(obs, action, result)`.
-2. **Tool calling** con `bind_tools` y una herramienta común `ejecutar_accion(comando: str)`; prompt base único en `agente/prompts.py`. El ABM agregará sus herramientas en la Fase 6.
-3. **qwen3 sin thinking**: probar `/no_think` en el system prompt o el parámetro de Ollama; validarlo extendiendo `agente/verify_llm_connection.py`. Mantener el limpiador de `<think>` como protección.
-4. **Traza por paso** (sin fallbacks silenciosos): salida cruda, argumentos de la herramienta, `parse_status` (`exact | fuzzy | fallback | no_tool_call`), tokens (con `estimated: true` si el servidor no los informa) y latencia. Corregir el bug de `usage == {}` en `classic_memory_agent.py:109` (un dict vacío nunca entra a la estimación, así que los tokens quedan en 0).
-5. **Modos de comandos**: `admissible` (lista en el prompt; `BaseAgent.clean_and_match_command` solo mapea) y `free_guided` (prompt con `infos["verbs"]` y `infos["command_templates"]`; el comando va tal cual al entorno).
-6. **Métricas por iteración**: el engine toma un snapshot antes y después de cada partida (delta), no solo el acumulado de la sesión.
-7. **`RandomAgent` con seed**, y solo en modo `admissible`.
+**Decisiones (21-oct-2026, sesión 2):**
+- Firma **`answer(observation, infos)`**: el agente recibe el dict de infos de TextWorld (`admissible_commands`, `verbs`, `command_templates`, `objective`…). El modo de comandos se fija al crear el agente (`AgentConfig.command_mode`). Hay que ajustar el engine, `ChatController` y los tests.
+- **Sin reintentos**: si el LLM no llama a `execute_action`, o en `admissible` el comando no calza con ninguno, el texto va **tal cual** al entorno y cuenta como acción inválida; queda en la traza con su `parse_status`.
+- **Un turno único con memoria**: todos los agentes envían `[System, Human(memoria + observación actual + comandos/guía)]`; `build_memory_context()` devuelve texto. El clásico renderiza las últimas K transiciones obs→acción→resultado.
+
+1. ✅ **`LLMAgentBase`** (`agente/llm_base.py`): concentra lo duplicado entre `agente/classic_memory_agent.py` y `agente/rag_memory_agent.py` (init de `ChatOpenAI`, invoke, tokens, latencia, métricas). Cada subclase implementa solo `build_memory_context()`, `observe(obs, action, result)` y `reset_memory()`. La base llama a `observe` cuando llega la observación resultante (la última transición de la partida no se registra). El bug de `usage == {}` quedó corregido aquí (se marca `estimated_token_calls`). El RAG conserva a propósito indexar→recuperar y el fallback de embeddings hasta la Fase 4. `prompts.py` se crea en el paso 2.
+2. ✅ **Tool calling** con `bind_tools` y una herramienta común `execute_action(command: str)`; prompt base único en `agente/prompts.py` (bloques MEMORY / CURRENT OBSERVATION / VALID COMMANDS; la memoria vacía se muestra como `(empty)`). El ABM agregará sus herramientas en la Fase 6 sobrescribiendo `LLMAgentBase.tools()`. `tool_choice` queda por defecto: Ollama da el mismo resultado con `required`. Probado con qwen3:32b: 8/8 respuestas con tool call. Si no hay tool call se usa el texto sin `<think>`.
+3. ~~qwen3 sin thinking~~ **Descartado** por el usuario: qwen3 piensa de forma natural y se deja así. Se mantiene el limpiador de `<think>` para el texto sin tool call. Ojo: el thinking consume `max_tokens` (hoy 512, unos 240 tokens por respuesta); si se corta antes del tool call aparecerá como `no_tool_call` en la traza del paso 4.
+4. ✅ **Traza por paso** (sin fallbacks silenciosos): `agent.last_trace`, guardada en el transcript del JSON (clave `trace` en cada acción). Campos: `tool_called`, `tool_args`, `reasoning`, `content`, `proposed_command`, `command`, `parse_status` (`exact | fuzzy | unmatched`; si el LLM no llamó a la herramienta queda `tool_called: false`), tokens con `tokens_estimated`, `finish_reason` (`length` = respuesta cortada), `llm_latency_ms` y `decision_latency_ms`. `BaseAgent.match_command` reemplazó a `clean_and_match_command`: ya no cae al primer comando, y si no calza devuelve el texto tal cual (TextWorld responde "I beg your pardon?" o similar). El bug de `usage == {}` quedó corregido en el paso 1.
+   - **Límite de respuesta**: `max_tokens` 512 → **8192** y `request_timeout` 60 → **300 s** (`.env`, `.env.example`, valores por defecto de `AgentConfig` y `test_configs/*.json`), para que el thinking no corte el tool call. Con qwen3 cada decisión usa entre 110 y 650 tokens de salida.
+5. ✅ **Modos de comandos** (`AgentConfig.command_mode`, variable `COMMAND_MODE`): `admissible` (lista en el prompt; `BaseAgent.match_command` solo mapea) y `free_guided` (prompt con `infos["verbs"]` y `infos["command_templates"]`, explicando los marcadores `{o} {c} {d} {s} {k} {f} {t}`; el comando va tal cual al entorno con `parse_status: free`). El system prompt cambia solo en el bloque de comandos (`build_system_prompt(mode)`). **No se pasan `entities`**: incluyen objetos de salas no visitadas (romperían la libertad epistémica). Firma nueva `answer(observation, infos)` en todos los agentes, el engine y `ChatController`; si faltan los infos del modo se levanta un error. El JSON guarda `agent_effective_config` (incluye lo que vino de `.env`). Probado con qwen3 en ambos modos: en `free_guided` una decisión llegó a 2.632 tokens de salida.
+6. ✅ **Métricas por iteración**: el engine toma un snapshot de `get_metrics()` antes y después de cada partida y guarda el delta en `iterations[i].agent_metrics` (`metrics_delta` en `controllers/test_controller.py`; se mueve en la Fase 3). Se agregó `total_latency_ms` a las métricas para poder restar la latencia. Verificado: la suma de las partidas coincide con el total de la sesión y con la suma de las trazas.
+   - **Observación para la Fase 3**: con `same_world` y temperatura 0.1, tres partidas del RAG con qwen3 tuvieron exactamente los mismos tokens de prompt (4.145): el agente repite casi la misma partida. Repetir un mismo mundo no da muestras independientes; conviene variar el mundo (seeds de juego) en la matriz.
+7. ✅ **`RandomAgent` con seed** (`AgentConfig.agent_seed`, variable `AGENT_SEED`; si falta se genera y queda en `get_metrics()["seed"]`), y solo en modo `admissible` (en otro modo falla al crearlo). La seed se fija una vez por sesión: `reset()` no la reinicia, así las partidas de una sesión son distintas pero reproducibles.
 
 **Verificación**: tests con un LLM falso (`FakeMessagesListChatModel` de langchain_core) que devuelve tool calls válidos, inválidos o ausentes; una partida corta real contra Ollama.
 
@@ -106,7 +115,7 @@
 
 ## Fase 6 — Agente ABM (HU-04 → HU-08)
 
-1. **HU-04, diseño formal** en `documents/diseno_abm.md`, **validado con el usuario antes de programar**: entidades (`Sala`, `Salida/Puerta` abierta/cerrada/con llave, `Objeto`, `Contenedor`, `Jugador`); reglas (salidas bidireccionales, un objeto tomado viaja con el jugador, una puerta abierta habilita la arista, contención, sin ubicaciones contradictorias); herramientas de escritura (`registrar_sala`, `registrar_salida`, `registrar_objeto`, `mover_objeto`, `actualizar_puerta`) y de consulta (`donde_esta`, `ruta_hacia`, `salidas_sin_explorar`, `resumen_estado`); presupuesto de tool calls por turno.
+1. **HU-04, diseño formal** en `documents/diseno_abm.md`, **validado con el usuario antes de programar**: entidades (`Sala`, `Salida/Puerta` abierta/cerrada/con llave, `Objeto`, `Contenedor`, `Jugador`); reglas (salidas bidireccionales, un objeto tomado viaja con el jugador, una puerta abierta habilita la arista, contención, sin ubicaciones contradictorias); herramientas de escritura (nombres en inglés, tentativos: `register_room`, `register_exit`, `register_object`, `move_object`, `update_door`) y de consulta (`where_is`, `path_to`, `unexplored_exits`, `state_summary`); presupuesto de tool calls por turno.
 2. **HU-05/06**: `abm/` con clases propias sobre `networkx.MultiDiGraph`; una escritura contradictoria devuelve un error explicativo.
 3. **HU-07**: `ABMMemoryAgent(LLMAgentBase)` con loop de tool calling acotado; responde los sondeos consultando el ABM.
 4. **HU-08**: partidas completas en ambos modos y `get_representation` para el reporte HTML.
