@@ -120,9 +120,27 @@ def run_matrix_cli(argv: list[str]) -> int:
         return 1
 
 
+def run_stats_cli(argv: list[str]) -> int:
+    """Subcomando `stats`: media, desviación e IC 95% por bootstrap de una matriz (stats.json y stats.csv)."""
+    parser = argparse.ArgumentParser(prog="main.py stats", description="Estadísticas de una matriz de experimentos.")
+    parser.add_argument("matrix_dir", help="Carpeta de la matriz (test_results/matrix_<id>).")
+    args = parser.parse_args(argv)
+
+    from experiments.cli import run_stats
+
+    try:
+        run_stats(args.matrix_dir)
+        return 0
+    except Exception as exc:
+        print(f"\n[ERROR] {exc}", file=sys.stderr)
+        return 1
+
+
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "matrix":
         return run_matrix_cli(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "stats":
+        return run_stats_cli(sys.argv[2:])
 
     parser = argparse.ArgumentParser(
         description="TextWorld Agent Platform - Interfaz Gráfica y Benchmark Headless CLI"

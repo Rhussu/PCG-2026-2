@@ -110,6 +110,8 @@ def test_matrix_runs_every_game_once(random_matrix):
         assert session["iterations"][0]["rooms_discovered"] >= 1
     games = sorted(f for f in os.listdir(manifest["games_dir"]) if f.endswith(".z8"))
     assert games == ["treasure_hunter_L1_seed1.z8", "treasure_hunter_L1_seed2.z8", "treasure_hunter_L1_seed3.z8"]
+    # Al terminar, la matriz escribe sus estadísticas
+    assert os.path.exists(os.path.join(random_matrix.matrix_dir, "stats.csv"))
 
 
 def test_interrupted_matrix_resumes_only_pending_runs(random_matrix):

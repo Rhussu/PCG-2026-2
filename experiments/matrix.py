@@ -190,7 +190,8 @@ class MatrixRunner:
     def run(self) -> dict[str, int]:
         """Juega las corridas que no están 'completado'. Ctrl+C marca la corrida en juego como 'cancelado'
         y vuelve a levantar la excepción; un error la marca 'error' y sigue, salvo que sean
-        MAX_CONSECUTIVE_ERRORS seguidos. Retorna cuántas corridas hay en cada estado.
+        MAX_CONSECUTIVE_ERRORS seguidos. Al terminar escribe stats.json y stats.csv. Retorna cuántas
+        corridas hay en cada estado.
         """
         pending = [run for run in self.manifest["runs"] if run["status"] != "completado"]
         consecutive_errors = 0
@@ -225,6 +226,11 @@ class MatrixRunner:
 
             if self.on_run_finished:
                 self.on_run_finished(index, len(pending), run, session)
+
+        # Import local: stats importa constantes de este módulo
+        from experiments.stats import write_stats
+
+        write_stats(self.matrix_dir)
         return self.counts()
 
     def _play(self, run: dict) -> dict:

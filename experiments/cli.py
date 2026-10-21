@@ -1,6 +1,7 @@
 """Ejecución de sesiones de test y matrices de experimentos desde la terminal (modo headless)."""
 from __future__ import annotations
 
+import os
 import signal
 import sys
 import time
@@ -207,4 +208,18 @@ def run_matrix(config_path: str | None = None, resume_dir: str | None = None) ->
         print(f"\n[!] Interrupción detectada. Estado guardado; reanuda con --resume {runner.matrix_dir}", flush=True)
         raise
     print(f"\nMatriz terminada: {counts}", flush=True)
+    print(f"Estadísticas: {runner.matrix_dir}/stats.json y stats.csv", flush=True)
     return counts
+
+
+def run_stats(matrix_dir: str) -> dict:
+    """Calcula las estadísticas de una matriz (aunque esté a medias: usa solo las corridas completadas)."""
+    from experiments.stats import write_stats
+
+    stats = write_stats(matrix_dir)
+    print(f"Matriz {stats['matrix_id']}: {stats['runs_used']}/{stats['runs_total']} corridas completadas usadas "
+          f"{stats['runs_by_status']}")
+    if not stats["complete"]:
+        print("  Ojo: la matriz está incompleta; las estadísticas usan solo las corridas completadas.")
+    print(f"  -> {os.path.join(matrix_dir, 'stats.json')}\n  -> {os.path.join(matrix_dir, 'stats.csv')}")
+    return stats
