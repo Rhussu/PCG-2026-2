@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 4 hechos; siguiente: paso 5, que necesita respuesta a las preguntas abiertas 1 y 2).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 5 hechos; siguiente: paso 6, que necesita respuesta a las preguntas abiertas 3 y 4).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -10,17 +10,16 @@
 | 0 | Corregir la presentación de avance (LaTeX) | ✅ Editada · ⏳ falta revisarla en Overleaf · ⏳ `documents/latex/` **sin commitear** |
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
-| 3 | Motor de experimentos y métricas | 🔄 En curso |
+| 3 | Motor de experimentos y métricas | 🔄 En curso (pasos 1–5 ✅) |
 | 4 | RAG moderno (línea base justa) | ⬜ |
 | 5 | TUI por terminal y reportes HTML | ⬜ |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
 | 7 | Documentación (informe y README) | ⬜ |
 
 ### Para retomar en la próxima sesión (Fase 3)
-- Fase 2 commiteada en `main` (`b485801`..`a4b51b8`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
-- Preguntas abiertas que hay que hacerle al usuario **antes de programar** los pasos 5 y 6 de la Fase 3 (no están decididas; hay recomendaciones en "Detalles de la Fase 3"):
-  1. **Variación de mundos**: con `same_world` y temperatura 0.1 el agente repite casi la misma partida (tres partidas del RAG con tokens de prompt idénticos). ¿La matriz usa una seed de juego distinta por repetición (`seeds` = mundos) en vez de repetir el mismo mundo?
-  2. **Temperatura de qwen3**: con el thinking activo, Qwen recomienda temperatura 0.6, top_p 0.95 y top_k 20 (son los valores por defecto del modelo en Ollama) y desaconseja la decodificación greedy (provoca repeticiones). Hoy se fuerza 0.1. ¿Se cambia y se fija igual para todos los agentes?
+- Fases 2 y 3 (pasos 1–4) commiteadas en `main` (`b485801`..`c387038`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
+- Preguntas 1 y 2 **decididas** (21-oct, sesión 3; ver "Detalles de la Fase 3"): una seed = un mundo, compartido por todos los agentes; muestreo 0.6 / 0.95 sin seed del LLM.
+- Preguntas abiertas que hay que hacerle al usuario **antes de programar** el paso 6 de la Fase 3 (no están decididas; hay recomendaciones en "Detalles de la Fase 3"):
   3. **Sondeos**: qué tipos de preguntas se generan desde `facts` (ej. "¿dónde está X?", "¿qué hay al norte de Y?", "¿qué llevas?"), cada cuántos pasos (N) y cómo se puntúan. Hoy la última transición de la partida no llega a `observe()`; `answer_probe` debe recibirla o el engine debe llamar a `observe` al terminar.
   4. **Umbrales**: N de visitas para el flag de bucle tipo MazeEval (el paper usa ≥10) y qué cuenta como acción inválida (fuera de `admissible_commands` del paso, el feedback del entorno, o ambos). El engine ya pide `admissible_commands` en los dos modos, así que se puede medir también en `free_guided`.
 - Datos útiles: un JSON de 8 pasos pesa 50–90 KB con los agentes LLM (casi todo es `representation_snapshot`); cada acción trae su `trace` y cada partida su `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`.
@@ -28,6 +27,8 @@
 ### Pendientes del usuario (fuera de las fases)
 - Revisar la presentación en Overleaf: subir `presentacion_avance/` **y** `informe_avance/` (el diagrama se carga desde `../informe_avance/figures/`). La diapositiva 14, "Protocolo Experimental y Métricas", es densa; revisar que no se desborde. Se actualizó el 21-oct (sesión 4): misma percepción, sin reintentos, varios LLM, mismo límite de pasos e IC por bootstrap. Pasó a `\footnotesize`.
 - `documents/latex/` **no se commitea por ahora** (decisión del usuario, 21-oct).
+- Correcciones del 21-oct (sesión 5, antes de la reunión previa con el profe): total del backlog 65 → 70 pts (25,7 %); fecha del pie y del hito del Gantt → 22 Oct 2026; en el Gantt S3 y S4 quedan "en curso" (HU-04 atrasada) y la leyenda dice "En curso"; fechas de los Sprints 4–7 alineadas con el Plan de Trabajo (12–25 Oct, 26 Oct–08 Nov, 09–22 Nov, 23 Nov–07 Dic); el nivel 4 de la taxonomía ahora es el de la revisión ("Simulaciones Ejecutables") y la propuesta se ubica ahí. El Gantt se comparte con `informe_avance/`, que sigue desactualizado (Fase 7).
+- Preguntas para el profe (reunión previa): alcance sin dinámica temporal, título (Espacial vs Espacio-Temporal), si el módulo es nivel 3 o 4 de su taxonomía, cómo presentar el backlog replanificado frente al Plan de Trabajo original (HU-00..HU-11, 63 pts), formato de la presentación.
 - Decidir si se reescribe el historial de git para borrar los PDFs de terceros (hoy siguen en commits antiguos; requiere push forzado).
 - Hacer push de los commits de las Fases 1 y 2 cuando quiera.
 
@@ -52,7 +53,7 @@
 - **Escala**: mediana (~3 desafíos × 2-3 niveles × 10 seeds × 3-4 agentes).
 - **Varios modelos** (usuario, 21-oct, sesión 4): la comparación se repite con LLMs locales de distinto tamaño, para ver si el aporte del ABM depende de la escala (podría servir más a los modelos pequeños o a los grandes). Dentro de cada comparación todas las memorias usan el mismo LLM. La matriz (Fase 3, paso 5) debe tener el modelo como dimensión. **Sin decidir**: qué modelos.
 - **Interfaz**: TUI con **Textual** para configurar y lanzar; **reportes HTML estáticos** para ver resultados y chats. La GUI PySide6 queda **obsoleta pero en el repo**.
-- **Documentos**: la presentación muestra **el diseño objetivo**, no el estado actual. El backlog oficial es el de la presentación (HU-00..HU-12, 65 pts; hoy 18/65). No se muestran los resultados preliminares.
+- **Documentos**: la presentación muestra **el diseño objetivo**, no el estado actual. El backlog oficial es el de la presentación (HU-00..HU-12, **70 pts**; hoy 18/70 = 25,7 %; antes decía 65 por un error de suma). No se muestran los resultados preliminares.
 
 ## Contexto útil que no está en el código
 
@@ -105,11 +106,32 @@
    - Ojo (paso 4): el `session_id` tiene resolución de segundos; dos sesiones que empiezan en el mismo segundo se pisarían el JSON.
 4. ✅ **Rutas únicas y seeds registradas**:
    - `session_id` = fecha + sufijo hex aleatorio (`20261021_142201_5898`, `new_session_id()`; decisión del usuario), usado en `test_results/test_session_<session_id>.json` y en la carpeta de juegos.
-   - Los juegos se compilan en `tw/runs/<session_id>/<challenge|custom>_seed<N>.z8` y **se conservan** (decisión del usuario; `tw/runs/` está en `.gitignore`). Ojo con el tamaño: un treasure_hunter nivel 15 ocupa ~480 KB (`.z8` ~400 KB + `.json` + `.ni`); una matriz de ~300 juegos serían ~150 MB.
+   - Los juegos se compilan en `tw/runs/<session_id>/<challenge sin "tw-"|custom>_seed<N>.z8` y **se conservan** (decisión del usuario; `tw/runs/` está en `.gitignore`). Ojo con el tamaño: un treasure_hunter nivel 15 ocupa ~480 KB (`.z8` ~400 KB + `.json` + `.ni`); una matriz de ~300 juegos serían ~150 MB.
    - Si `world_config.seed` es None se genera una (0–999.999). La sesión guarda `base_seed` y cada partida `game_seed` y `game_file`. `same_world` usa la base; `distinct_seeds`, base + iteración (igual que antes). Verificado: con seed 40 sale el mismo juego que compilaba el código anterior.
    - `_compile_or_get_game` se reemplazó por `_game_seed(it)` + `_compile_game(seed)` (sin duplicar las opciones entre custom y challenge). `Episode` guarda `game_file`.
    - Tests: ids únicos, seed generada y registrada, una seed por partida en `distinct_seeds`, misma seed → mismo mundo.
-5. **Runner de matriz** (`python main.py matrix <config>`): listas `challenges × levels × seeds × models × agents × command_modes`, `max_steps` igual para todos (validado), reanudable.
+   - **Bug corregido después (sesión 3)**: el nombre `tw-treasure_hunter_seed40.z8` hacía que Jericho tratara el juego como "fully supported" (decide por el **prefijo `tw-` del nombre del archivo**, `frotz_lib.is_supported`) y llenara `infos["location"]` con sus objetos internos (`Obj50: …`): el mapa quedaba vacío (`rooms_discovered: 0`). Ahora el nombre no lleva el prefijo (`treasure_hunter_seed40.z8`) y hay un test de regresión. **No nombrar nunca un juego `tw-*.z8`.**
+5. ✅ **Runner de matriz** (`python main.py matrix <config>` y `python main.py matrix --resume <dir>`): listas `challenges × levels × seeds × models × agents × command_modes`, `max_steps` igual para todos (validado), reanudable.
+   - **Config** (decisión del usuario; ejemplo en `test_configs/matrix_example.json`): `matrix.challenges` = `{desafío: [niveles]}` (cada desafío con su rango), `seeds` explícitas, `models`, `agents`, `command_modes`, `max_steps`; además `world_config` (opciones comunes, ej. `only_last_action`) y `agent_config` común, que **no** puede fijar `llm_model` ni `command_mode`. Solo se aceptan desafíos con nivel (`tw-treasure_hunter`, `tw-coin_collector`); **qué desafíos y niveles usar en el experimento real sigue sin decidir** (el ejemplo es ilustrativo).
+   - **Corridas** (`experiments/matrix.py`, `expand_runs`): `random` se juega una vez por mundo, sin modelo y solo en `admissible`; los agentes LLM, por modelo × agente × modo × mundo. Orden: random primero y luego modelo → agente → modo → mundo, para cargar cada modelo en Ollama una sola vez. `run_id` = `<modelo>__<agente>__<modo>__<desafío>_L<n>_s<seed>`.
+   - **Guardado**: `test_results/matrix_<id>/manifest.json` (config + estado de cada corrida: `pendiente | en_curso | completado | cancelado | error`) y un JSON de sesión por corrida (con `metadata.run`). Los mundos se compilan en `tw/runs/matrix_<id>/<desafío>_L<n>_seed<s>.z8`, una vez, y los comparten todos los agentes. `test_results/matrix_*/` está en `.gitignore`.
+   - **Errores** (decisión del usuario): la corrida queda `error` con su mensaje y se sigue; tras **3 errores seguidos** se detiene (probablemente Ollama caído). Ctrl+C/SIGTERM/SIGHUP marcan la corrida en juego `cancelado` y salen; `--resume` vuelve a jugar todo lo que no esté `completado`.
+   - Engine: `compile_game()` y `game_filename()` a nivel de módulo (el nombre ahora incluye el nivel: `treasure_hunter_L15_seed40.z8`); `TestRunnerEngine` acepta `output_path` y `metadata`. `cancel_on_signals()` en `experiments/cli.py` comparte el manejo de señales entre la sesión y la matriz.
+   - Tests en `tests/test_matrix.py` (validación, expansión y orden, partida por corrida, reanudación tras Ctrl+C, política de errores, configs de ejemplo válidas). Verificado con una matriz real mínima (random + `pcg-qwen3-8b` clásico en ambos modos, 2 seeds, 5 pasos): SIGTERM en la 3.ª corrida → `cancelado`; `--resume` jugó solo las 4 restantes y terminó `completado` 6/6.
+   - ✅ **Muestreo aplicado**: `AgentConfig.top_p` (variable `LLM_TOP_P`, por defecto 0.95) y temperatura por defecto 0.6 en `AgentConfig`, `.env`, `.env.example` y `test_configs/*.json`; `top_p` llega a `ChatOpenAI` y queda en `agent_effective_config` (test nuevo).
+   - ✅ **Modelos de la matriz** (decisión del usuario: 6 modelos que quepan en una sola 4090, en pares de distinto tamaño y características, para comparar niveles y la consistencia entre modelos parecidos). Elegidos por Claude y aprobados:
+
+     | Par | Chico | Grande | Rasgos |
+     |---|---|---|---|
+     | Qwen3 | `qwen3:8b` (7,8 GB) | `qwen3:32b` (23,8 GB) | denso, thinking nativo |
+     | Gemma 4 | `gemma4:e4b` (10,9 GB) | `gemma4:26b` (20,2 GB) | thinking; el 26b es MoE (128 expertos) |
+     | Mistral | `mistral:7b` (7,6 GB) | `mistral-small:24b` (17,8 GB) | denso, sin thinking |
+
+     VRAM medida en Magi con `num_ctx` 16384. Descartados: deepseek-r1 (sin tools en Ollama), phi4 y gemma3 (sin tools), gemma4:31b (26,8 GB a 16k: no cabe en una GPU), qwq y command-r (sin par chico de la misma familia).
+   - ✅ **Contexto fijo de 16k** (decisión del usuario: modelos derivados). La API `/v1` de Ollama **ignora `num_ctx`** y sin configurar el servidor carga cada modelo con su contexto máximo (qwen3:32b con 40.960 no cabe en una GPU). Se crearon en el Ollama de Magi los modelos `pcg-qwen3-8b`, `pcg-qwen3-32b`, `pcg-gemma4-e4b`, `pcg-gemma4-26b`, `pcg-mistral-7b` y `pcg-mistral-small-24b` (mismos pesos, `PARAMETER num_ctx 16384`), con los Modelfiles de `ollama/` y `ollama/create_models.sh`. **La matriz usa los nombres `pcg-*`.**
+   - Verificado (3 pasos con el agente clásico por modelo): los 6 cargan con contexto 16384 en una sola GPU y usan tool calling (17/18 decisiones; mistral-small respondió una vez con texto → `fuzzy`). Todos menos los Mistral entregan razonamiento. Latencia por decisión: mistral 0,2–1,7 s, gemma4 1–7 s, qwen3:8b 2–8 s, qwen3:32b 5–10 s.
+   - **Tiempo estimado** de la matriz completa (90 mundos × 3 agentes LLM × 2 modos × 6 modelos, 50 pasos, de a una partida): ~120–170 h (5–7 días). Decisión del usuario: **partidas de a una** (las latencias son una métrica y no deben competir por Ollama).
+   - **Guardado** (decisión del usuario): **un JSON por partida** en `test_results/matrix_<id>/`, con un manifest; reanudar = saltar las partidas `completado`. Cada mundo se compila una vez y lo comparten todos los agentes.
 6. **Métricas** (`experiments/metrics.py`): bucles (visitas por sala desde `GraphController`, ciclos de acciones, flag tipo MazeEval ≥N); acciones inválidas (comando fuera de `admissible_commands` del paso, más el feedback del entorno); sondeos cada N pasos y al final, generados desde `infos["facts"]`, con `BaseAgent.answer_probe(question)` que **no** escribe en la memoria y cuenta tokens aparte.
 7. **Estadística**: media, desviación estándar e IC 95% por bootstrap.
 8. **JSON liviano**: `representation_snapshot` resumido por iteración; el completo, opcional y aparte.
@@ -118,9 +140,9 @@
 
 ### Detalles de la Fase 3 (21-oct-2026, sesión 3)
 
-**Recomendaciones para las preguntas abiertas** (propuestas de Claude, **sin confirmar**: preguntar antes de programar los pasos 5 y 6; los pasos 1–4 no dependen de ellas):
-1. **Variación de mundos**: en la matriz, cada seed es un mundo distinto (seed de juego), y **todos los agentes usan las mismas seeds** para comparar en pares. `same_world` queda solo para depurar.
-2. **Temperatura**: la recomendada por Qwen para el thinking (0.6, top_p 0.95; top_k 20), igual para todos los agentes LLM y registrada en el JSON. Hay que confirmar que la API compatible con OpenAI de Ollama acepta `top_k`; si no, no mandarlo y queda el 20 del Modelfile del modelo. Ollama también acepta `seed`, que podría fijarse por partida para mejorar la reproducibilidad.
+**Preguntas abiertas.** Las 1 y 2 están **decididas** por el usuario (21-oct, sesión 3); las 3 y 4 siguen siendo recomendaciones de Claude **sin confirmar** (preguntar antes del paso 6):
+1. ✅ **Variación de mundos** (decidido): en la matriz **una seed = un mundo** (seed de juego), **una partida por mundo y agente**, y **todos los agentes usan las mismas seeds** para comparar en pares. `same_world` queda solo para depurar.
+2. ✅ **Muestreo** (decidido): **temperature 0.6 y top_p 0.95** para todos los agentes LLM (lo que recomienda Qwen con thinking), registrado en el JSON. `top_k` no se manda: queda el 20 del Modelfile (verificado con `/api/show` en Ollama 0.20.7: el modelo trae por defecto temperature 0.6, top_k 20, top_p 0.95). **No se fija la seed del LLM** (decisión del usuario): cada partida es una muestra independiente y la variabilidad se cubre con los mundos. (Se verificó que `/v1` sí respeta `seed`: con la misma seed y temperatura 0.6 Ollama devuelve la misma respuesta; queda disponible si se quiere reproducir algo puntual.) Aplicado en el paso 5.
 3. **Sondeos**: tres tipos generados desde `facts`: "¿dónde está X?", "¿qué hay al <dirección> de Y?" y "¿qué llevas?". Se hacen cada 10 pasos y al final, y **solo sobre lo que el agente ya vio** (objetos y salas que aparecieron en sus observaciones), para no castigar lo que no exploró. Se puntúa por coincidencia exacta tras normalizar (minúsculas, sin artículos).
 4. **Umbrales**: bucle tipo MazeEval con ≥10 visitas a una sala. Las acciones inválidas se miden de dos formas, **por separado**: comando fuera de `admissible_commands` del paso, y feedback del entorno ("I beg your pardon?", "You can't…" o similar).
 
