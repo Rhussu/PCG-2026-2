@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 y 2 hechos; siguiente: paso 3).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 3 hechos; siguiente: paso 4).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -96,7 +96,12 @@
    - **Infos del agente con lista blanca** (`AGENT_INFO_KEYS`): `admissible_commands`, `verbs`, `command_templates` y `objective`. Quedan fuera `facts`, `location`, `description` e `inventory`: **mirar la sala o el inventario le debe costar un paso** (`look` / `inventory`), porque parte de la evaluación es cuánto tiene que recordar el agente de lo que lleva y lo que hay (usuario, 21-oct). El engine sigue teniendo los infos completos para el mapa y las métricas.
    - Los infos del entorno son fijos (`ENV_INFOS`) y ahora incluyen `max_score` y `objective` (antes `max_score` siempre quedaba en 1). Por eso **la clave `request_infos` de la config ya no tiene efecto**: se quitó del engine, del worker, de la CLI y de `ChatController`; la GUI la sigue emitiendo y se ignora. Limpiarla del esquema y del panel de config queda para la Fase 5 (TUI).
    - Tests nuevos en `tests/test_episode.py` (lista blanca, límite de pasos, cancelación). Probado con qwen3 en ambos modos (3 pasos cada uno) y la GUI con `QT_QPA_PLATFORM=offscreen`.
-3. **Guardado incremental**: reescribir el JSON después de cada iteración con `status: en_curso | completado | cancelado | error`. Ctrl+C debe guardar de verdad (hoy `run_test_from_config` lo promete y no lo hace).
+3. ✅ **Guardado incremental**: el engine reescribe el JSON (de forma atómica: `.tmp` + `os.replace`) al empezar y después de cada partida, con `status` de sesión en el nivel superior: `en_curso | completado | cancelado | error` (y `error` con el mensaje). `summary.status` desapareció; el resumen agrega `incomplete_runs`.
+   - **Partida a medias** (decisión del usuario): se guarda con `status: "Interrumpido"` y `complete: false`, con su transcript y trazas; queda fuera del resumen y de las estadísticas, y al reanudar (paso 5) se vuelve a jugar. Cada partida tiene ahora la clave `complete`.
+   - **Señales** (decisión del usuario): Ctrl+C, SIGTERM y SIGHUP cancelan y guardan (`experiments/cli.py` convierte SIGTERM/SIGHUP en `KeyboardInterrupt`). Contra `kill -9` solo queda lo guardado tras la última partida. La cancelación desde la GUI (`engine.cancel()`) también termina en `cancelado`.
+   - `Episode.steps` cuenta un paso recién cuando el entorno lo ejecutó.
+   - Tests en `tests/test_engine_saving.py` (completada, reescritura por partida, Ctrl+C, error, cancelación). Verificado con un proceso real y las tres señales.
+   - Ojo (paso 4): el `session_id` tiene resolución de segundos; dos sesiones que empiezan en el mismo segundo se pisarían el JSON.
 4. **Rutas únicas y seeds registradas**: `tw/runs/<session_id>/…z8`; si `seed` es None, generar una y guardarla.
 5. **Runner de matriz** (`python main.py matrix <config>`): listas `challenges × levels × seeds × agents × command_modes`, `max_steps` igual para todos (validado), reanudable.
 6. **Métricas** (`experiments/metrics.py`): bucles (visitas por sala desde `GraphController`, ciclos de acciones, flag tipo MazeEval ≥N); acciones inválidas (comando fuera de `admissible_commands` del paso, más el feedback del entorno); sondeos cada N pasos y al final, generados desde `infos["facts"]`, con `BaseAgent.answer_probe(question)` que **no** escribe en la memoria y cuenta tokens aparte.
