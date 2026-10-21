@@ -23,6 +23,7 @@ httpx==0.28.1
 httpx-sse==0.4.3
 httpx2==2.13.1
 idna==3.19
+iniconfig==2.3.1
 jericho==3.3.1
 Jinja2==3.1.6
 jiter==0.17.0
@@ -53,6 +54,7 @@ openai==3.20.0
 orjson==3.12.0
 ormsgpack==1.12.2
 packaging==26.3
+pluggy==1.7.0
 preshed==3.0.13
 prompt_toolkit==3.0.53
 propcache==0.5.4
@@ -63,6 +65,7 @@ Pygments==2.21.0
 PySide6==6.11.2
 PySide6_Addons==6.11.2
 PySide6_Essentials==6.11.2
+pytest==9.1.1
 python-dotenv==1.2.3
 PyYAML==6.0.3
 regex==2026.9.10
