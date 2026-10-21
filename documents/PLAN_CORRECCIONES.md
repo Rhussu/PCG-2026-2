@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 terminada; siguiente: Fase 4, RAG moderno).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 4 terminada; siguiente: Fase 5, TUI y reportes HTML).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -11,15 +11,15 @@
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
 | 3 | Motor de experimentos y métricas | ✅ Hecha |
-| 4 | RAG moderno (línea base justa) | ⬜ Siguiente |
-| 5 | TUI por terminal y reportes HTML | ⬜ |
+| 4 | RAG moderno (línea base justa) | ✅ Hecha (commit `4a3d26e`, **sin push**) |
+| 5 | TUI por terminal y reportes HTML | ⬜ Siguiente |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
 | 7 | Documentación (informe y README) | ⬜ |
 
-### Para retomar en la próxima sesión (Fase 4)
+### Para retomar en la próxima sesión (Fase 5)
+- Fase 4 hecha (ver "Fase 4"): RAG híbrido con triples, embeddings + BM25 con RRF, 3 turnos recientes + top-4 y embeddings en CPU (`pcg-bge-m3`, por el NaN de bge-m3 en la GPU). Commiteada en `main` (`4a3d26e`), **sin push**.
 - Fases 2 y 3 commiteadas en `main` (desde `b485801`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
 - La Fase 3 dejó listo el motor: `Episode` (game loop único), guardado incremental, matriz reanudable (`main.py matrix`), métricas y sondeos por partida, estadística (`main.py stats`) y JSON liviano. Todo está en "Fase 3" y sus "Detalles".
-- **Antes de la Fase 4, preguntar al usuario**: (1) el backend del RAG (Chroma en memoria o `InMemoryVectorStore`); (2) si la consulta del RAG puede incluir el objetivo, que choca con la decisión de no repetir el objetivo en el prompt (ver Fase 4, punto 3).
 - **Sin decidir todavía**: qué desafíos y niveles usar en el experimento real (el runner solo acepta `tw-treasure_hunter` y `tw-coin_collector`; `test_configs/matrix_example.json` es ilustrativo).
 - Datos útiles: un JSON de partida de 10 pasos pesa ~37 KB (clásico y RAG); cada acción trae su `trace` (sin razonamiento, solo `reasoning_chars`) y cada partida sus `metrics`, `probes`, `probe_summary` y `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`. Los modelos de la matriz son los `pcg-*` (ver `ollama/`).
 
@@ -180,15 +180,19 @@
 
 ## Fase 4 — RAG moderno · `agente/rag_memory_agent.py`
 
-1. **Recuperar antes de indexar** (hoy `answer`, línea 184, guarda la observación en la línea 192 y recién después recupera → siempre se recupera a sí misma).
-2. **Triples episódicos** obs_t → acción_t → resultado_t+1.
-3. **Híbrido**: embeddings bge-m3 + BM25 (`langchain_community` BM25Retriever + `rank_bm25`) con RRF; query = observación + objetivo (`infos["objective"]`). **Revisar con el usuario**: choca con la decisión de no repetir el objetivo (Fase 3, "Detalles"); usarlo como consulta le daría al RAG un recordatorio del objetivo que los demás no tienen.
-4. **Ventana reciente** de K turnos (ej. 3) además del top-k.
-5. **Backend**: recomendado Chroma en memoria (EphemeralClient); alternativa `InMemoryVectorStore`. Preguntar al usuario y reflejarlo en la presentación y el informe.
-6. **Sin fallback de embeddings**: eliminar `LocalFallbackEmbeddings` (además usa `hash()`, que no es determinista entre procesos). Fail-fast y contar los tokens de embeddings.
-7. **`get_representation` acotado**: las aristas semánticas son O(n²) (línea ~401); no depender del atributo privado `vector_store.store`.
+**Decisiones (21-oct-2026, sesión 6):** backend **`InMemoryVectorStore`** (búsqueda exacta y determinista; con ≤100 triples por partida no hace falta un índice aproximado, y Chroma sumaba una dependencia pesada); la consulta es **solo la observación actual**, sin el objetivo (se mantiene la decisión de la Fase 3: el objetivo queda en el triple del turno 1 y el RAG puede recuperarlo como cualquier dato); **3 turnos recientes + top-4** recuperados (máximo 7 triples, frente a los 10 turnos del clásico).
 
-**Verificación**: test de que lo recuperado nunca es la observación actual; partida real en treasure_hunter, revisando que deja de repetir `examine cabinet`.
+1. ✅ **Recuperar antes de indexar**: `build_memory_context` solo recupera; la observación actual entra a la memoria recién cuando se cierra su triple (en el siguiente `answer` o sondeo). Lo recuperado nunca incluye la ventana reciente (cuyo último triple tiene como resultado la observación actual).
+2. ✅ **Triples episódicos** `[Turn t] Observation / Action / Result` (un documento por transición, id `turn-<t>`, indexado en `observe`).
+3. ✅ **Híbrido**: ranking de embeddings (bge-m3, coseno exacto con filtro por turno) + ranking BM25, fusionados con **RRF** (k = 60; desempate por el más reciente). BM25 es **propio** (`bm25_scores`, k1 1,5 y b 0,75) con el IDF de Lucene `log(1 + (N − df + 0,5)/(df + 0,5))`: el de `rank_bm25` (`BM25Okapi`) da IDF negativos en corpus diminutos (1–2 triples al inicio de cada partida), así que no se agregó esa dependencia. En BM25 solo entran los triples que comparten algún término con la consulta.
+4. ✅ **Ventana reciente** (`AgentConfig.rag_recent_window`, variable `RAG_RECENT_WINDOW`, por defecto 3; también en `.env`, `.env.example` y `test_configs/*.json`). El prompt muestra "Relevant earlier turns (most relevant first)" con los triples completos y "Recent turns (oldest first)" como el clásico (observación + acción; el resultado es la observación siguiente).
+5. ✅ **Backend**: `InMemoryVectorStore`, sin leer su atributo privado `store` (el agente guarda sus propios triples). La presentación ya decía "embeddings + BM25 + turnos recientes" sin nombrar el backend; el informe todavía dice Chroma (se corrige en la Fase 7).
+6. ✅ **Sin fallback**: se eliminó `LocalFallbackEmbeddings` y el sondeo del endpoint al crear el agente. `CountingEmbeddings` (`agente/embeddings.py`, cliente `openai` contra `/v1/embeddings`) levanta `RuntimeError` si el endpoint falla y cuenta llamadas, tokens (Ollama los informa en `usage`; si no, estimación de 4 caracteres por token) y latencia. Métricas nuevas: `embedding_calls`, `embedding_tokens` (jugar: indexar + consultas de decisión), `embedding_latency_ms` y `probe_embedding_tokens` (consultas de los sondeos), restadas por partida en `metrics_delta`; `embedding_tokens` entra en `experiments/stats.py` (N/A para los demás agentes).
+   - **Hallazgo: bge-m3 da NaN en la GPU** (Ollama 0.20.7, fp16): con algunos textos el endpoint responde `500 failed to encode response: json: unsupported value: NaN`, de forma determinista y también por `/api/embed`. La primera partida real se cortó así en el sondeo del paso 10, con la pregunta de inventario ("…separated by commas, or 'nothing'."; sin las comillas no falla). En CPU (fp32) no pasa. **Decisión del usuario**: modelo derivado **`pcg-bge-m3`** (`ollama/Modelfile.pcg-bge-m3`, `PARAMETER num_gpu 0`, mismos pesos), creado con `ollama/create_models.sh`; es el `embedding_model` por defecto (`AgentConfig`, `.env`, `.env.example`, `test_configs/*.json` y el combo de la GUI). Cuesta ~0,25 s por embedding (dos por paso) y no usa VRAM.
+7. ✅ **`get_representation` acotado (O(n))**: triples, última consulta, lo recuperado con sus rankings (`dense_rank`, `dense_score`, `bm25_rank`, `bm25_score`, `score` = RRF) y los turnos recientes. Se quitaron las aristas semánticas O(n²), el PCA y los vectores (`graph_data` no lo usaba la GUI). Los sondeos usan la misma memoria (ventana + top-k con la pregunta como consulta) sin cambiar `last_query`.
+
+**Verificación**: `tests/test_rag_memory.py` (12 tests con embeddings falsos deterministas: triples, no indexar la observación actual, la ventana nunca se recupera, la consulta no lleva el objetivo, prompt, BM25 y RRF, IDF no negativo, sondeo sin escritura y con tokens aparte, métricas por partida, error sin fallback, representación lineal).
+   - ✅ **Partida real** (`pcg-qwen3-32b`, treasure_hunter nivel 15, seed 40, 50 pasos; el mundo de los resultados preliminares): **victoria en 44 pasos**; `examine cabinet` solo 2 veces (antes, 266 de 458 acciones); 8 salas, sin bucle (máximo 7 visitas), 0 acciones inválidas; sondeos 0,89 de media (35 preguntas; corte final 1,0). Queda una oscilación `go east`/`go west` entre workshop y spare room (5 veces la misma acción en la misma sala). Embeddings: 119 llamadas, 9.333 tokens de juego + 831 de sondeo, 23 s de 803 s. Prompt de juego: 54k tokens (≈1,2k por decisión).
 
 ## Fase 5 — TUI y reportes HTML
 
