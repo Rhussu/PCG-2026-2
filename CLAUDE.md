@@ -20,7 +20,9 @@ Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacia
 
 ## Estructura
 - `agente/`: `BaseAgent` (`base.py`), la factory, `AgentConfig` (lee `.env`) y los agentes random, clásico y RAG.
-- `controllers/test_controller.py`: `TestRunnerEngine`, CLI headless y esquema de config (`normalize_test_configuration`).
+- `experiments/episode.py`: `Episode`, el único game loop (engine y GUI); filtra los infos que ve el agente (`AGENT_INFO_KEYS`).
+- `experiments/engine.py`: `TestRunnerEngine` (sin Qt), esquema de config (`normalize_test_configuration`), `metrics_delta` y helpers de sesiones guardadas. `experiments/cli.py`: CLI headless (`run_test_from_config`).
+- `controllers/test_controller.py`: solo `TestRunnerWorker` (QThread de la GUI obsoleta, envuelve el engine).
 - `controllers/graph_controller.py`: mapa real a partir de los `facts` de TextWorld. Solo para inspección y métricas; el ABM nunca debe leerlo.
 - `interface/`: GUI PySide6 (obsoleta, solo mantenimiento).
 - `test_configs/`: configuraciones JSON (agente solo en el nivel superior). `test_results/` y `tw/test_*` están en `.gitignore`.

@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 2 terminada y commiteada; siguiente: Fase 3).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 y 2 hechos; siguiente: paso 3).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -10,7 +10,7 @@
 | 0 | Corregir la presentación de avance (LaTeX) | ✅ Editada · ⏳ falta revisarla en Overleaf · ⏳ `documents/latex/` **sin commitear** |
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
-| 3 | Motor de experimentos y métricas | ⬜ Siguiente |
+| 3 | Motor de experimentos y métricas | 🔄 En curso |
 | 4 | RAG moderno (línea base justa) | ⬜ |
 | 5 | TUI por terminal y reportes HTML | ⬜ |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
@@ -18,7 +18,7 @@
 
 ### Para retomar en la próxima sesión (Fase 3)
 - Fase 2 commiteada en `main` (`b485801`..`a4b51b8`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
-- Preguntas abiertas que hay que hacerle al usuario **antes de programar** la Fase 3 (no están decididas):
+- Preguntas abiertas que hay que hacerle al usuario **antes de programar** los pasos 5 y 6 de la Fase 3 (no están decididas; hay recomendaciones en "Detalles de la Fase 3"):
   1. **Variación de mundos**: con `same_world` y temperatura 0.1 el agente repite casi la misma partida (tres partidas del RAG con tokens de prompt idénticos). ¿La matriz usa una seed de juego distinta por repetición (`seeds` = mundos) en vez de repetir el mismo mundo?
   2. **Temperatura de qwen3**: con el thinking activo, Qwen recomienda temperatura 0.6, top_p 0.95 y top_k 20 (son los valores por defecto del modelo en Ollama) y desaconseja la decodificación greedy (provoca repeticiones). Hoy se fuerza 0.1. ¿Se cambia y se fija igual para todos los agentes?
   3. **Sondeos**: qué tipos de preguntas se generan desde `facts` (ej. "¿dónde está X?", "¿qué hay al norte de Y?", "¿qué llevas?"), cada cuántos pasos (N) y cómo se puntúan. Hoy la última transición de la partida no llega a `observe()`; `answer_probe` debe recibirla o el engine debe llamar a `observe` al terminar.
@@ -91,8 +91,11 @@
 
 ## Fase 3 — Motor de experimentos y métricas
 
-1. **Engine sin Qt**: mover `TestRunnerEngine`, `clean_observation`, `normalize_test_configuration` y los helpers de sesión desde `controllers/test_controller.py` a `experiments/engine.py` (sin importar PySide6). `TestRunnerWorker` (QThread) queda en un módulo de la GUI vieja que importa el engine.
-2. **Un solo game loop** `run_episode(agent, env, mode, probes…)`, que usan el engine y `ChatController.next_step` (`controllers/chat_controller.py:166`); elimina la limpieza de observaciones (`_clean_obs`) y los `EnvInfos` duplicados.
+1. ✅ **Engine sin Qt**: `TestRunnerEngine`, `clean_observation`, `metrics_delta`, la config (`normalize/load/save_test_configuration`) y los helpers de sesión están en `experiments/engine.py`; la CLI headless (`run_test_from_config`) en `experiments/cli.py`. `controllers/test_controller.py` quedó solo con `TestRunnerWorker` (QThread). Código movido tal cual (solo se agregó el import de `Callable`). Test nuevo: importar el engine y la CLI no carga PySide6.
+2. ✅ **Un solo game loop**: clase `Episode` en `experiments/episode.py` (decisión del usuario: clase y no función, porque la GUI avanza de a un paso) con `reset()`, `step()` y `run(on_step, should_stop)`. El engine usa `run()` y `ChatController.next_step` usa `step()`; se eliminaron `_clean_obs`, `get_map_data` y los `EnvInfos` duplicados (`clean_observation` vive ahora en `episode.py`).
+   - **Infos del agente con lista blanca** (`AGENT_INFO_KEYS`): `admissible_commands`, `verbs`, `command_templates` y `objective`. Quedan fuera `facts`, `location`, `description` e `inventory`: **mirar la sala o el inventario le debe costar un paso** (`look` / `inventory`), porque parte de la evaluación es cuánto tiene que recordar el agente de lo que lleva y lo que hay (usuario, 21-oct). El engine sigue teniendo los infos completos para el mapa y las métricas.
+   - Los infos del entorno son fijos (`ENV_INFOS`) y ahora incluyen `max_score` y `objective` (antes `max_score` siempre quedaba en 1). Por eso **la clave `request_infos` de la config ya no tiene efecto**: se quitó del engine, del worker, de la CLI y de `ChatController`; la GUI la sigue emitiendo y se ignora. Limpiarla del esquema y del panel de config queda para la Fase 5 (TUI).
+   - Tests nuevos en `tests/test_episode.py` (lista blanca, límite de pasos, cancelación). Probado con qwen3 en ambos modos (3 pasos cada uno) y la GUI con `QT_QPA_PLATFORM=offscreen`.
 3. **Guardado incremental**: reescribir el JSON después de cada iteración con `status: en_curso | completado | cancelado | error`. Ctrl+C debe guardar de verdad (hoy `run_test_from_config` lo promete y no lo hace).
 4. **Rutas únicas y seeds registradas**: `tw/runs/<session_id>/…z8`; si `seed` es None, generar una y guardarla.
 5. **Runner de matriz** (`python main.py matrix <config>`): listas `challenges × levels × seeds × agents × command_modes`, `max_steps` igual para todos (validado), reanudable.
@@ -101,6 +104,21 @@
 8. **JSON liviano**: `representation_snapshot` resumido por iteración; el completo, opcional y aparte.
 
 **Verificación**: matriz mínima (1 desafío × 1 nivel × 2 seeds × random) que termina, se reanuda tras un kill y produce métricas coherentes; tests de las métricas con transcripts sintéticos.
+
+### Detalles de la Fase 3 (21-oct-2026, sesión 3)
+
+**Recomendaciones para las preguntas abiertas** (propuestas de Claude, **sin confirmar**: preguntar antes de programar los pasos 5 y 6; los pasos 1–4 no dependen de ellas):
+1. **Variación de mundos**: en la matriz, cada seed es un mundo distinto (seed de juego), y **todos los agentes usan las mismas seeds** para comparar en pares. `same_world` queda solo para depurar.
+2. **Temperatura**: la recomendada por Qwen para el thinking (0.6, top_p 0.95; top_k 20), igual para todos los agentes LLM y registrada en el JSON. Hay que confirmar que la API compatible con OpenAI de Ollama acepta `top_k`; si no, no mandarlo y queda el 20 del Modelfile del modelo. Ollama también acepta `seed`, que podría fijarse por partida para mejorar la reproducibilidad.
+3. **Sondeos**: tres tipos generados desde `facts`: "¿dónde está X?", "¿qué hay al <dirección> de Y?" y "¿qué llevas?". Se hacen cada 10 pasos y al final, y **solo sobre lo que el agente ya vio** (objetos y salas que aparecieron en sus observaciones), para no castigar lo que no exploró. Se puntúa por coincidencia exacta tras normalizar (minúsculas, sin artículos).
+4. **Umbrales**: bucle tipo MazeEval con ≥10 visitas a una sala. Las acciones inválidas se miden de dos formas, **por separado**: comando fuera de `admissible_commands` del paso, y feedback del entorno ("I beg your pardon?", "You can't…" o similar).
+
+**Hallazgos en el código** (a corregir dentro de la fase):
+- ✅ (paso 2) El engine le pasa al agente los infos completos, **incluidos `facts` y `location`**. Hoy ningún agente los lee, pero `run_episode` debería pasarle solo las claves permitidas (`admissible_commands`, `verbs`, `command_templates`, `objective`…), para que la libertad epistémica la garantice el engine y no cada agente (importante para el ABM).
+- ✅ (paso 2) **`max_score` no se pide en `EnvInfos`**: siempre queda en 1. En treasure_hunter no se nota (el máximo es 1), pero en otros desafíos sí.
+- ✅ (paso 2) El `request_infos` de la config casi no se usa (solo `description` e `inventory`). Ahora no se usa en absoluto; se limpia en la Fase 5.
+- Todas las sesiones compilan en la misma ruta (`tw/test_<challenge>_base.z8`): dos corridas a la vez se pisan (paso 4).
+- Ctrl+C: el `KeyboardInterrupt` sale de `engine.run()` sin escribir el JSON (paso 3).
 
 ## Fase 4 — RAG moderno · `agente/rag_memory_agent.py`
 
