@@ -1,414 +1,250 @@
 from __future__ import annotations
 
+import math
 import re
+from collections import Counter
 from typing import Any
 
-import numpy as np
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.vectorstores.in_memory import InMemoryVectorStore
-from langchain_openai import OpenAIEmbeddings
 
 from agente.config import AgentConfig
+from agente.embeddings import CountingEmbeddings
 from agente.llm_base import LLMAgentBase
 
+# Constante de Reciprocal Rank Fusion (valor estándar de Cormack et al., 2009)
+RRF_K = 60
+# Parámetros estándar de BM25
+BM25_K1 = 1.5
+BM25_B = 0.75
 
-class LocalFallbackEmbeddings(Embeddings):
-    """Embeddings determinísticos ligeros basados en proyección de n-gramas de palabras
-    utilizados automáticamente cuando el endpoint de embeddings en las 2x RTX 4090 no esté disponible.
+
+def tokenize(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
+def bm25_scores(docs: list[list[str]], query: list[str]) -> list[float]:
+    """Puntajes BM25 de cada documento (ya tokenizado) para la consulta. Usa el IDF de Lucene,
+    log(1 + (N - df + 0.5) / (df + 0.5)), que nunca es negativo aunque el corpus sea diminuto
+    (el de BM25Okapi sí lo es cuando un término aparece en más de la mitad de los documentos).
     """
-
-    def __init__(self, size: int = 128) -> None:
-        self.size = size
-
-    def _embed(self, text: str) -> list[float]:
-        vec = np.zeros(self.size, dtype=np.float32)
-        words = re.findall(r"\w+", text.lower())
-        if not words:
-            return vec.tolist()
-        for w in words:
-            idx = abs(hash(w)) % self.size
-            vec[idx] += 1.0
-        norm = float(np.linalg.norm(vec))
-        if norm > 0:
-            vec /= norm
-        return vec.tolist()
-
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return [self._embed(t) for t in texts]
-
-    def embed_query(self, text: str) -> list[float]:
-        return self._embed(text)
+    n_docs = len(docs)
+    if n_docs == 0:
+        return []
+    avgdl = sum(len(d) for d in docs) / n_docs or 1.0
+    df = Counter(term for d in docs for term in set(d))
+    freqs = [Counter(d) for d in docs]
+    scores = []
+    for doc, tf in zip(docs, freqs):
+        norm = BM25_K1 * (1 - BM25_B + BM25_B * len(doc) / avgdl)
+        score = 0.0
+        for term in set(query):
+            if tf[term]:
+                idf = math.log(1 + (n_docs - df[term] + 0.5) / (df[term] + 0.5))
+                score += idf * tf[term] * (BM25_K1 + 1) / (tf[term] + norm)
+        scores.append(score)
+    return scores
 
 
 class RAGMemoryAgent(LLMAgentBase):
-    """Agente con Memoria Avanzada (RAG - Retrieval-Augmented Generation) utilizando LangChain.
-    En lugar de saturar la ventana de contexto linealmente, fragmenta e indexa semánticamente
-    las observaciones, habitaciones descubiertas, objetos y acciones previas en un almacén vectorial.
-    En cada turno, recupera las memorias más afines al estado actual para enriquecer el razonamiento del LLM.
+    """Agente con memoria RAG híbrida. Cada transición se indexa como un triple episódico
+    observación → acción → resultado. En cada turno muestra los últimos turnos y recupera los top-k triples
+    anteriores por fusión RRF de dos rankings: similitud de embeddings (bge-m3 en CPU, `pcg-bge-m3`) y BM25.
+    La consulta es solo la observación actual (el objetivo no se repite: recordarlo es parte de lo que se mide).
     """
 
-    def __init__(self, config: AgentConfig | None = None) -> None:
+    def __init__(self, config: AgentConfig | None = None, embeddings: Embeddings | None = None) -> None:
         super().__init__(
-            name="Agente Memoria Avanzada (RAG LangChain)",
+            name="Agente Memoria RAG Híbrida",
             agent_type="rag_memory",
-            description="Memoria vectorial semántica con LangChain para recuperar experiencias y hechos relevantes.",
+            description="Triples episódicos recuperados por embeddings + BM25 (fusión RRF) y ventana de turnos recientes.",
             config=config,
         )
-        self.vector_store: InMemoryVectorStore | None = None
-        self.embeddings: Embeddings | None = None
-        self.total_memories_stored: int = 0
+        self.embeddings = embeddings or CountingEmbeddings(
+            base_url=self.config.embedding_base_url,
+            api_key=self.config.embedding_api_key,
+            model=self.config.embedding_model,
+            timeout=self.config.request_timeout,
+        )
+        self.vector_store = InMemoryVectorStore(self.embeddings)
+        self.triples: list[dict[str, Any]] = []
+        self.vector_dimension: int | None = None
         self.last_query: str = ""
-        self.last_retrieved_memories: list[dict[str, Any]] = []
-        self._init_embeddings()
-
-    def _init_embeddings(self) -> None:
-        # Intentar inicializar embeddings remotos en 2x 4090 o usar fallback
-        try:
-            self.embeddings = OpenAIEmbeddings(
-                base_url=self.config.embedding_base_url,
-                api_key=self.config.embedding_api_key,
-                model=self.config.embedding_model,
-                timeout=10.0,
-                max_retries=1,
-                check_embedding_ctx_length=False,
-            )
-            # Probar generación para validar conectividad con el endpoint
-            self.embeddings.embed_query("probe text")
-            self.vector_store = InMemoryVectorStore(self.embeddings)
-        except Exception:
-            self.embeddings = LocalFallbackEmbeddings()
-            self.vector_store = InMemoryVectorStore(self.embeddings)
+        self.last_retrieved: list[dict[str, Any]] = []
+        # Embeddings de las consultas de los sondeos: se cuentan aparte, como el resto del costo de sondear
+        self.probe_embedding_tokens: int = 0
 
     def reset_memory(self) -> None:
-        """Limpia el almacén vectorial de memoria al reiniciar la partida."""
-        if self.embeddings is None:
-            self.embeddings = LocalFallbackEmbeddings()
+        """Vacía el almacén y los triples al comenzar una nueva partida."""
         self.vector_store = InMemoryVectorStore(self.embeddings)
-        self.total_memories_stored = 0
+        self.triples = []
         self.last_query = ""
-        self.last_retrieved_memories.clear()
+        self.last_retrieved = []
 
-    def _store_experience(self, text: str, category: str, extra_meta: dict[str, Any] | None = None) -> None:
-        """Almacena un fragmento estructurado de conocimiento en la memoria vectorial."""
-        if not self.vector_store or not text.strip():
-            return
-
-        meta = {
-            "step": self.current_step,
-            "category": category,
-            **(extra_meta or {}),
-        }
-        doc = Document(page_content=text.strip(), metadata=meta)
-        try:
-            self.vector_store.add_documents([doc])
-            self.total_memories_stored += 1
-        except Exception:
-            # Si los embeddings remotos fallan dinámicamente, cambiar a fallback local
-            self.embeddings = LocalFallbackEmbeddings()
-            self.vector_store = InMemoryVectorStore(self.embeddings)
-            self.vector_store.add_documents([doc])
-            self.total_memories_stored += 1
-
-    def _retrieve_relevant_memories(self, query: str) -> list[str]:
-        """Recupera los top-k recuerdos semánticamente más similares a la consulta actual."""
-        self.last_query = query
-        self.last_retrieved_memories.clear()
-        if not self.vector_store or self.total_memories_stored == 0:
-            return []
-
-        try:
-            k = max(1, self.config.rag_top_k)
-            docs_with_scores = self.vector_store.similarity_search_with_score(query, k=k)
-            recalled_texts: list[str] = []
-            for d, score in docs_with_scores:
-                recalled_texts.append(d.page_content)
-                self.last_retrieved_memories.append({
-                    "id": getattr(d, "id", None),
-                    "text": d.page_content,
-                    "metadata": dict(d.metadata) if hasattr(d, "metadata") else {},
-                    "score": round(float(score), 4),
-                })
-            return recalled_texts
-        except Exception:
-            try:
-                docs = self.vector_store.similarity_search(query, k=max(1, self.config.rag_top_k))
-                recalled_texts = [d.page_content for d in docs]
-                self.last_retrieved_memories = [
-                    {
-                        "id": getattr(d, "id", None),
-                        "text": d.page_content,
-                        "metadata": dict(d.metadata) if hasattr(d, "metadata") else {},
-                        "score": 1.0,
-                    }
-                    for d in docs
-                ]
-                return recalled_texts
-            except Exception:
-                return []
-
-    def build_memory_context(self, observation: str) -> str:
-        # 1. Almacenar la nueva observación recibida en la memoria RAG (en inglés para el modelo)
-        self._store_experience(
-            text=f"Turn {self.current_step}: {observation}",
-            category="observation",
+    @staticmethod
+    def triple_text(turn: int, observation: str, action: str, result: str) -> str:
+        return (
+            f"[Turn {turn}] Observation: {observation}\n"
+            f"[Turn {turn}] Action: {action}\n"
+            f"[Turn {turn}] Result: {result}"
         )
-
-        # 2. Recuperar recuerdos afines usando la observación actual como consulta
-        recalled = self._retrieve_relevant_memories(observation)
-        if not recalled:
-            return ""
-        lines = ["Retrieved memories (most relevant first):"]
-        lines.extend(f"- Memory {i+1}: {mem}" for i, mem in enumerate(recalled))
-        return "\n".join(lines)
-
-    def probe_memory_context(self, question: str) -> str:
-        # Solo recuperar: build_memory_context indexa la observación (se corrige en la Fase 4) y el sondeo no
-        # debe escribir en la memoria; tampoco debe cambiar la última consulta que muestra la representación
-        last_query, last_retrieved = self.last_query, list(self.last_retrieved_memories)
-        recalled = self._retrieve_relevant_memories(question)
-        self.last_query, self.last_retrieved_memories = last_query, last_retrieved
-        if not recalled:
-            return ""
-        lines = ["Retrieved memories (most relevant first):"]
-        lines.extend(f"- Memory {i+1}: {mem}" for i, mem in enumerate(recalled))
-        return "\n".join(lines)
 
     def observe(self, observation: str, action: str, result: str) -> None:
-        # Almacenar la acción tomada en el almacén de memoria episódica (en inglés para el modelo)
-        self._store_experience(
-            text=f"At turn {self.current_step}, executed action '{action}' after observation: {observation[:120]}...",
-            category="action_decision",
+        turn = len(self.triples) + 1
+        text = self.triple_text(turn, observation.strip(), action.strip(), result.strip())
+        self.vector_store.add_documents([Document(page_content=text, metadata={"turn": turn})], ids=[f"turn-{turn}"])
+        self.triples.append({"turn": turn, "observation": observation.strip(), "action": action.strip(), "text": text})
+
+    def _split(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Separa los triples en candidatos a recuperar y ventana reciente (que siempre se muestra)."""
+        window = max(0, self.config.rag_recent_window)
+        cut = max(0, len(self.triples) - window)
+        return self.triples[:cut], self.triples[cut:]
+
+    def _retrieve(self, query: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Top-k candidatos por fusión RRF de los rankings de embeddings y de BM25 (desempate: el más reciente)."""
+        k = self.config.rag_top_k
+        if not candidates or k <= 0 or not query.strip():
+            return []
+        cutoff = candidates[-1]["turn"]
+        query_vector = self.embeddings.embed_query(query)
+        self.vector_dimension = len(query_vector)
+        dense = self.vector_store.similarity_search_with_score_by_vector(
+            query_vector, k=len(candidates), filter=lambda doc: doc.metadata["turn"] <= cutoff
         )
+        dense_rank = {doc.metadata["turn"]: (rank, float(score)) for rank, (doc, score) in enumerate(dense, 1)}
+
+        scores = bm25_scores([tokenize(t["text"]) for t in candidates], tokenize(query))
+        # Solo entran al ranking BM25 los triples que comparten algún término con la consulta
+        lexical = sorted(
+            ((s, t["turn"]) for s, t in zip(scores, candidates) if s > 0), key=lambda pair: (-pair[0], -pair[1])
+        )
+        bm25_rank = {turn: (rank, score) for rank, (score, turn) in enumerate(lexical, 1)}
+
+        fused = []
+        for triple in candidates:
+            turn = triple["turn"]
+            d_rank, d_score = dense_rank.get(turn, (None, None))
+            b_rank, b_score = bm25_rank.get(turn, (None, None))
+            rrf = sum(1.0 / (RRF_K + r) for r in (d_rank, b_rank) if r is not None)
+            fused.append({
+                "turn": turn,
+                "text": triple["text"],
+                "score": round(rrf, 6),
+                "dense_rank": d_rank,
+                "dense_score": round(d_score, 4) if d_score is not None else None,
+                "bm25_rank": b_rank,
+                "bm25_score": round(b_score, 4) if b_score is not None else None,
+            })
+        fused.sort(key=lambda m: (-m["score"], -m["turn"]))
+        return fused[:k]
+
+    @staticmethod
+    def _render(retrieved: list[dict[str, Any]], recent: list[dict[str, Any]]) -> str:
+        sections = []
+        if retrieved:
+            lines = ["Relevant earlier turns (most relevant first):"]
+            lines.extend(m["text"] for m in retrieved)
+            sections.append("\n".join(lines))
+        if recent:
+            # Turnos contiguos: el resultado de cada uno es la observación del siguiente (y el del último, la actual)
+            lines = ["Recent turns (oldest first):"]
+            for t in recent:
+                lines.append(f"[Turn {t['turn']}] Observation: {t['observation']}")
+                lines.append(f"[Turn {t['turn']}] Action: {t['action']}")
+            sections.append("\n".join(lines))
+        return "\n\n".join(sections)
+
+    def build_memory_context(self, observation: str) -> str:
+        # Solo se recupera: la observación actual aún no está indexada (su triple se cierra con la siguiente)
+        candidates, recent = self._split()
+        retrieved = self._retrieve(observation, candidates)
+        self.last_query = observation
+        self.last_retrieved = retrieved
+        return self._render(retrieved, recent)
+
+    def probe_memory_context(self, question: str) -> str:
+        # Misma memoria, con la pregunta como consulta; no cambia la última consulta que muestra la representación
+        tokens_before = self.embeddings.tokens if isinstance(self.embeddings, CountingEmbeddings) else 0
+        candidates, recent = self._split()
+        context = self._render(self._retrieve(question, candidates), recent)
+        if isinstance(self.embeddings, CountingEmbeddings):
+            self.probe_embedding_tokens += self.embeddings.tokens - tokens_before
+        return context
 
     def extra_metrics(self) -> dict[str, Any]:
-        return {"total_memories_indexed": self.total_memories_stored}
+        counters = self.embeddings.counters() if isinstance(self.embeddings, CountingEmbeddings) else {}
+        return {
+            "total_memories_indexed": len(self.triples),
+            "embedding_calls": counters.get("calls", 0),
+            # Tokens de embeddings de jugar (indexar triples y consultas de decisión); los de sondeos van aparte
+            "embedding_tokens": counters.get("tokens", 0) - self.probe_embedding_tokens,
+            "embedding_latency_ms": round(counters.get("latency_ms", 0.0), 1),
+            "probe_embedding_tokens": self.probe_embedding_tokens,
+        }
 
     def get_representation(self) -> dict[str, Any]:
-        """Devuelve la representación vectorial detallada, estructurada y topológica de la memoria RAG."""
-        raw_items: list[dict[str, Any]] = []
-        if self.vector_store and hasattr(self.vector_store, "store"):
-            raw_items = list(self.vector_store.store.values())
-
-        memories: list[dict[str, Any]] = []
-        vectors: list[list[float]] = []
-
-        retrieved_texts = {m.get("text", "") for m in self.last_retrieved_memories}
-        retrieved_ids = {m.get("id") for m in self.last_retrieved_memories if m.get("id")}
-        scores_by_text = {m.get("text", ""): m.get("score") for m in self.last_retrieved_memories}
-        scores_by_id = {m.get("id"): m.get("score") for m in self.last_retrieved_memories if m.get("id")}
-
-        categories_count: dict[str, int] = {}
-
-        for item in raw_items:
-            m_id = str(item.get("id", ""))
-            m_text = str(item.get("text", "")).strip()
-            m_meta = dict(item.get("metadata", {}))
-            m_step = int(m_meta.get("step", 0))
-            m_cat = str(m_meta.get("category", "observation"))
-            m_vec = item.get("vector") or []
-
-            categories_count[m_cat] = categories_count.get(m_cat, 0) + 1
-
-            is_ret = (m_id in retrieved_ids) or (m_text in retrieved_texts)
-            score = scores_by_id.get(m_id) or scores_by_text.get(m_text)
-
-            v_norm = float(np.linalg.norm(m_vec)) if m_vec else 0.0
-
-            memory_obj = {
-                "id": m_id,
-                "step": m_step,
-                "category": m_cat,
-                "text": m_text,
-                "vector_dim": len(m_vec),
-                "vector_sample": [round(float(x), 4) for x in m_vec[:8]] if m_vec else [],
-                "vector_norm": round(v_norm, 4),
-                "is_retrieved": is_ret,
-                "retrieval_score": score,
-                "vector": [float(x) for x in m_vec] if m_vec else [],
+        """Triples indexados y última recuperación (con los rankings de embeddings, BM25 y RRF). Tamaño O(n)."""
+        retrieved_by_turn = {m["turn"]: m for m in self.last_retrieved}
+        _, recent = self._split()
+        recent_turns = [t["turn"] for t in recent]
+        memories = [
+            {
+                "id": f"turn-{t['turn']}",
+                "step": t["turn"],
+                "category": "triple",
+                "text": t["text"],
+                "is_recent": t["turn"] in recent_turns,
+                "is_retrieved": t["turn"] in retrieved_by_turn,
+                "retrieval_score": retrieved_by_turn.get(t["turn"], {}).get("score"),
             }
-            memories.append(memory_obj)
-            if m_vec:
-                vectors.append([float(x) for x in m_vec])
+            for t in self.triples
+        ]
 
-        # Ordenar cronológicamente por step
-        memories.sort(key=lambda m: (m["step"], m["category"] != "observation", m["id"]))
-
-        n_mems = len(memories)
-
-        # 1. Calcular Coordenadas 2D para el Grafo
-        pca_coords: list[tuple[float, float]] = []
-        if n_mems == 0:
-            pca_coords = []
-        elif n_mems == 1:
-            pca_coords = [(0.0, 0.0)]
-        elif n_mems == 2:
-            pca_coords = [(-80.0, 0.0), (80.0, 0.0)]
-        else:
-            try:
-                X = np.array(vectors, dtype=np.float32)
-                Xc = X - np.mean(X, axis=0)
-                _, _, vt = np.linalg.svd(Xc, full_matrices=False)
-                proj = np.dot(Xc, vt[:2].T)
-                span_x = float(np.ptp(proj[:, 0])) or 1.0
-                span_y = float(np.ptp(proj[:, 1])) or 1.0
-                scale = 260.0 / max(span_x, span_y, 0.001)
-                mean_x = float(np.mean(proj[:, 0]))
-                mean_y = float(np.mean(proj[:, 1]))
-                pca_coords = [
-                    (round((float(p[0]) - mean_x) * scale, 2), round((float(p[1]) - mean_y) * scale, 2))
-                    for p in proj
-                ]
-            except Exception:
-                pca_coords = []
-
-        if len(pca_coords) != n_mems:
-            pca_coords = []
-            for idx in range(n_mems):
-                angle = (2.0 * np.pi * idx) / max(1, n_mems)
-                radius = 70.0 + (idx % 3) * 35.0
-                pca_coords.append((round(radius * np.cos(angle), 2), round(radius * np.sin(angle), 2)))
-
-        nodes: list[dict[str, Any]] = []
-        for idx, mem in enumerate(memories):
-            px, py = pca_coords[idx]
-            tx = -140.0 + (idx * 45.0)
-            ty = -30.0 if mem["category"] == "observation" else 30.0
-
-            nodes.append({
-                "id": mem["id"],
-                "step": mem["step"],
-                "category": mem["category"],
-                "text": mem["text"],
-                "label": f"P{mem['step']}: {mem['category'][:3].upper()}",
-                "is_retrieved": mem["is_retrieved"],
-                "retrieval_score": mem["retrieval_score"],
-                "x": px,
-                "y": py,
-                "pca_coord": (px, py),
-                "timeline_coord": (round(tx, 2), round(ty, 2)),
-                "vector_norm": mem["vector_norm"],
-                "vector_sample": mem["vector_sample"],
-            })
-
-        # 2. Calcular aristas (conexiones)
-        edges: list[dict[str, Any]] = []
-        # Conexiones cronológicas paso a paso
-        for i in range(len(nodes) - 1):
-            edges.append({
-                "source": nodes[i]["id"],
-                "target": nodes[i + 1]["id"],
-                "type": "chronological",
-                "label": "flujo temporal",
-                "weight": 1.0,
-            })
-
-        # Conexiones de afinidad semántica por similitud coseno
-        if len(vectors) >= 2:
-            try:
-                for i in range(len(memories)):
-                    v1 = memories[i]["vector"]
-                    if not v1:
-                        continue
-                    v1_norm = memories[i]["vector_norm"]
-                    if v1_norm <= 0:
-                        continue
-                    for j in range(i + 1, len(memories)):
-                        if j == i + 1:
-                            continue
-                        v2 = memories[j]["vector"]
-                        if not v2 or len(v2) != len(v1):
-                            continue
-                        v2_norm = memories[j]["vector_norm"]
-                        if v2_norm <= 0:
-                            continue
-                        dot = float(np.dot(v1, v2))
-                        cosine_sim = dot / (v1_norm * v2_norm)
-                        if cosine_sim >= 0.65:
-                            edges.append({
-                                "source": memories[i]["id"],
-                                "target": memories[j]["id"],
-                                "type": "semantic",
-                                "similarity": round(cosine_sim, 3),
-                                "label": f"{int(cosine_sim * 100)}%",
-                                "weight": round(cosine_sim, 2),
-                            })
-            except Exception:
-                pass
+        pt_lines = [
+            "=== MEMORIA RAG HÍBRIDA (embeddings + BM25, fusión RRF) ===",
+            f"Agente: {self.name}",
+            f"Modelo de embeddings: {self.config.embedding_model} ({self.vector_dimension or '?'}d)",
+            f"Top-k: {self.config.rag_top_k} · Turnos recientes: {self.config.rag_recent_window}",
+            f"Triples indexados: {len(self.triples)}",
+            f"Última consulta: {self.last_query or '(sin consultas aún)'}",
+            "",
+            "--- RECUPERADOS EN EL ÚLTIMO TURNO ---",
+        ]
+        if not self.last_retrieved:
+            pt_lines.append("(ninguno)")
+        for m in self.last_retrieved:
+            pt_lines.append(
+                f"[RRF {m['score']} | emb #{m['dense_rank']} | bm25 #{m['bm25_rank'] or '-'}] {m['text']}"
+            )
+        pt_lines.extend(["", f"--- TURNOS RECIENTES: {recent_turns or '(ninguno)'} ---", "", "--- TRIPLES ---"])
+        pt_lines.extend(m["text"] + "\n" for m in memories)
 
         total_bytes = sum(len(m["text"].encode("utf-8", errors="ignore")) for m in memories)
-        vector_dim = len(vectors[0]) if vectors else (getattr(self.embeddings, "size", 128))
-
-        # Volcado en texto plano estructurado
-        pt_lines: list[str] = [
-            "=== ALMACÉN VECTORIAL SEMÁNTICO (RAG) ===",
-            f"Agente: {self.name}",
-            f"Modelo Embeddings: {self.config.embedding_model}",
-            f"Dimensión Vectorial: {vector_dim}d",
-            f"Top-K Recuperación: {self.config.rag_top_k}",
-            f"Total Fragmentos Indexados: {n_mems}",
-            f"Última Consulta: {self.last_query or '(Sin consultas aún)'}",
-            f"Fragmentos Recuperados en Último Turno: {len(self.last_retrieved_memories)}",
-            "",
-            "--- RECUERDOS RECUPERADOS RECIENTES ---",
-        ]
-        if not self.last_retrieved_memories:
-            pt_lines.append("(No se han recuperado recuerdos aún)")
-        else:
-            for idx, r in enumerate(self.last_retrieved_memories):
-                score_str = f"Score: {r.get('score', 'N/A')}"
-                pt_lines.append(f"[{idx+1}] [{score_str}] {r.get('text', '')}")
-
-        pt_lines.extend([
-            "",
-            "--- TODOS LOS FRAGMENTOS EN EL ALMACÉN VECTORIAL ---",
-        ])
-        if not memories:
-            pt_lines.append("(Almacén vectorial vacío)")
-        else:
-            for idx, mem in enumerate(memories):
-                pt_lines.append(
-                    f"Chunk #{idx+1} [Paso {mem['step']} | {mem['category'].upper()} | {mem['vector_dim']}d]"
-                )
-                pt_lines.append(f"Texto: {mem['text']}")
-                if mem.get("vector_sample"):
-                    pt_lines.append(f"Muestra Vector: {mem['vector_sample']} (norm: {mem['vector_norm']})")
-                if mem.get("is_retrieved"):
-                    pt_lines.append(f"Estado: 🟢 Recuperado en último turno (Score: {mem['retrieval_score']})")
-                pt_lines.append("")
-
-        plain_text = "\n".join(pt_lines)
-
         return {
             "type": "rag",
             "agent_type": "rag_memory",
             "name": self.name,
             "filename": "almacen_vectorial.idx",
-            "title": "Almacén Vectorial Semántico (RAG)",
-            "description": "Indexa semánticamente observaciones y decisiones episódicas en un espacio de embeddings multidimensional para recuperación afín dirigida por relevancia.",
-            "plain_text": plain_text,
-            "total_memories": n_mems,
-            "vector_dimension": vector_dim,
+            "title": "Memoria RAG Híbrida",
+            "description": "Triples episódicos observación → acción → resultado, recuperados por embeddings y BM25 con fusión RRF, más una ventana de turnos recientes.",
+            "plain_text": "\n".join(pt_lines),
+            "total_memories": len(memories),
+            "vector_dimension": self.vector_dimension,
             "embedding_model": self.config.embedding_model,
             "top_k": self.config.rag_top_k,
+            "recent_window": self.config.rag_recent_window,
             "last_query": self.last_query,
-            "last_retrieved": self.last_retrieved_memories,
-            "categories_count": categories_count,
-            "memories": [
-                {k: v for k, v in m.items() if k != "vector"}
-                for m in memories
-            ],
-            "graph_data": {
-                "nodes": nodes,
-                "edges": edges,
-            },
+            "last_retrieved": self.last_retrieved,
+            "recent_turns": recent_turns,
+            "memories": memories,
             "stats": {
-                "stored_items_count": n_mems,
-                "memory_size_bytes": total_bytes + (n_mems * vector_dim * 4),
-                "turns_remembered": max((m["step"] for m in memories), default=0),
-                "vector_dimension": vector_dim,
-                "retrieved_count": len(self.last_retrieved_memories),
-                "status": "active" if n_mems > 0 else "empty",
+                "stored_items_count": len(memories),
+                "memory_size_bytes": total_bytes + len(memories) * (self.vector_dimension or 0) * 4,
+                "turns_remembered": len(memories),
+                "vector_dimension": self.vector_dimension,
+                "retrieved_count": len(self.last_retrieved),
+                "status": "active" if memories else "empty",
             },
         }
-

@@ -28,11 +28,12 @@
     "llm_base_url": "http://localhost:11434/v1",
     "llm_model": "gemma4:latest",
     "embedding_base_url": "http://localhost:11434/v1",
-    "embedding_model": "bge-m3:latest",
+    "embedding_model": "pcg-bge-m3",
     "temperature": 0.6,
     "top_p": 0.95,
     "max_tokens": 8192,
     "classic_history_window": 10,
-    "rag_top_k": 4
+    "rag_top_k": 4,
+    "rag_recent_window": 3
   }
 }

@@ -417,6 +417,10 @@ CUMULATIVE_METRIC_KEYS = (
     "probe_completion_tokens",
     "probe_latency_ms",
     "probe_calls",
+    "embedding_calls",
+    "embedding_tokens",
+    "embedding_latency_ms",
+    "probe_embedding_tokens",
 )
 
 

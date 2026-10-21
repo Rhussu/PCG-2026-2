@@ -55,6 +55,8 @@ def game_metrics(session: dict) -> dict[str, float | None]:
         "prompt_tokens": float(agent.get("prompt_tokens", 0)),
         "completion_tokens": float(agent.get("completion_tokens", 0)),
         "probe_tokens": float(agent.get("probe_prompt_tokens", 0) + agent.get("probe_completion_tokens", 0)),
+        # Solo el RAG usa embeddings: para los demás no aplica
+        "embedding_tokens": float(agent["embedding_tokens"]) if "embedding_tokens" in agent else None,
         "decision_latency_ms": agent["total_latency_ms"] / api_calls if api_calls else None,
     }
 
@@ -64,7 +66,7 @@ METRICS = (
     "won", "lost", "steps", "steps_won", "score_norm", "rooms_discovered", "probe_mean", "probe_final", "probe_where_is",
     "probe_direction", "probe_inventory", "loop_flag", "max_room_visits", "repeated_actions",
     "outside_admissible_rate", "env_rejection_rate", "prompt_tokens", "completion_tokens", "probe_tokens",
-    "decision_latency_ms",
+    "embedding_tokens", "decision_latency_ms",
 )
 
 

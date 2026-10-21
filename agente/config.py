@@ -47,7 +47,7 @@ class AgentConfig:
         default_factory=lambda: os.getenv("EMBEDDING_API_KEY", "EMPTY")
     )
     embedding_model: str = field(
-        default_factory=lambda: os.getenv("EMBEDDING_MODEL", "bge-m3:latest")
+        default_factory=lambda: os.getenv("EMBEDDING_MODEL", "pcg-bge-m3")
     )
 
     # Modo de comandos: "admissible" (lista de comandos válidos) o "free_guided" (texto libre con verbos y plantillas)
@@ -68,6 +68,10 @@ class AgentConfig:
     # Memoria RAG Avanzada: número de memorias contextuales a recuperar por decisión
     rag_top_k: int = field(
         default_factory=lambda: int(os.getenv("RAG_TOP_K", "4"))
+    )
+    # Memoria RAG: turnos recientes que se muestran siempre (además de los top-k recuperados, que no los repiten)
+    rag_recent_window: int = field(
+        default_factory=lambda: int(os.getenv("RAG_RECENT_WINDOW", "3"))
     )
 
     def __post_init__(self) -> None:
@@ -96,6 +100,7 @@ class AgentConfig:
             "agent_seed": self.agent_seed,
             "classic_history_window": self.classic_history_window,
             "rag_top_k": self.rag_top_k,
+            "rag_recent_window": self.rag_recent_window,
             "embedding_base_url": self.embedding_base_url,
             "embedding_model": self.embedding_model,
         }

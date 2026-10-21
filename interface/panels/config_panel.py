@@ -1006,7 +1006,7 @@ class ConfigPanel(QWidget):
         emb_lbl.setStyleSheet("color: #abb2bf; font-size: 11px; font-weight: 600;")
         self.agent_emb_combo = QComboBox(self.rag_setting_widget)
         self.agent_emb_combo.setObjectName("ConfigComboBox")
-        self.agent_emb_combo.addItem("🧠 BGE-M3 (1024 dims - Local 2x RTX 4090)", "bge-m3:latest")
+        self.agent_emb_combo.addItem("🧠 BGE-M3 (1024 dims - CPU, pcg-bge-m3)", "pcg-bge-m3")
         self.agent_emb_combo.addItem("📝 Nomic Embed Text (274 MB - Local)", "nomic-embed-text:latest")
         self.agent_emb_combo.addItem("⚙️ Fallback Determinístico Local", "local_fallback")
         rag_emb_row.addWidget(emb_lbl)
@@ -1263,7 +1263,7 @@ class ConfigPanel(QWidget):
             emb_url = llm_url
 
         model_name = (self.agent_model_combo.currentData() or self.agent_model_combo.currentText().strip()).split()[0] if hasattr(self, "agent_model_combo") else "qwen3:32b"
-        emb_model = self.agent_emb_combo.currentData() if hasattr(self, "agent_emb_combo") else "bge-m3:latest"
+        emb_model = self.agent_emb_combo.currentData() if hasattr(self, "agent_emb_combo") else "pcg-bge-m3"
         temp = (self.agent_temp_slider.value() / 100.0) if hasattr(self, "agent_temp_slider") else 0.10
         max_tokens = self.agent_tokens_slider.value() if hasattr(self, "agent_tokens_slider") else 8192
         window = self.agent_history_slider.value() if hasattr(self, "agent_history_slider") else 10
@@ -1273,7 +1273,7 @@ class ConfigPanel(QWidget):
             "llm_base_url": llm_url or "http://localhost:11434/v1",
             "llm_model": model_name or "qwen3:32b",
             "embedding_base_url": emb_url or "http://localhost:11434/v1",
-            "embedding_model": emb_model or "bge-m3:latest",
+            "embedding_model": emb_model or "pcg-bge-m3",
             "temperature": temp,
             "max_tokens": max_tokens,
             "classic_history_window": window,

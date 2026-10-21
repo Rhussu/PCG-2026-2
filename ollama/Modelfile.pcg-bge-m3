@@ -1,0 +1,4 @@
+FROM bge-m3
+# Embeddings en CPU (fp32): en la GPU (fp16) bge-m3 devuelve NaN con algunos textos (Ollama 0.20.7),
+# por ejemplo "What are you carrying right now? Answer with only the item names separated by commas, or 'nothing'."
+PARAMETER num_gpu 0

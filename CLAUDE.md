@@ -10,7 +10,7 @@ Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacia
 - Responde en **español**. Avanza poco a poco y pregunta antes de cada decisión de diseño.
 - Commits directos en `main`, uno por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
 - El usuario trabaja por SSH en Magi (2× RTX 4090, Ollama en `http://localhost:11434/v1` con `qwen3:32b` y `bge-m3`). LaTeX se compila en Overleaf.
-- La matriz usa 6 modelos derivados `pcg-*` (contexto fijo de 16k, uno por GPU), definidos en `ollama/` y creados con `ollama/create_models.sh`; `/v1` ignora `num_ctx`. Los juegos compilados nunca deben llamarse `tw-*.z8` (Jericho rompe `location`).
+- La matriz usa 6 modelos derivados `pcg-*` (contexto fijo de 16k, uno por GPU), definidos en `ollama/` y creados con `ollama/create_models.sh`; `/v1` ignora `num_ctx`. Los embeddings usan `pcg-bge-m3` (bge-m3 en CPU: en la GPU da NaN con algunos textos). Los juegos compilados nunca deben llamarse `tw-*.z8` (Jericho rompe `location`).
 
 ## Comandos
 - Tests (no necesitan GPU): `venv/bin/python -m pytest -q`
