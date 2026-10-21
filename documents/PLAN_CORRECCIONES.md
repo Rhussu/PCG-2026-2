@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 6 hechos; siguiente: paso 7, estadística).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 3 en curso: pasos 1 a 7 hechos; siguiente: paso 8, JSON liviano).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -10,7 +10,7 @@
 | 0 | Corregir la presentación de avance (LaTeX) | ✅ Editada · ⏳ falta revisarla en Overleaf · ⏳ `documents/latex/` **sin commitear** |
 | 1 | Estabilizar el repo | ✅ Hecha (commits `8d43ef5`..`6c325e6`, **sin push**) |
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
-| 3 | Motor de experimentos y métricas | 🔄 En curso (pasos 1–6 ✅) |
+| 3 | Motor de experimentos y métricas | 🔄 En curso (pasos 1–7 ✅) |
 | 4 | RAG moderno (línea base justa) | ⬜ |
 | 5 | TUI por terminal y reportes HTML | ⬜ |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
@@ -18,7 +18,7 @@
 
 ### Para retomar en la próxima sesión (Fase 3)
 - Fases 2 y 3 (pasos 1–5) commiteadas en `main` (`b485801`..`4e504ee`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
-- Las cuatro preguntas abiertas de la Fase 3 están **decididas** (21-oct, sesión 3; detalle en "Detalles de la Fase 3"). Siguiente: **paso 7** (estadística). Qué desafíos y niveles usar en el experimento real sigue sin decidir.
+- Las cuatro preguntas abiertas de la Fase 3 están **decididas** (21-oct, sesión 3; detalle en "Detalles de la Fase 3"). Siguiente: **paso 8** (JSON liviano). Qué desafíos y niveles usar en el experimento real sigue sin decidir.
 - Datos útiles: un JSON de 8 pasos pesa 50–90 KB con los agentes LLM (casi todo es `representation_snapshot`); cada acción trae su `trace` y cada partida su `agent_metrics`. Para probar `free_guided` sin editar configs: `COMMAND_MODE=free_guided venv/bin/python main.py -c test_configs/config-qwen.json -n 1 --max-steps 5`.
 
 ### Pendientes del usuario (fuera de las fases)
@@ -137,8 +137,15 @@
    - **Agentes**: `BaseAgent.supports_probes` / `answer_probe(question, observation)`; `LLMAgentBase.answer_probe` usa `PROBE_SYSTEM_PROMPT` y la herramienta `answer_question`, cierra la transición pendiente y cuenta aparte `probe_prompt_tokens`, `probe_completion_tokens`, `probe_latency_ms` y `probe_calls` (también restados por partida en `metrics_delta`). `_invoke` ya no acumula: cada llamador suma donde corresponde. El RAG sobrescribe `probe_memory_context` para solo recuperar (su `build_memory_context` indexa hasta la Fase 4) sin cambiar la última consulta que muestra la representación.
    - Tests: `tests/test_metrics.py`, `tests/test_probes.py` (facts sintéticos), `tests/test_llm_base.py` (sondeo con LLM falso) y `tests/test_episode.py` (cortes de sondeo).
    - Verificado con `pcg-qwen3-8b` en treasure_hunter: nivel 5 (clásico y RAG en `admissible`, clásico en `free_guided`; ganaron en 3–5 pasos, solo sondeo final) y nivel 15 con 20 pasos (cortes en los pasos 10 y 20, 14 preguntas, media 0,93). Todas las respuestas llegaron por `answer_question`. El RAG falló 2 de 3 preguntas de dirección, el clásico ninguna; en `free_guided`, `take broom from floor` contó como fuera de la lista y como rechazo. Los sondeos cuestan del orden de lo que cuesta jugar (nivel 15: 19,6k tokens de prompt de sondeo frente a 24,9k de juego; 52 s).
-   - **Pendiente de decidir (hallazgo)**: el **objetivo de la partida solo aparece en la primera observación** ("Please lift the worm from the floor of the kitchenette"); el prompt base no lo repite aunque `infos["objective"]` llega al agente. El clásico lo pierde al salir de su ventana de 10 turnos (en la prueba de nivel 15 respondió "unknown" a "¿dónde está el worm?"), lo que afecta también la tasa de éxito. ¿Se agrega un bloque OBJECTIVE fijo al prompt de todos los agentes? (Es igual para todos; la Fase 4 ya planeaba usar el objetivo como consulta del RAG.)
-7. **Estadística**: media, desviación estándar e IC 95% por bootstrap.
+   - ✅ **Objetivo solo en la primera observación** (decisión del usuario, 21-oct): el objetivo de la partida ("Please lift the worm from the floor of the kitchenette") aparece solo en la observación inicial y **no se repite en el prompt**: recordarlo es parte de lo que se mide. (En la prueba de nivel 15 el clásico lo perdió al salir de su ventana de 10 turnos y respondió "unknown" a "¿dónde está el worm?".) `infos["objective"]` sigue llegando al agente; no usarlo en los prompts (ojo en la Fase 4: el plan del RAG proponía usarlo como consulta, hay que revisarlo con el usuario).
+7. ✅ **Estadística** (`experiments/stats.py`): media, desviación estándar muestral e IC 95% por bootstrap percentil de la media (10.000 remuestreos, seed 0, solo numpy; sin IC si n < 2).
+   - **Grupos** (decisión del usuario): por **celda** (modelo, agente, modo, desafío, nivel; cada seed es una muestra) y **agregado** por (modelo, agente, modo), que junta desafíos y niveles.
+   - **Diferencias pareadas** (decisión del usuario): para cada par de agentes con el mismo modelo y modo, diferencia `agente_b − agente_a` por mundo (desafío, nivel, seed) y su IC por bootstrap; solo los mundos que ambos completaron. Random (sin modelo) entra como referencia en los grupos `admissible` de cada modelo. Por celda y agregadas.
+   - **Métricas por partida** (`game_metrics`): `won`, `steps`, `score_norm`, `rooms_discovered`, `probe_mean`, `probe_final`, `probe_where_is`, `probe_direction`, `probe_inventory`, `loop_flag`, `max_room_visits`, `repeated_actions`, `outside_admissible_rate`, `env_rejection_rate`, `prompt_tokens`, `completion_tokens`, `probe_tokens`, `decision_latency_ms`. Lo que no aplica (sondeos de random) queda fuera, no como 0.
+   - **Salida** (decisión del usuario): `python main.py stats <matrix_dir>` escribe `stats.json` y `stats.csv` (una fila por grupo × métrica) en la carpeta de la matriz; la matriz lo hace sola al terminar. Con una matriz a medias usa solo las corridas `completado` y lo indica (`complete: false`, `runs_by_status`).
+   - Tests en `tests/test_stats.py` (matriz sintética: bootstrap reproducible, exclusión de corridas no completadas, random sin sondeos, pareadas solo sobre mundos comunes, CSV).
+   - Verificado con una matriz real (random, clásico y RAG con `pcg-qwen3-8b`, treasure_hunter nivel 10, 3 seeds, 15 pasos): 9/9 corridas, `stats.json` y `stats.csv` (180 filas) escritos al terminar y con `main.py stats`. Con n = 3 los IC son muy anchos (es solo una prueba del cálculo).
+   - **Pendiente de decidir (hallazgo)**: en treasure_hunter **tomar el objeto equivocado hace perder**, y en la prueba la mayoría de las partidas LLM terminaron en derrota temprana (el clásico perdió en 1 paso en una seed). Así, `steps` mezcla derrotas tempranas con partidas largas y "menos pasos" no significa mejor. ¿Se agrega una métrica de pasos solo de las partidas ganadas (eficiencia) y/o la tasa de derrota aparte?
 8. **JSON liviano**: `representation_snapshot` resumido por iteración; el completo, opcional y aparte.
 
 **Verificación**: matriz mínima (1 desafío × 1 nivel × 2 seeds × random) que termina, se reanuda tras un kill y produce métricas coherentes; tests de las métricas con transcripts sintéticos.
@@ -168,7 +175,7 @@
 
 1. **Recuperar antes de indexar** (hoy `answer`, línea 184, guarda la observación en la línea 192 y recién después recupera → siempre se recupera a sí misma).
 2. **Triples episódicos** obs_t → acción_t → resultado_t+1.
-3. **Híbrido**: embeddings bge-m3 + BM25 (`langchain_community` BM25Retriever + `rank_bm25`) con RRF; query = observación + objetivo (`infos["objective"]`).
+3. **Híbrido**: embeddings bge-m3 + BM25 (`langchain_community` BM25Retriever + `rank_bm25`) con RRF; query = observación + objetivo (`infos["objective"]`). **Revisar con el usuario**: choca con la decisión de no repetir el objetivo (Fase 3, "Detalles"); usarlo como consulta le daría al RAG un recordatorio del objetivo que los demás no tienen.
 4. **Ventana reciente** de K turnos (ej. 3) además del top-k.
 5. **Backend**: recomendado Chroma en memoria (EphemeralClient); alternativa `InMemoryVectorStore`. Preguntar al usuario y reflejarlo en la presentación y el informe.
 6. **Sin fallback de embeddings**: eliminar `LocalFallbackEmbeddings` (además usa `hash()`, que no es determinista entre procesos). Fail-fast y contar los tokens de embeddings.

@@ -16,14 +16,14 @@ Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacia
 - Tests (no necesitan GPU): `venv/bin/python -m pytest -q`
 - Corrida headless corta: `venv/bin/python main.py -c test_configs/config.json -n 1 --max-steps 5 -a random`. Deja un JSON en `test_results/`; bórralo si era solo una prueba.
 - Corridas con qwen3: `test_configs/config-qwen.json` (clásico) y `config-qwen-rag.json` (RAG); `config.json` usa gemma4. El modo de comandos se elige con `COMMAND_MODE=admissible|free_guided` (en `.env` o delante del comando).
-- Matriz de experimentos: `venv/bin/python main.py matrix test_configs/matrix_example.json` (crea `test_results/matrix_<id>/`); reanudar con `main.py matrix --resume test_results/matrix_<id>`.
+- Matriz de experimentos: `venv/bin/python main.py matrix test_configs/matrix_example.json` (crea `test_results/matrix_<id>/`); reanudar con `main.py matrix --resume test_results/matrix_<id>`. Estadísticas (`stats.json` y `stats.csv`, también al terminar la matriz): `main.py stats test_results/matrix_<id>`.
 - Verificar la conexión con el LLM: `venv/bin/python agente/verify_llm_connection.py`
 - GUI (obsoleta, solo con X11): `./run_app.sh`
 
 ## Estructura
 - `agente/`: `BaseAgent` (`base.py`), la factory, `AgentConfig` (lee `.env`) y los agentes random, clásico y RAG.
 - `experiments/episode.py`: `Episode`, el único game loop (engine y GUI); filtra los infos que ve el agente (`AGENT_INFO_KEYS`).
-- `experiments/matrix.py`: runner de matriz (`MatrixRunner`, manifest, reanudación).
+- `experiments/matrix.py`: runner de matriz (`MatrixRunner`, manifest, reanudación). `experiments/metrics.py` y `experiments/probes.py`: bucles, acciones inválidas y sondeos por partida. `experiments/stats.py`: media, desviación, IC bootstrap y diferencias pareadas.
 - `experiments/engine.py`: `TestRunnerEngine` (sin Qt), esquema de config (`normalize_test_configuration`), `metrics_delta` y helpers de sesiones guardadas. `experiments/cli.py`: CLI headless (`run_test_from_config`).
 - `controllers/test_controller.py`: solo `TestRunnerWorker` (QThread de la GUI obsoleta, envuelve el engine).
 - `controllers/graph_controller.py`: mapa real a partir de los `facts` de TextWorld. Solo para inspección y métricas; el ABM nunca debe leerlo.
