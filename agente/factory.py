@@ -62,5 +62,6 @@ def create_agent(agent_type: str = "random", config: AgentConfig | dict[str, Any
     elif agent_type_clean in {"random", "aleatorio", "baseline"}:
         return RandomAgent()
 
-    # Fallback por defecto si no se reconoce
-    return RandomAgent()
+    # Sin fallback: un tipo desconocido no debe convertirse silenciosamente en el baseline
+    valid_ids = ", ".join(a["id"] for a in AVAILABLE_AGENTS)
+    raise ValueError(f"Tipo de agente desconocido: '{agent_type}'. Tipos válidos: {valid_ids}")

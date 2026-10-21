@@ -1278,7 +1278,6 @@ class ConfigPanel(QWidget):
             "max_tokens": max_tokens,
             "classic_history_window": window,
             "rag_top_k": rag_k,
-            "fallback_if_offline": False,
         }
         return agent_type, agent_config
 

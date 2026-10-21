@@ -45,15 +45,15 @@ class AgentConfig:
         default_factory=lambda: os.getenv("EMBEDDING_MODEL", "bge-m3:latest")
     )
 
-    # Memoria Clásica (Historial)
-    classic_history_window: int = 10  # Número de turnos (pares observación-acción) a retener
+    # Memoria Clásica (Historial): número de turnos (pares observación-acción) a retener
+    classic_history_window: int = field(
+        default_factory=lambda: int(os.getenv("CLASSIC_HISTORY_WINDOW", "10"))
+    )
 
-    # Memoria RAG Avanzada
-    rag_top_k: int = 4  # Número de memorias contextuales a recuperar por decisión
-    rag_score_threshold: float = 0.0
-
-    # Tolerancia a fallos y modo offline (deshabilitado: fallos en el modelo levantan error para detener el test)
-    fallback_if_offline: bool = False
+    # Memoria RAG Avanzada: número de memorias contextuales a recuperar por decisión
+    rag_top_k: int = field(
+        default_factory=lambda: int(os.getenv("RAG_TOP_K", "4"))
+    )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> AgentConfig:
@@ -70,10 +70,11 @@ class AgentConfig:
             "llm_model": self.llm_model,
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
+            "request_timeout": self.request_timeout,
             "classic_history_window": self.classic_history_window,
             "rag_top_k": self.rag_top_k,
+            "embedding_base_url": self.embedding_base_url,
             "embedding_model": self.embedding_model,
-            "fallback_if_offline": self.fallback_if_offline,
         }
 
 
