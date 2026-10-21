@@ -23,7 +23,6 @@ class LeftPanel(QWidget):
         layout.setSpacing(0)
 
         self.representation_panel = RepresentationPanel(chat_controller, self)
-        self.graph_panel = self.representation_panel  # retrocompatibilidad
 
         self.panels_divider = QFrame(self)
         self.panels_divider.setObjectName("PanelsDivider")

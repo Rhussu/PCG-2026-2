@@ -66,7 +66,7 @@ QToolTip {
     font-size: 12px;
 }
 
-QWidget#GraphPanel, QWidget#RepresentationPanel {
+QWidget#RepresentationPanel {
     background-color: #282c34;
     border-top-left-radius: 14px;
 }
