@@ -25,6 +25,17 @@ Para profundizar en el marco teórico, backlog detallado y cronograma del proyec
 * **Seguimiento en Notion:** Revisa el tablero de tareas, roadmap detallado y notas de investigación en nuestro espacio de trabajo:  
   👉 **[Ver Plan de Trabajo y Backlog en Notion](https://app.notion.com/p/ppinacho/Mejorando-la-Consistencia-Espacio-Temporal-de-LLMs-utilizando-ABMs-3c2671a67c8c80639396f60e9d519320?source=copy_link)** *(Solo podras verlo si estas invitado al Notion)*
 
+### 📚 Literatura de referencia
+
+Los PDFs de terceros no se versionan en el repositorio; se pueden descargar desde sus fuentes:
+
+* **Generative Agents** (Park et al., 2023): [arXiv:2304.03442](https://arxiv.org/abs/2304.03442)
+* **ALFWorld** (Shridhar et al., ICLR 2021): [arXiv:2010.03768](https://arxiv.org/abs/2010.03768)
+* **LLM-DP: Dynamic Planning with a LLM** (Dagan et al., 2023): [arXiv:2308.06391](https://arxiv.org/abs/2308.06391)
+* **MazeEval** (Einarsson, 2025): [arXiv:2507.20395](https://arxiv.org/abs/2507.20395)
+* **SpaMEM** (Liao et al., 2026): [arXiv:2604.22409](https://arxiv.org/abs/2604.22409)
+* **Revisión sistemática** *External World-State Models for Coherent Long-Horizon LLM Interaction* (no publicada; disponible a través del profesor guía).
+
 ---
 
 ## 📁 Estructura del Proyecto

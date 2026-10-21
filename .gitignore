@@ -43,3 +43,10 @@ tw/test_*
 # SO
 .DS_Store
 Thumbs.db
+# Papers de terceros y revisión no publicada (se mantienen solo en local; ver README)
+documents/ALFWorld-paper.pdf
+documents/LLMDP-paper.pdf
+documents/REVISION.pdf
+documents/GenerativeAgents.pdf
+documents/MazeEval-paper.pdf
+documents/SpaMEM-paper.pdf
