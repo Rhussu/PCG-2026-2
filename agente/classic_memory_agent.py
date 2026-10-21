@@ -11,14 +11,12 @@ from agente.base import BaseAgent
 from agente.config import AgentConfig
 
 
-SYSTEM_PROMPT = """Eres un agente autónomo experto jugando una aventura de texto interactiva en TextWorld.
-Tu objetivo es explorar el entorno, recolectar objetos necesarios, resolver acertijos y completar las misiones para maximizar tu puntuación y ganar el juego.
+SYSTEM_PROMPT = """You are an autonomous agent playing an interactive text adventure game in TextWorld.
+Your goal is to explore the environment, complete quests, and win the game.
 
-REGLAS CRÍTICAS:
-1. Debes elegir EXACTAMENTE UNA acción de la lista proporcionada de 'COMANDOS ADMISIBLES'.
-2. Responde ÚNICAMENTE con el texto del comando elegido, sin explicaciones, sin razonamientos, sin comillas y sin punto final.
-3. Recuerda las habitaciones por las que has pasado y qué objetos encontraste o dejaste allí.
-4. Si hay puertas cerradas, busca llaves o herramientas en otras habitaciones. Si ves objetos útiles (llaves, comida, recipientes), tómalos.
+RULES:
+1. You must choose EXACTLY ONE action from the provided list of 'VALID COMMANDS'.
+2. Respond ONLY with the chosen command text, without explanations, reasoning, quotes, or trailing periods.
 """
 
 
@@ -42,7 +40,6 @@ class ClassicMemoryAgent(BaseAgent):
         self.total_completion_tokens: int = 0
         self.total_latency_ms: float = 0.0
         self.api_calls_count: int = 0
-        self.is_offline_fallback: bool = False
 
         self._llm: ChatOpenAI | None = None
         self._init_llm()
@@ -76,9 +73,9 @@ class ClassicMemoryAgent(BaseAgent):
         # Construir opciones de comandos admisibles para el prompt
         commands_list_str = "\n".join(f"- {cmd}" for cmd in valid_commands)
         user_message_content = (
-            f"OBSERVACIÓN ACTUAL:\n{observation}\n\n"
-            f"COMANDOS ADMISIBLES (debes elegir exactamente uno de estos):\n{commands_list_str}\n\n"
-            f"¿Cuál es tu siguiente acción?"
+            f"CURRENT OBSERVATION:\n{observation}\n\n"
+            f"VALID COMMANDS (you must choose exactly one of these):\n{commands_list_str}\n\n"
+            f"What is your next action?"
         )
 
         # Truncar historial a la ventana configurada (cada turno son 2 mensajes: Human + AI)
@@ -99,37 +96,31 @@ class ClassicMemoryAgent(BaseAgent):
             if self._llm is None:
                 self._init_llm()
 
-            if self._llm is not None:
-                self.api_calls_count += 1
-                response = self._llm.invoke(messages)
-                raw_action = str(response.content)
+            if self._llm is None:
+                raise RuntimeError(
+                    f"No se pudo inicializar el cliente LLM para el modelo '{self.config.llm_model}' en {self.config.llm_base_url}"
+                )
 
-                # Extraer conteo de tokens si el servidor vLLM / OpenAI compatible los envía
-                meta = getattr(response, "response_metadata", {}) or {}
-                usage = meta.get("token_usage") or getattr(response, "usage_metadata", None) or {}
-                if isinstance(usage, dict):
-                    prompt_tokens = usage.get("prompt_tokens") or usage.get("input_tokens") or 0
-                    completion_tokens = usage.get("completion_tokens") or usage.get("output_tokens") or 0
-                else:
-                    # Estimación aproximada basada en caracteres si el proveedor no envía uso
-                    prompt_tokens = sum(len(m.content) for m in messages) // 4
-                    completion_tokens = len(raw_action) // 4
+            self.api_calls_count += 1
+            response = self._llm.invoke(messages)
+            raw_action = str(response.content)
 
-                self.is_offline_fallback = False
+            # Extraer conteo de tokens si el servidor vLLM / OpenAI compatible los envía
+            meta = getattr(response, "response_metadata", {}) or {}
+            usage = meta.get("token_usage") or getattr(response, "usage_metadata", None) or {}
+            if isinstance(usage, dict):
+                prompt_tokens = usage.get("prompt_tokens") or usage.get("input_tokens") or 0
+                completion_tokens = usage.get("completion_tokens") or usage.get("output_tokens") or 0
             else:
-                raise RuntimeError("LLM client no inicializado")
+                # Estimación aproximada basada en caracteres si el proveedor no envía uso
+                prompt_tokens = sum(len(m.content) for m in messages) // 4
+                completion_tokens = len(raw_action) // 4
 
         except Exception as exc:
-            # Servidor 2x RTX 4090 offline o error de conexión
-            if not self.config.fallback_if_offline:
-                raise exc
-
-            self.is_offline_fallback = True
-            raw_action = self._heuristic_fallback_choice(observation, valid_commands)
-
-            # Tokens aproximados simulados para el prompt elaborado
-            prompt_tokens = sum(len(m.content) for m in messages) // 4
-            completion_tokens = max(1, len(raw_action) // 4)
+            # Sin fallbacks: ante cualquier caída del modelo se levanta error para terminar el test inmediatamente
+            raise RuntimeError(
+                f"Error crítico en el modelo LLM '{self.config.llm_model}' ({self.config.llm_base_url}): {exc}"
+            ) from exc
 
         elapsed_ms = (time.time() - t_start) * 1000.0
         self.total_prompt_tokens += prompt_tokens
@@ -138,23 +129,11 @@ class ClassicMemoryAgent(BaseAgent):
 
         chosen_action = self.clean_and_match_command(raw_action, valid_commands)
 
-        # Actualizar historial episódico en memoria
-        self.history.append(HumanMessage(content=f"Observación: {observation}"))
+        # Actualizar historial episódico en memoria (en inglés para el modelo)
+        self.history.append(HumanMessage(content=f"Observation: {observation}"))
         self.history.append(AIMessage(content=chosen_action))
 
         return chosen_action
-
-    def _heuristic_fallback_choice(self, observation: str, valid_commands: list[str]) -> str:
-        """Estrategia de selección informada de respaldo cuando el servidor local 2x 4090 está offline."""
-        # Priorizar tomar llaves o ítems clave
-        priority_keywords = ["take key", "take ", "unlock ", "open ", "go north", "go south", "go east", "go west"]
-        for kw in priority_keywords:
-            for cmd in valid_commands:
-                if cmd.lower().startswith(kw):
-                    return cmd
-
-        # Si no hay comandos prioritarios, elegir al azar
-        return random.choice(valid_commands)
 
     def get_metrics(self) -> dict[str, Any]:
         total_tokens = self.total_prompt_tokens + self.total_completion_tokens
@@ -168,6 +147,106 @@ class ClassicMemoryAgent(BaseAgent):
             "avg_inference_latency_ms": avg_latency,
             "api_calls": self.api_calls_count,
             "estimated_cost_usd": 0.0,  # Inferencia local en 2x 4090
-            "status": "offline_fallback" if self.is_offline_fallback else "online",
-            "is_mock": self.is_offline_fallback,
+            "status": "online",
+            "is_mock": False,
+        }
+
+    def get_representation(self) -> dict[str, Any]:
+        """Retorna la representación de la memoria en texto plano formateada como Markdown."""
+        window_size = self.config.classic_history_window
+        window_messages = window_size * 2
+        active_history = self.history[-window_messages:] if window_messages > 0 else []
+
+        total_msgs = len(self.history)
+        total_turns = total_msgs // 2
+        active_start_idx = max(0, total_msgs - window_messages)
+
+        # Construir documento Markdown estructurado con todo lo almacenado en texto plano
+        md_lines: list[str] = [
+            "# 📜 Memoria Conversacional Clásica",
+            "",
+            f"- **Agente:** `{self.name}`",
+            f"- **Ventana de Contexto Configurada:** `{window_size}` turnos ({window_messages} mensajes máx.)",
+            f"- **Mensajes Almacenados:** `{total_msgs}` ({total_turns} turnos completos)",
+            f"- **Mensajes Activos en Contexto LLM:** `{len(active_history)}`",
+            f"- **Tokens Acumulados (Inferencia):** ~{self.total_prompt_tokens + self.total_completion_tokens}",
+            "",
+            "---",
+            "",
+            "### 📋 Prompt del Sistema (Instrucción Base)",
+            "```text",
+            SYSTEM_PROMPT.strip(),
+            "```",
+            "",
+            "---",
+            "",
+            "### 🗃️ Registro Episódico en Texto Plano",
+            "",
+        ]
+
+        raw_plain_text_lines: list[str] = [
+            f"=== SYSTEM PROMPT ===",
+            SYSTEM_PROMPT.strip(),
+            "",
+            f"=== BUFFER HISTORIAL ({total_turns} turnos, ventana={window_size}) ===",
+        ]
+
+        turns_data: list[dict[str, Any]] = []
+        if not self.history:
+            md_lines.append("*(El buffer de memoria se encuentra actualmente vacío. Inicia una partida o ejecuta una acción para comenzar a registrar turnos).*")
+            raw_plain_text_lines.append("(Buffer vacío)")
+        else:
+            for i in range(0, total_msgs, 2):
+                turn_idx = (i // 2) + 1
+                is_active = i >= active_start_idx
+                tag = "🟢 ACTIVO EN CONTEXTO" if is_active else "⚪ HISTÓRICO ARCHIVADO"
+
+                obs_content = self.history[i].content if i < total_msgs else ""
+                act_content = self.history[i + 1].content if (i + 1) < total_msgs else "*(pendiente)*"
+
+                turns_data.append({
+                    "turn": turn_idx,
+                    "is_active": is_active,
+                    "observation": obs_content.strip(),
+                    "action": act_content.strip(),
+                })
+
+                md_lines.append(f"#### Turno {turn_idx} — `{tag}`")
+                md_lines.append("**Observación del entorno:**")
+                md_lines.append("```text")
+                md_lines.append(obs_content.strip())
+                md_lines.append("```")
+                md_lines.append(f"**Acción ejecutada:** `{act_content.strip()}`")
+                md_lines.append("")
+
+                raw_plain_text_lines.append(f"--- Turno {turn_idx} [{tag}] ---")
+                raw_plain_text_lines.append(f"USER: {obs_content.strip()}")
+                raw_plain_text_lines.append(f"AI: {act_content.strip()}")
+                raw_plain_text_lines.append("")
+
+        markdown_text = "\n".join(md_lines)
+        plain_text = "\n".join(raw_plain_text_lines)
+
+        total_bytes = sum(len(m.content.encode("utf-8", errors="ignore")) for m in self.history)
+
+        return {
+            "type": "classic_memory",
+            "agent_type": "classic_memory",
+            "name": self.name,
+            "filename": "historial_conversacion.txt",
+            "title": "Buffer de Contexto en Texto Plano",
+            "description": "Historial episódico secuencial de observaciones y decisiones que conforma la ventana de contexto enviada al modelo de lenguaje.",
+            "markdown": markdown_text,
+            "plain_text": plain_text,
+            "turns": turns_data,
+            "total_messages": total_msgs,
+            "total_turns": total_turns,
+            "window_turns": window_size,
+            "active_messages_count": len(active_history),
+            "stats": {
+                "stored_items_count": total_msgs,
+                "memory_size_bytes": total_bytes,
+                "turns_remembered": total_turns,
+                "status": "active" if total_msgs > 0 else "empty",
+            },
         }
