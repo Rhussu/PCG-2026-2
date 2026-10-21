@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from controllers.test_controller import list_saved_test_sessions
+from experiments.engine import list_saved_test_sessions
 
 
 class MenuOptionCard(QFrame):

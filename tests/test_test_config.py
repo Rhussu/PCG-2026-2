@@ -3,11 +3,11 @@ import glob
 import pytest
 
 from agente.factory import get_available_agents
-from controllers.test_controller import (
-    clean_observation,
+from experiments.engine import (
     load_test_configuration,
     normalize_test_configuration,
 )
+from experiments.episode import clean_observation
 
 VALID_AGENT_IDS = {a["id"] for a in get_available_agents()}
 
@@ -53,7 +53,7 @@ def test_clean_observation_removes_score_header():
 
 
 def test_metrics_delta_subtracts_counters_and_keeps_state():
-    from controllers.test_controller import metrics_delta
+    from experiments.engine import metrics_delta
 
     before = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110, "api_calls": 2,
               "total_latency_ms": 4000.0, "avg_inference_latency_ms": 2000.0, "total_memories_indexed": 9}
@@ -68,7 +68,16 @@ def test_metrics_delta_subtracts_counters_and_keeps_state():
 
 
 def test_metrics_delta_without_calls():
-    from controllers.test_controller import metrics_delta
+    from experiments.engine import metrics_delta
 
     metrics = {"api_calls": 0, "total_latency_ms": 0.0, "avg_inference_latency_ms": 0.0, "seed": 3}
     assert metrics_delta(metrics, metrics) == metrics
+
+
+def test_engine_does_not_import_qt():
+    # El motor debe poder correr por SSH sin PySide6 (la GUI es obsoleta)
+    import subprocess
+    import sys
+
+    code = "import sys, experiments.engine, experiments.cli; sys.exit('PySide6' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0

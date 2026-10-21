@@ -128,7 +128,6 @@ class PrincipalPanel(QWidget):
         self.chat_controller.start_game(
             game_file=game_file,
             max_episode_steps=max_episode_steps,
-            request_infos=request_infos,
             agent_type=agent_type,
             agent_config=agent_config,
         )
@@ -155,7 +154,6 @@ class PrincipalPanel(QWidget):
             world_config=world_config,
             test_config=test_config,
             max_steps=max_steps,
-            request_infos=request_infos,
             agent_type=agent_type,
             agent_config=agent_config,
             parent=self,

@@ -57,7 +57,7 @@ def run_cli_test(
         print(f"      tail -f {log_file}\n")
         return 0
 
-    from controllers.test_controller import run_test_from_config
+    from experiments.cli import run_test_from_config
 
     overrides = {}
     if iterations is not None:

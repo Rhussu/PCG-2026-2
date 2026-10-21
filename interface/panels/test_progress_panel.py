@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from controllers.test_controller import (
-    TestRunnerWorker,
+from controllers.test_controller import TestRunnerWorker
+from experiments.engine import (
     format_session_timestamp,
     list_saved_test_sessions,
     load_test_session,
