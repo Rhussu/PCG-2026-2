@@ -34,6 +34,7 @@ htmlcov/
 test_results/*.json
 test_results/matrix_*/
 test_results/report_*/
+test_results/launches/
 tw/test_*
 tw/runs/
 

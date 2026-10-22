@@ -132,6 +132,7 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
         max_steps=max_steps,
         agent_type=agent_type,
         agent_config=agent_config,
+        output_path=overrides.get("output_path"),
         on_iteration_started=on_iteration_started,
         on_step_progress=on_step_progress,
         on_iteration_completed=on_iteration_completed,

@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
-from datetime import datetime
 
 
 def run_cli_test(
@@ -14,6 +12,7 @@ def run_cli_test(
     max_steps: int | None = None,
     delay: int | None = None,
     background: bool = False,
+    output: str | None = None,
 ) -> int:
     """Ejecuta los benchmarks de testeo desde la terminal (modo headless) sin interfaz gráfica."""
     if not os.path.exists(config_file):
@@ -21,40 +20,20 @@ def run_cli_test(
         return 1
 
     if background:
-        # Lanzar el proceso desacoplado en segundo plano
-        log_dir = "test_results"
-        os.makedirs(log_dir, exist_ok=True)
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        log_file = os.path.abspath(os.path.join(log_dir, f"test_run_{ts}.log"))
+        # Proceso desacoplado con log y registro en test_results/launches/ (lo lista la TUI)
+        from experiments.launcher import launch_session
 
-        cmd = [
-            sys.executable,
-            os.path.abspath(__file__),
-            "--config-file",
-            os.path.abspath(config_file),
-        ]
-        if iterations is not None:
-            cmd += ["--iterations", str(iterations)]
-        if agent is not None:
-            cmd += ["--agent", str(agent)]
-        if max_steps is not None:
-            cmd += ["--max-steps", str(max_steps)]
-        if delay is not None:
-            cmd += ["--delay", str(delay)]
+        extra_args = []
+        for flag, value in (("--iterations", iterations), ("--agent", agent), ("--max-steps", max_steps), ("--delay", delay)):
+            if value is not None:
+                extra_args += [flag, str(value)]
+        entry = launch_session(config_file, extra_args, output=output)
 
-        with open(log_file, "w", encoding="utf-8") as out:
-            proc = subprocess.Popen(
-                cmd,
-                stdout=out,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                cwd=os.getcwd(),
-            )
-
-        print(f"\n[✓] Test iniciado en segundo plano con PID {proc.pid}")
-        print(f"    Archivo de log: {log_file}")
+        print(f"\n[✓] Test iniciado en segundo plano con PID {entry['pid']}")
+        print(f"    Resultados: {entry['target']}")
+        print(f"    Archivo de log: {entry['log']}")
         print(f"    Para monitorear el progreso simplificado en tiempo real ejecuta:")
-        print(f"      tail -f {log_file}\n")
+        print(f"      tail -f {entry['log']}\n")
         return 0
 
     from experiments.cli import run_test_from_config
@@ -68,6 +47,8 @@ def run_cli_test(
         overrides["max_steps"] = max_steps
     if delay is not None:
         overrides["step_delay_ms"] = delay
+    if output is not None:
+        overrides["output_path"] = output
 
     try:
         session_data = run_test_from_config(config_file, overrides=overrides)
@@ -106,7 +87,26 @@ def run_matrix_cli(argv: list[str]) -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("config", nargs="?", help="Config JSON de la matriz (ver test_configs/matrix_example.json).")
     group.add_argument("--resume", metavar="DIR", help="Reanuda la matriz guardada en DIR (test_results/matrix_<id>).")
+    parser.add_argument(
+        "--background", "-b", action="store_true",
+        help="Juega la matriz desacoplada en segundo plano, con la salida en test_results/launches/.",
+    )
     args = parser.parse_args(argv)
+
+    if args.background:
+        from experiments.launcher import launch_matrix
+        from experiments.matrix import MatrixRunner, load_matrix_config
+
+        try:
+            matrix_dir = args.resume or MatrixRunner.create(load_matrix_config(args.config)).matrix_dir
+        except Exception as exc:
+            print(f"\n[ERROR] {exc}", file=sys.stderr)
+            return 1
+        entry = launch_matrix(matrix_dir)
+        print(f"\n[✓] Matriz iniciada en segundo plano con PID {entry['pid']}")
+        print(f"    Resultados: {matrix_dir}")
+        print(f"    Log: tail -f {entry['log']}\n")
+        return 0
 
     from experiments.cli import run_matrix
 
@@ -168,7 +168,6 @@ def run_report_cli(argv: list[str]) -> int:
     print("  ssh -L 8000:localhost:8000 <usuario>@<servidor>   # y abre http://localhost:8000")
     return 0
 
-
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "report":
         return run_report_cli(sys.argv[2:])
@@ -220,6 +219,14 @@ def main() -> int:
         help="Ejecuta el test desacoplado en segundo plano y redirige la salida a un archivo de log en test_results/.",
     )
 
+    parser.add_argument(
+        "--output",
+        "-o",
+        type=str,
+        default=None,
+        help="Ruta del JSON de la sesión (por defecto test_results/test_session_<id>.json).",
+    )
+
     args = parser.parse_args()
 
     if args.config_file:
@@ -230,6 +237,7 @@ def main() -> int:
             max_steps=args.max_steps,
             delay=args.delay,
             background=args.background,
+            output=args.output,
         )
     else:
         return run_gui()
