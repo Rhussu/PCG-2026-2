@@ -1,4 +1,5 @@
 import json
+import os
 import re
 
 import pytest
@@ -212,6 +213,18 @@ def test_matrix_report_index_and_run_pages(matrix_dir):
     assert random_all["radar"]["model"]["prompt_tokens_per_decision"]["value"] is None
     classic = next(s for s in data["series"] if s["tags"]["agent"] == "classic_memory" and s["scope"] == "all")
     assert classic["radar"]["map"]["outside_admissible_rate"]["value"] == 0.5
+
+
+def test_matrix_report_without_llm_agents(matrix_dir):
+    # Una matriz solo con random no tiene 'models' en su config
+    from reports.matrix_page import write_matrix_report
+
+    manifest = json.loads((matrix_dir / "manifest.json").read_text(encoding="utf-8"))
+    manifest["runs"] = [r for r in manifest["runs"] if r["agent"] == "random"]
+    del manifest["config"]["matrix"]["models"]
+    manifest["config"]["matrix"]["agents"] = ["random"]
+    (matrix_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert os.path.exists(write_matrix_report(str(matrix_dir)))
 
 
 def radar_payload(html: str) -> dict:

@@ -127,7 +127,7 @@ def write_matrix_report(matrix_dir: str) -> str:
     tiles = "".join([
         tile("Partidas usadas", f"{stats['runs_used']} / {stats['runs_total']}",
              "matriz completa" if stats["complete"] else "matriz incompleta"),
-        tile("Modelos", str(len(config["models"]))),
+        tile("Modelos", str(len(config.get("models", [])))),
         tile("Agentes", ", ".join(AGENT_LABELS.get(a, a) for a in config["agents"])),
         tile("Modos", ", ".join(MODE_LABELS.get(m, m) for m in config["command_modes"])),
         tile("Pasos máximos", str(config["max_steps"]), f"sondeo cada {config.get('probe_every', '?')} pasos"),
