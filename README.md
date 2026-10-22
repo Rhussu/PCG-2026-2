@@ -45,9 +45,12 @@ Organización del repositorio y componentes clave del sistema:
 ```text
 .
 ├── agente/           # Lógica central del agente LLM, prompts y toma de decisiones
-├── controllers/      # Controladores para representar adecuadamente el agente y el entorno en la interfaz
+├── controllers/      # Controladores de la GUI obsoleta (mapa real de TextWorld para inspección)
 ├── documents/        # Propuesta del PCG, plan de trabajo (backlog/roadmap) e informes
-├── interface/        # Interfaz de visualización / interacción con el sistema y la simulación
+├── experiments/      # Motor de experimentos: game loop, matriz, métricas, sondeos y estadística
+├── interface/        # GUI PySide6 (obsoleta: solo mantenimiento)
+├── reports/          # Reportes HTML estáticos de sesiones y matrices
+├── tui/              # TUI por terminal (Textual) para configurar, lanzar y seguir corridas
 ├── tw/               # Mundos, mapas y escenarios personalizados generados para TextWorld
 ├── main.py           # Punto de entrada principal para ejecutar los experimentos
 └── requirements.txt  # Dependencias y librerías necesarias del proyecto
@@ -69,6 +72,18 @@ source venv/bin/activate   # En Windows: venv\Scripts\activate
 # 3. Instalar dependencias
 pip install -r requirements.txt
 
-# 4. Ejecutar el proyecto
-python main.py
+# 4. Abrir la TUI (funciona por SSH, sin X11)
+python main.py tui
 ```
+
+### Uso
+
+| Qué | Comando |
+|---|---|
+| Configurar, lanzar y seguir corridas | `python main.py tui` |
+| Sesión de test desde un JSON | `python main.py -c test_configs/config.json` (`-b` la deja en segundo plano) |
+| Matriz de experimentos | `python main.py matrix test_configs/matrix_example.json` (`-b` en segundo plano; `--resume <carpeta>` para reanudar) |
+| Estadísticas de una matriz | `python main.py stats test_results/matrix_<id>` |
+| Reporte HTML | `python main.py report <test_session_*.json \| test_results/matrix_<id>>` |
+
+> ⚠️ **La GUI PySide6 está obsoleta.** `python main.py` sin argumentos (o `./run_app.sh`) todavía la abre, pero necesita X11 y solo recibe arreglos si se rompe. Para configurar y lanzar usa la TUI; para ver resultados y transcripts, los reportes HTML.

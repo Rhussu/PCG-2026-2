@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 5: reporte HTML y TUI hechos; falta el paso 3).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 5 cerrada; sigue la Fase 6).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -12,12 +12,13 @@
 | 2 | Protocolo común para los agentes LLM | ✅ Hecha (paso 3 descartado; commits `b485801`..`a4b51b8`, **sin push**) |
 | 3 | Motor de experimentos y métricas | ✅ Hecha |
 | 4 | RAG moderno (línea base justa) | ✅ Hecha (commit `4a3d26e`, **sin push**) |
-| 5 | TUI por terminal y reportes HTML | 🔄 Reporte HTML hecho (commits `8fd75c4`..`4d24df3`, **sin push**) · TUI hecha y probada por SSH, **sin commitear** · ⬜ paso 3 (README) |
+| 5 | TUI por terminal y reportes HTML | ✅ Hecha (commits `8fd75c4`..`c8bc9c4` y el del README, **sin push**) |
 | 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
 | 7 | Documentación (informe y README) | ⬜ |
 
-### Para retomar en la próxima sesión (Fase 5)
-- **TUI hecha (sesión 8, sin commitear)**: `venv/bin/python main.py tui` (ver "Fase 5", paso 1). El usuario la probó por SSH en Magi y se ve bien. **Siguiente**: commitear (propuesta: validaciones + `request_infos`, lanzador, TUI y el arreglo del reporte sin `models`, en commits separados). Después, el paso 3 (anotar la GUI obsoleta en el README) y cerrar la Fase 5.
+### Para retomar en la próxima sesión (Fase 6)
+- **Siguiente: Fase 6, agente ABM**. Empieza por HU-04: el diseño formal en `documents/diseno_abm.md`, **validado con el usuario antes de programar** (ver "Fase 6").
+- **Fase 5 cerrada (sesión 8)**: TUI con Textual (`venv/bin/python main.py tui`, probada por el usuario por SSH en Magi), validaciones puras, lanzador desacoplado y arreglo del reporte sin `models` (commits `d6a8c7f`, `80b383c`, `2224858`, `c8bc9c4`), más el README con la GUI marcada como obsoleta. Todo **sin push**. Detalles en "Fase 5".
 - El reporte HTML está hecho (pasos 2.1–2.5): `main.py report <sesión.json | carpeta de matriz>`. Hay una matriz real de prueba en `test_results/matrix_20261021_203324_e8e4` y una sesión real en `test_results/test_session_20261021_223101_3748.json` (ambas ignoradas por git) para probar reportes. `test_results/partida_rag_ejemplo.html` es un ejemplo suelto que se puede borrar.
 - Fase 4 hecha (ver "Fase 4"): RAG híbrido con triples, embeddings + BM25 con RRF, 3 turnos recientes + top-4 y embeddings en CPU (`pcg-bge-m3`, por el NaN de bge-m3 en la GPU). Commiteada en `main` (`4a3d26e`), **sin push**.
 - Fases 2 y 3 commiteadas en `main` (desde `b485801`), **sin push**. `documents/latex/` sigue **sin commitear** a propósito; tiene un arreglo nuevo en `presentacion_avance/main.tex`: los títulos de las franjas azules eran del mismo azul que la franja (`titlelike` con `fg=udecblue`) y ahora son blancos. Falta revisarlo en Overleaf.
@@ -230,9 +231,9 @@
      - El JS de los radares se generalizó (`reports/comparison.py`): Python arma las series (`name`, `scope`, `tags`, `color`, `dash`, `marker`, `thin`) y los filtros, y el JS solo filtra y dibuja; lo comparten la matriz y la sesión.
    - **2.5 Comando** `python main.py report <test_session_*.json | test_results/matrix_<id>>`: decide por el tipo de ruta (carpeta con `manifest.json` → matriz; archivo → sesión), imprime la ruta del índice y cómo verlo por SSH (`python -m http.server 8000 -d <carpeta>` + `ssh -L 8000:localhost:8000`). `.gitignore`: `test_results/report_*/`. Tests del índice de sesión, del formato antiguo y del comando en `tests/test_reports.py`.
      - Para capturar: `firefox --headless --no-remote --profile <dir> --window-size=1200,1700 --screenshot <png> file://<html>` (el Firefox snap solo lee y escribe dentro del home, no en `/tmp`; no sigue anclas `#`).
-3. **GUI PySide6 obsoleta**: anotarla en el README; solo arreglarla si se rompe.
+3. ✅ **GUI PySide6 obsoleta**: anotada en el README (estructura con `experiments/`, `reports/` y `tui/`, tabla de comandos y aviso de que `python main.py` sin argumentos abre la GUI obsoleta); solo se arregla si se rompe.
 
-**Verificación**: la TUI funciona por `ssh` sin `-Y`; un JSON exportado desde la TUI corre con `main.py -c`; el HTML abre sin conexión.
+**Verificación**: ✅ la TUI funciona por `ssh` sin `-Y` (probada por el usuario); ✅ un JSON exportado desde la TUI valida y corre con `main.py -c` (`tests/test_tui.py`); ✅ el HTML abre sin conexión (sin recursos externos, `tests/test_reports.py`).
 
 ## Fase 6 — Agente ABM (HU-04 → HU-08)
 
@@ -246,4 +247,4 @@
 ## Fase 7 — Documentación
 
 - `documents/latex/informe_avance/` alineado con la presentación (backlog oficial, sin Chroma ni `--cli --headless`, estados reales de las HU).
-- README: comandos `tui`, `matrix` y `report`; GUI marcada como obsoleta.
+- README: ya tiene los comandos `tui`, `matrix`, `stats` y `report` y la GUI marcada como obsoleta (Fase 5); falta completarlo (instalación de Ollama y los modelos `pcg-*`, flujo del experimento).
