@@ -1,3 +1,4 @@
+import json
 import re
 
 import pytest
@@ -121,3 +122,89 @@ def test_run_page_random_agent_has_no_traces():
     assert "Sin trazas" in html
     assert "sin LLM" in html
     assert "Sondeo tras" not in html
+
+
+def test_radar_normalization():
+    from reports.radar import normalize
+
+    assert normalize("rate", 0.7, None, None) == 0.7
+    assert normalize("inv_rate", 0.25, None, None) == 0.75
+    assert normalize("inv_max", 500, (100, 2000), None) == 0.75
+    assert normalize("inv_max", 0, (0, 0), None) == 1.0
+    # Min–max: el más barato al borde, el más caro al centro
+    assert normalize("inv_minmax", 500, (500, 2000), None) == 1.0
+    assert normalize("inv_minmax", 2000, (500, 2000), None) == 0.0
+    assert normalize("inv_minmax", 1250, (500, 2000), None) == 0.5
+    assert normalize("inv_minmax", 800, (800, 800), None) == 1.0
+    assert normalize("efficiency", 10, None, 40) == 0.75
+    assert normalize("rate", None, None, None) is None
+    assert normalize("rate", 1.3, None, None) == 1.0
+    with pytest.raises(ValueError):
+        normalize("otra", 1, None, None)
+
+
+def test_radar_values_use_matrix_range():
+    from reports.radar import metric_ranges, radar_values
+
+    cheap = {"metrics": {"decision_latency_ms": {"n": 2, "mean": 500.0, "ci_low": 400.0, "ci_high": 600.0}}}
+    costly = {"metrics": {"decision_latency_ms": {"n": 2, "mean": 2000.0, "ci_low": None, "ci_high": None}}}
+    middle = {"metrics": {"decision_latency_ms": {"n": 2, "mean": 1250.0, "ci_low": None, "ci_high": None}}}
+    ranges = metric_ranges([cheap, costly, middle])
+    assert ranges["decision_latency_ms"] == (500.0, 2000.0)
+    values = radar_values(cheap, ranges, 50)
+    assert values["model"]["decision_latency_ms"]["value"] == 1.0
+    assert radar_values(middle, ranges, 50)["model"]["decision_latency_ms"]["value"] == 0.5
+    assert values["model"]["decision_latency_ms"]["ci_low"] == 400.0
+    # Métrica sin datos: no aplica
+    assert values["map"]["won"] == {"value": None, "mean": None, "ci_low": None, "ci_high": None, "n": 0}
+
+
+@pytest.fixture
+def matrix_dir(tmp_path):
+    """Matriz sintética: random y clásico en 2 seeds de treasure L3; una corrida del clásico quedó en error."""
+    runs = []
+    for seed in (1, 2):
+        for model, agent in ((None, "random"), ("m", "classic_memory")):
+            run_id = f"{model or 'none'}__{agent}__admissible__treasure_hunter_L3_s{seed}"
+            run = {"run_id": run_id, "model": model, "agent": agent, "command_mode": "admissible",
+                   "challenge": "tw-treasure_hunter", "level": 3, "seed": seed, "status": "completado"}
+            if agent == "classic_memory" and seed == 2:
+                run.update(status="error", error="RuntimeError: Ollama caído")
+            else:
+                session = make_session(agent)
+                session["metadata"] = {"run": {k: run[k] for k in run if k not in ("status",)}}
+                (tmp_path / f"{run_id}.json").write_text(json.dumps(session), encoding="utf-8")
+            runs.append(run)
+    manifest = {"matrix_id": "prueba", "runs": runs, "config": {"matrix": {
+        "challenges": {"tw-treasure_hunter": [3]}, "seeds": [1, 2], "models": ["m"],
+        "agents": ["random", "classic_memory"], "command_modes": ["admissible"], "max_steps": 2, "probe_every": 10}}}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return tmp_path
+
+
+def test_matrix_report_index_and_run_pages(matrix_dir):
+    from reports.matrix_page import write_matrix_report
+
+    index = write_matrix_report(str(matrix_dir))
+    report = matrix_dir / "report"
+    assert index == str(report / "index.html")
+    pages = sorted(p.name for p in (report / "runs").iterdir())
+    # Solo las corridas completadas tienen página
+    assert pages == ["m__classic_memory__admissible__treasure_hunter_L3_s1.html",
+                     "none__random__admissible__treasure_hunter_L3_s1.html",
+                     "none__random__admissible__treasure_hunter_L3_s2.html"]
+    assert 'href="../index.html"' in (report / "runs" / pages[0]).read_text(encoding="utf-8")
+    html = (report / "index.html").read_text(encoding="utf-8")
+    assert "RuntimeError: Ollama caído" in html
+    assert "matriz incompleta" in html
+    assert not re.search(r'(src|href)="https?://', html)
+    data = json.loads(re.search(r'<script type="application/json" id="radar-data">(.*?)</script>', html, re.S)
+                      .group(1).replace("<\\/", "</"))
+    assert data["scopes"] == ["all", "treasure_hunter L3"]
+    assert data["models"] == ["m"] and data["agents"] == ["random", "classic_memory"]
+    random_all = next(s for s in data["series"] if s["agent"] == "random" and s["scope"] == "all")
+    assert random_all["model"] is None and random_all["n_games"] == 2
+    # Random no tiene costos de LLM: el eje no aplica
+    assert random_all["radar"]["model"]["prompt_tokens_per_decision"]["value"] is None
+    classic = next(s for s in data["series"] if s["agent"] == "classic_memory" and s["scope"] == "all")
+    assert classic["radar"]["map"]["outside_admissible_rate"]["value"] == 0.5
