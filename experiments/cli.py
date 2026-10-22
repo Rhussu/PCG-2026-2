@@ -10,6 +10,7 @@ from contextlib import contextmanager
 
 from experiments.engine import TestRunnerEngine, load_test_configuration
 from experiments.matrix import MatrixRunner, load_matrix_config
+from experiments.validation import validate_test_config
 
 
 def _raise_keyboard_interrupt(signum, frame) -> None:
@@ -44,6 +45,10 @@ def run_test_from_config(config_path: str, overrides: dict | None = None) -> dic
         test_config["num_iterations"] = int(overrides["num_iterations"])
     if "step_delay_ms" in overrides and overrides["step_delay_ms"] is not None:
         test_config["step_delay_ms"] = int(overrides["step_delay_ms"])
+
+    errors = validate_test_config({**cfg, "test_config": test_config, "max_steps": max_steps, "agent_type": agent_type})
+    if errors:
+        raise ValueError("Configuración inválida:\n- " + "\n- ".join(errors))
 
     num_iterations = int(test_config.get("num_iterations", 5))
     is_tty = sys.stdout.isatty()

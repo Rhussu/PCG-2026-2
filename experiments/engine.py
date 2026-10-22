@@ -441,9 +441,11 @@ def metrics_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, An
 
 def normalize_test_configuration(data: dict) -> dict:
     """Lleva una configuración al esquema único: `agent_type` y `agent_config` solo en el nivel superior.
-    Acepta el formato antiguo, donde también venían duplicados dentro de `test_config`.
+    Acepta el formato antiguo, donde también venían duplicados dentro de `test_config`, y descarta
+    `request_infos` (los infos del entorno son fijos desde la Fase 3: ver ENV_INFOS en episode.py).
     """
     cfg = dict(data)
+    cfg.pop("request_infos", None)
     test_config = dict(cfg.get("test_config", {}))
     nested_type = test_config.pop("agent_type", None)
     nested_config = test_config.pop("agent_config", None)

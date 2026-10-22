@@ -20,6 +20,7 @@ from experiments.engine import (
     game_filename,
     new_session_id,
 )
+from experiments.validation import LEVEL_RANGES, validate_agent_config
 
 MANIFEST_NAME = "manifest.json"
 # Agentes que no usan un LLM: se juegan una sola vez por mundo, sin modelo y solo en modo admissible
@@ -44,8 +45,11 @@ def validate_matrix_config(cfg: dict) -> dict:
         for challenge, levels in challenges.items():
             if challenge not in LEVELED_CHALLENGES:
                 errors.append(f"Desafío no soportado: '{challenge}' (soportados: {', '.join(sorted(LEVELED_CHALLENGES))}).")
-            if not isinstance(levels, list) or not levels or not all(isinstance(l, int) and l > 0 for l in levels):
-                errors.append(f"Los niveles de '{challenge}' deben ser una lista no vacía de enteros positivos.")
+            low, high = LEVEL_RANGES.get(challenge, (1, None))
+            if not isinstance(levels, list) or not levels or not all(
+                isinstance(l, int) and l >= low and (high is None or l <= high) for l in levels
+            ):
+                errors.append(f"Los niveles de '{challenge}' deben ser una lista no vacía de enteros entre {low} y {high}.")
             elif len(set(levels)) != len(levels):
                 errors.append(f"Los niveles de '{challenge}' tienen repetidos.")
 
@@ -93,6 +97,7 @@ def validate_matrix_config(cfg: dict) -> dict:
         fixed = [k for k in ("llm_model", "command_mode") if k in agent_config]
         if fixed:
             errors.append(f"'agent_config' no puede fijar {fixed}: los define cada corrida de la matriz.")
+        errors += validate_agent_config(agent_config)
 
     if errors:
         raise ValueError("Configuración de matriz inválida:\n- " + "\n- ".join(errors))

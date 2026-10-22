@@ -13,16 +13,6 @@
     "step_delay_ms": 0
   },
   "max_steps": 50,
-  "request_infos": {
-    "admissible_commands": true,
-    "location": true,
-    "facts": true,
-    "description": true,
-    "inventory": true,
-    "score": true,
-    "won": true,
-    "lost": true
-  },
   "agent_type": "classic_memory",
   "agent_config": {
     "llm_base_url": "http://localhost:11434/v1",

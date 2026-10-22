@@ -24,16 +24,6 @@
     "step_delay_ms": 0
   },
   "max_steps": 30,
-  "request_infos": {
-    "admissible_commands": true,
-    "location": true,
-    "facts": true,
-    "description": true,
-    "inventory": true,
-    "score": true,
-    "won": true,
-    "lost": true
-  },
   "agent_type": "random",
   "agent_config": {}
 }
