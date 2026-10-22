@@ -1,0 +1,109 @@
+ConfigForm {
+    padding: 0 2;
+}
+
+.section {
+    margin-top: 1;
+    text-style: bold;
+    color: $accent;
+}
+
+ConfigForm Vertical {
+    height: auto;
+}
+
+.row {
+    height: auto;
+    margin-bottom: 1;
+}
+
+.row > .label {
+    width: 24;
+    padding-right: 1;
+}
+
+ConfigForm Checkbox {
+    margin-bottom: 1;
+}
+
+.row > Input, .row > Select {
+    width: 1fr;
+    max-width: 60;
+}
+
+#w-mode {
+    width: auto;
+    margin-bottom: 1;
+}
+
+.sublabel {
+    margin-top: 1;
+    color: $text-muted;
+}
+
+SelectionList.choices {
+    height: auto;
+    max-height: 10;
+    max-width: 86;
+}
+
+.errors {
+    margin-top: 1;
+    padding: 0 1;
+    color: $success;
+}
+
+.errors.has-errors {
+    color: $error;
+}
+
+.buttons {
+    height: auto;
+    margin: 1 0;
+}
+
+.buttons > Button {
+    margin-right: 2;
+}
+
+#runs-table {
+    height: 1fr;
+    min-height: 8;
+}
+
+#runs-log {
+    height: 1fr;
+    border: round $panel;
+}
+
+#runs-selected {
+    padding: 0 1;
+    color: $text-muted;
+}
+
+.dialog {
+    width: 80;
+    height: auto;
+    max-height: 90%;
+    padding: 1 2;
+    border: thick $primary;
+    background: $surface;
+}
+
+LoadScreen, ExportScreen {
+    align: center middle;
+}
+
+.dialog-title {
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+.dialog OptionList {
+    height: auto;
+    max-height: 12;
+}
+
+.error {
+    color: $error;
+}

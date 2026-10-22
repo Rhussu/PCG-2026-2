@@ -168,7 +168,12 @@ def run_report_cli(argv: list[str]) -> int:
     print("  ssh -L 8000:localhost:8000 <usuario>@<servidor>   # y abre http://localhost:8000")
     return 0
 
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "tui":
+        from tui.app import run
+
+        return run()
     if len(sys.argv) > 1 and sys.argv[1] == "report":
         return run_report_cli(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "matrix":
