@@ -200,11 +200,75 @@ def test_matrix_report_index_and_run_pages(matrix_dir):
     assert not re.search(r'(src|href)="https?://', html)
     data = json.loads(re.search(r'<script type="application/json" id="radar-data">(.*?)</script>', html, re.S)
                       .group(1).replace("<\\/", "</"))
-    assert data["scopes"] == ["all", "treasure_hunter L3"]
-    assert data["models"] == ["m"] and data["agents"] == ["random", "classic_memory"]
-    random_all = next(s for s in data["series"] if s["agent"] == "random" and s["scope"] == "all")
-    assert random_all["model"] is None and random_all["n_games"] == 2
+    assert [sc["value"] for sc in data["scopes"]] == ["all", "treasure_hunter L3"]
+    filters = {f["name"]: f["options"] for f in data["filters"]}
+    assert [o["value"] for o in filters["model"]] == ["m"]
+    assert [o["value"] for o in filters["agent"]] == ["random", "classic_memory"]
+    random_all = next(s for s in data["series"] if s["tags"]["agent"] == "random" and s["scope"] == "all")
+    # Random no tiene modelo: su etiqueta None pasa el filtro de modelos
+    assert random_all["tags"]["model"] is None and random_all["n_games"] == 2
+    assert random_all["name"] == "Random · lista · sin LLM"
     # Random no tiene costos de LLM: el eje no aplica
     assert random_all["radar"]["model"]["prompt_tokens_per_decision"]["value"] is None
-    classic = next(s for s in data["series"] if s["agent"] == "classic_memory" and s["scope"] == "all")
+    classic = next(s for s in data["series"] if s["tags"]["agent"] == "classic_memory" and s["scope"] == "all")
     assert classic["radar"]["map"]["outside_admissible_rate"]["value"] == 0.5
+
+
+def radar_payload(html: str) -> dict:
+    match = re.search(r'<script type="application/json" id="radar-data">(.*?)</script>', html, re.S)
+    return json.loads(match.group(1).replace("<\\/", "</"))
+
+
+def test_session_report(tmp_path):
+    from reports.session_page import write_session_report
+
+    session = make_session()
+    session["session_id"] = "20261021_000000_abcd"
+    second = json.loads(json.dumps(session["iterations"][0]))
+    second.update(iteration=2, status="Interrumpido", complete=False)
+    session["iterations"].append(second)
+    path = tmp_path / "test_session_20261021_000000_abcd.json"
+    path.write_text(json.dumps(session), encoding="utf-8")
+
+    index = write_session_report(str(path))
+    out = tmp_path / "report_20261021_000000_abcd"
+    assert index == str(out / "index.html")
+    assert sorted(p.name for p in out.iterdir()) == ["index.html", "it1.html", "it2.html"]
+    assert 'href="index.html"' in (out / "it2.html").read_text(encoding="utf-8")
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert "Partidas completas" in html and "1 / 2" in html
+    assert "(incompleta)" in html
+    assert "Desv. est." in html
+    data = radar_payload(html)
+    # La media y solo la partida completa (la interrumpida no entra en la estadística)
+    assert [s["name"] for s in data["series"]] == ["Media de la sesión", "Partida 1"]
+    assert data["series"][1]["thin"] is True
+
+
+def test_session_report_rejects_old_format(tmp_path):
+    from reports.session_page import write_session_report
+
+    path = tmp_path / "test_session_old.json"
+    path.write_text(json.dumps({"iterations": [{"won": True, "steps": 3}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="formato antiguo"):
+        write_session_report(str(path))
+
+
+def test_report_cli(matrix_dir, tmp_path, capsys):
+    from main import run_report_cli
+
+    assert run_report_cli([str(matrix_dir)]) == 0
+    assert (matrix_dir / "report" / "index.html").exists()
+    assert "http.server" in capsys.readouterr().out
+    empty = tmp_path / "vacia"
+    empty.mkdir()
+    assert run_report_cli([str(empty)]) == 1
+    assert "no es una carpeta de matriz" in capsys.readouterr().err
+
+
+def test_kv_list_hides_api_keys():
+    from reports.html import kv_list
+
+    html = kv_list({"llm_api_key": "sk-secreto", "embedding_api_key": "EMPTY", "llm_model": "m"})
+    assert "sk-secreto" not in html and "***" in html
+    assert "EMPTY" in html and "<dd>m</dd>" in html

@@ -43,7 +43,7 @@ a { color: var(--s1); }
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
 .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .tile .label { color: var(--ink-2); font-size: 12px; }
-.tile .value { font-size: 22px; font-weight: 600; }
+.tile .value { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
 .tile .sub { color: var(--muted); font-size: 12px; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
@@ -119,7 +119,13 @@ def badge(text: str, level: str = "") -> str:
 
 
 def kv_list(items: dict) -> str:
-    rows = "".join(f"<dt>{escape(str(k))}</dt><dd>{escape(str(v))}</dd>" for k, v in items.items())
+    """Lista clave → valor. Las claves de API se ocultan: el reporte se comparte."""
+    def shown(key: str, value) -> str:
+        if "api_key" in str(key) and value not in (None, "", "EMPTY"):
+            return "***"
+        return str(value)
+
+    rows = "".join(f"<dt>{escape(str(k))}</dt><dd>{escape(shown(k, v))}</dd>" for k, v in items.items())
     return f'<dl class="kv">{rows}</dl>'
 
 

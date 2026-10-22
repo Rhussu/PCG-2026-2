@@ -136,7 +136,42 @@ def run_stats_cli(argv: list[str]) -> int:
         return 1
 
 
+def run_report_cli(argv: list[str]) -> int:
+    """Subcomando `report`: reporte HTML estático de una sesión (JSON) o de una matriz (carpeta con manifest)."""
+    parser = argparse.ArgumentParser(
+        prog="main.py report",
+        description="Reporte HTML de una sesión (test_session_*.json) o de una matriz (test_results/matrix_<id>).",
+    )
+    parser.add_argument("path", help="JSON de una sesión o carpeta de una matriz.")
+    args = parser.parse_args(argv)
+
+    from experiments.matrix import MANIFEST_NAME
+
+    try:
+        if os.path.isdir(args.path):
+            if not os.path.exists(os.path.join(args.path, MANIFEST_NAME)):
+                raise ValueError(f"{args.path} no es una carpeta de matriz (no tiene {MANIFEST_NAME}).")
+            from reports.matrix_page import write_matrix_report
+
+            index = write_matrix_report(args.path)
+        else:
+            from reports.session_page import write_session_report
+
+            index = write_session_report(args.path)
+    except Exception as exc:
+        print(f"\n[ERROR] {exc}", file=sys.stderr)
+        return 1
+    report_dir = os.path.dirname(os.path.abspath(index))
+    print(f"Reporte: {os.path.abspath(index)}")
+    print("Para verlo desde tu PC por SSH:")
+    print(f"  {sys.executable} -m http.server 8000 -d {report_dir}")
+    print("  ssh -L 8000:localhost:8000 <usuario>@<servidor>   # y abre http://localhost:8000")
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "report":
+        return run_report_cli(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "matrix":
         return run_matrix_cli(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "stats":

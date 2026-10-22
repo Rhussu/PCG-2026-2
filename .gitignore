@@ -33,6 +33,7 @@ htmlcov/
 *.db
 test_results/*.json
 test_results/matrix_*/
+test_results/report_*/
 tw/test_*
 tw/runs/
 
