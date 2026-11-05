@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **21-oct-2026** (Fase 5 cerrada; sigue la Fase 6).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **5-nov-2026** (Fase 6 en curso: diseño validado y primera parte del modelo hecha).
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -13,11 +13,11 @@
 | 3 | Motor de experimentos y métricas | ✅ Hecha |
 | 4 | RAG moderno (línea base justa) | ✅ Hecha (commit `4a3d26e`, **sin push**) |
 | 5 | TUI por terminal y reportes HTML | ✅ Hecha (commits `8fd75c4`..`c8bc9c4` y el del README, **sin push**) |
-| 6 | Agente ABM (HU-04 → HU-08) | ⬜ |
+| 6 | Agente ABM (HU-04 → HU-08) | 🔄 HU-04 ✅ validado · HU-05/06 🔄 modelo sin puertas ni estados · sigue HU-07 con piloto |
 | 7 | Documentación (informe y README) | ⬜ |
 
 ### Para retomar en la próxima sesión (Fase 6)
-- **Siguiente: Fase 6, agente ABM**. Empieza por HU-04: el diseño formal en `documents/diseno_abm.md`, **validado con el usuario antes de programar** (ver "Fase 6").
+- **Siguiente: Fase 6, HU-07**: las herramientas y `ABMMemoryAgent` con su bucle de rondas, y un piloto real. Después, puertas y estados de contenedores (R5, R6, `set_state`). El diseño (`documents/diseno_abm.md`) está validado y el modelo sin puertas está en `abm/model.py` (ver "Fase 6").
 - **Fase 5 cerrada (sesión 8)**: TUI con Textual (`venv/bin/python main.py tui`, probada por el usuario por SSH en Magi), validaciones puras, lanzador desacoplado y arreglo del reporte sin `models` (commits `d6a8c7f`, `80b383c`, `2224858`, `c8bc9c4`), más el README con la GUI marcada como obsoleta. Todo **sin push**. Detalles en "Fase 5".
 - El reporte HTML está hecho (pasos 2.1–2.5): `main.py report <sesión.json | carpeta de matriz>`. Hay una matriz real de prueba en `test_results/matrix_20261021_203324_e8e4` y una sesión real en `test_results/test_session_20261021_223101_3748.json` (ambas ignoradas por git) para probar reportes. `test_results/partida_rag_ejemplo.html` es un ejemplo suelto que se puede borrar.
 - Fase 4 hecha (ver "Fase 4"): RAG híbrido con triples, embeddings + BM25 con RRF, 3 turnos recientes + top-4 y embeddings en CPU (`pcg-bge-m3`, por el NaN de bge-m3 en la GPU). Commiteada en `main` (`4a3d26e`), **sin push**.
@@ -30,6 +30,7 @@
 - Revisar la presentación en Overleaf: subir `presentacion_avance/` **y** `informe_avance/` (el diagrama se carga desde `../informe_avance/figures/`). La diapositiva 14, "Protocolo Experimental y Métricas", es densa; revisar que no se desborde. Se actualizó el 21-oct (sesión 4): misma percepción, sin reintentos, varios LLM, mismo límite de pasos e IC por bootstrap. Pasó a `\footnotesize`.
 - `documents/latex/` **no se commitea por ahora** (decisión del usuario, 21-oct).
 - Correcciones del 21-oct (sesión 5, antes de la reunión previa con el profe): total del backlog 65 → 70 pts (25,7 %); fecha del pie y del hito del Gantt → 22 Oct 2026; en el Gantt S3 y S4 quedan "en curso" (HU-04 atrasada) y la leyenda dice "En curso"; fechas de los Sprints 4–7 alineadas con el Plan de Trabajo (12–25 Oct, 26 Oct–08 Nov, 09–22 Nov, 23 Nov–07 Dic); el nivel 4 de la taxonomía ahora es el de la revisión ("Simulaciones Ejecutables") y la propuesta se ubica ahí. El Gantt se comparte con `informe_avance/`, que sigue desactualizado (Fase 7).
+- Correcciones del 22-oct (sesión 6): se eliminó la diapo "Plan para el Resto del Proyecto"; la de riesgos (antes "Gestión de Desafíos") es una tabla de **riesgos del investigador** (validez: comparación injusta, métricas que no miden, techo/piso; factibilidad: el LLM no usa el ABM, atraso, resultado nulo); "modelo de estado espacial (ABM)" → "modelo basado en agentes (ABM, Agent-Based Model)"; se definió el color `amber` en `presentacion_avance/main.tex` (el informe aún no lo define). SpaMEM se deja como está. Papers nuevos en `referencias.bib`: AriGraph, MANGO y CogEval. CogEval va en la diapo de bucles; MANGO solo en el .bib; **AriGraph tiene diapo propia** (después de MazeEval/SpaMEM) y está en la fila 3 de Alternativas Descartadas. Frente a AriGraph: el ABM se describe como **"gemelo subjetivo"** (no "gemelo digital": choca con la libertad epistémica) y **"apunta al nivel 4"** mientras el profe no confirme el nivel. Después se sumaron GATA (diapo de Trabajos Fundacionales) y MemGPT (Defensa de Decisiones, en lugar de la viñeta "Eficiencia en Tokens", que el usuario sacó), ambos también en el .bib. Conclusiones: nueva viñeta "AriGraph como Referencia de Evaluación" (su escala de dificultad, con 12/16/36 salas y 4/5/7 llaves en Treasure Hunt y puertas cerradas en Cooking, sirve para calibrar la batería; ellos no midieron la calidad de la memoria y nosotros sí, con sondeos, IC 95% y varios LLM).
 - Preguntas para el profe (reunión previa): alcance sin dinámica temporal, título (Espacial vs Espacio-Temporal), si el módulo es nivel 3 o 4 de su taxonomía, cómo presentar el backlog replanificado frente al Plan de Trabajo original (HU-00..HU-11, 63 pts), formato de la presentación.
 - Decidir si se reescribe el historial de git para borrar los PDFs de terceros (hoy siguen en commits antiguos; requiere push forzado).
 - Hacer push de los commits de las Fases 1 y 2 cuando quiera.
@@ -237,8 +238,22 @@
 
 ## Fase 6 — Agente ABM (HU-04 → HU-08)
 
+**Decisiones (4-nov-2026, sesión 9):**
+- La presentación y la reunión con el profe **no cambiaron nada** del ABM: sin dinámica temporal, se mantiene el título y apunta al nivel 4.
+- **Ciclo del turno**: bucle con tope. El LLM llama herramientas, ve sus resultados y termina con `execute_action`; al llegar al tope solo se le ofrece `execute_action`.
+- **Bloque MEMORY**: resumen del estado del ABM + los 3 últimos turnos (la misma ventana del RAG).
+- **Efectos de las acciones**: **todo lo declara el LLM**. El ABM no aplica por su cuenta el efecto de `execute_action`, así que hace falta una herramienta para mover al jugador (la lista tentativa del paso 1 no la tenía).
+- **Objetivo**: herramienta `set_goal`. El LLM lo guarda por iniciativa propia y se muestra en el resumen; si no lo guarda, lo pierde (con 3 turnos recientes, en el turno 4).
+- **Corrección de salidas**: herramienta explícita `remove_exit`.
+- **Resumen** (usuario): solo el fragmento relevante, **la sala actual y las cercanas, nunca todo el mapa**; lo demás se pide con consultas.
+- **Instrucciones**: el mismo prompt base más un bloque que solo describe la memoria y sus herramientas, sin estrategia de juego. Es la única diferencia de prompt y se declara en el informe.
+- **Verificado** en 24 juegos compilados (`treasure_hunter` L15 y L28, `coin_collector` L150, 8 seeds): los nombres de salas y objetos no se repiten dentro de un juego, así que el nombre sirve de identidad.
+
 1. **HU-04, diseño formal** en `documents/diseno_abm.md`, **validado con el usuario antes de programar**: entidades (`Sala`, `Salida/Puerta` abierta/cerrada/con llave, `Objeto`, `Contenedor`, `Jugador`); reglas (salidas bidireccionales, un objeto tomado viaja con el jugador, una puerta abierta habilita la arista, contención, sin ubicaciones contradictorias); herramientas de escritura (nombres en inglés, tentativos: `register_room`, `register_exit`, `register_object`, `move_object`, `update_door`) y de consulta (`where_is`, `path_to`, `unexplored_exits`, `state_summary`); presupuesto de tool calls por turno.
 2. **HU-05/06**: `abm/` con clases propias sobre `networkx.MultiDiGraph`; una escritura contradictoria devuelve un error explicativo.
+   - ✅ **Primera parte (5-nov, sesión 9)**: `abm/model.py` (`ABMModel`, `ABMError`), sin LLM ni TextWorld. Salas, salidas, jugador, objetos y objetivo; reglas R1, R2, R3, R4 y R7; `move_player`, `register_exit`, `remove_exit`, `register_object`, `move_object` y `set_goal`; consultas `where_is`, `path_to`, `describe_room` y `unexplored_exits`; `summary()`, `stats()` y `to_dict()`. Las escrituras levantan `ABMError` sin cambiar nada; el prefijo `OK:`/`ERROR:` lo pondrán las herramientas (HU-07). Una salida hacia una sala ya visitada sigue "sin explorar" hasta que se declare su destino, porque el ABM no puede saberlo antes.
+   - Tests: `tests/test_abm_model.py` (51; 227 en total). Comprueban que cada rechazo deja el modelo idéntico y **recorren mapas reales** cruzando todas las salidas, con ciclos incluidos (`coin_collector` L150, seeds 1 y 2; `treasure_hunter` L28 seed 8 y L15 seed 1): ninguna escritura se rechaza y cada `path_to` llega a su destino en el mapa real. Los `facts` se usan solo en el test; el agente nunca los ve.
+   - **Falta**: puertas y estados de contenedores (R5, R6, `set_state`, y `door`, `door_state` y `state` en las escrituras), después del piloto, como dice el orden del diseño.
 3. **HU-07**: `ABMMemoryAgent(LLMAgentBase)` con loop de tool calling acotado; responde los sondeos consultando el ABM.
 4. **HU-08**: partidas completas en ambos modos y `get_representation` para el reporte HTML.
 
