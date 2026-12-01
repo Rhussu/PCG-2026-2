@@ -115,6 +115,8 @@ def validate_agent_config(agent_config: dict) -> list[str]:
     check("classic_history_window", lambda v: _is_int(v) and v >= 1, "debe ser un entero ≥ 1")
     check("rag_top_k", lambda v: _is_int(v) and v >= 1, "debe ser un entero ≥ 1")
     check("rag_recent_window", lambda v: _is_int(v) and v >= 0, "debe ser un entero ≥ 0")
+    check("abm_recent_window", lambda v: _is_int(v) and v >= 0, "debe ser un entero ≥ 0")
+    check("abm_max_tool_rounds", lambda v: _is_int(v) and v >= 1, "debe ser un entero ≥ 1")
     check("agent_seed", _is_int, "debe ser un entero")
     for key in ("llm_model", "llm_base_url", "embedding_model", "embedding_base_url"):
         check(key, lambda v: isinstance(v, str) and v.strip() != "", "no puede estar vacío")

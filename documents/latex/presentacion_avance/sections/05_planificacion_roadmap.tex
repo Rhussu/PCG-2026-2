@@ -1,0 +1,59 @@
+% 05_planificacion_roadmap.tex
+
+\begin{frame}{Planificaci{\'o}n del Trabajo: Product Backlog Replanificado (70 pts)}
+\begin{table}[htbp]
+\centering
+\tiny
+\begin{tabularx}{\textwidth}{lp{6.6cm}ccc}
+\toprule
+\textbf{C{\'o}d.} & \textbf{Historia de Usuario} & \textbf{Pts} & \textbf{Sprint} & \textbf{Estado} \\
+\midrule
+\textbf{HU-00} & Investigaci{\'o}n y s{\'\i}ntesis del estado del arte (revisi{\'o}n 102 estudios) & 5 & S1 & \textbf{\color{teal}100\% Hecho} \\
+\textbf{HU-01} & Configuraci{\'o}n del sandbox \textit{TextWorld} como entorno experimental & 4 & S1 & \textbf{\color{teal}100\% Hecho} \\
+\textbf{HU-02} & Implementaci{\'o}n de l{\'\i}nea base cl{\'a}sica (historial lineal en prompt) & 4 & S2 & \textbf{\color{teal}100\% Hecho} \\
+\textbf{HU-03} & Implementaci{\'o}n de l{\'\i}nea base RAG (embeddings; evoluci{\'o}n a h{\'\i}brido con BM25) & 5 & S2 & \textbf{\color{teal}100\% Hecho} \\
+\textbf{HU-04} & Dise{\~n}o conceptual y formal del modelo espacial ABM por turnos & 4 & S3 & \textbf{\color{orange}En curso (Octubre)} \\
+\midrule
+\textbf{HU-05} & Programar entidades y reglas topol{\'o}gicas del m{\'o}dulo espacial ABM & 8 & S4 & \textbf{\color{orange}En curso (Octubre)} \\
+\textbf{HU-06} & Modelar persistencia de objetos y creencias espaciales aut{\'o}nomas del agente & 5 & S4 & \textbf{\color{orange}En curso (Octubre)} \\
+\textbf{HU-07} & Integrar bucle de decisi{\'o}n LLM--ABM (herramientas de escritura y consulta) & 8 & S5 & Planificado \\
+\textbf{HU-08} & Validar interacci{\'o}n del ciclo completo agente-entorno en TextWorld & 5 & S5 & Planificado \\
+\textbf{HU-09} & Ejecuci{\'o}n de bater{\'\i}a experimental masiva frente a ambas l{\'\i}neas base & 8 & S6 & Planificado \\
+\textbf{HU-10} & Medici{\'o}n cuantitativa: bucles c{\'\i}clicos, alucinaciones y consumo de tokens & 5 & S6 & Planificado \\
+\textbf{HU-11} & Empaquetar repositorio reproducible con scripts de ejecuci{\'o}n automatizada & 4 & S7 & Planificado \\
+\textbf{HU-12} & Redactar informe y memoria final de PCG con an{\'a}lisis emp{\'\i}rico & 5 & S7 & Planificado \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\vspace{-0.2cm}
+\begin{center}
+    \tiny \textbf{Estado actual consolidado:} 18 de 70 pts completados (25.7\%). Infraestructura experimental y l{\'\i}neas base implementadas; dise{\~n}o formal del ABM en curso.
+\end{center}
+\end{frame}
+
+\begin{frame}{Roadmap de Sprints y Hito Actual (Octubre 2026)}
+\begin{center}
+    \resizebox{0.72\textwidth}{!}{
+        \input{../informe_avance/figures/roadmap_gantt.tikz}
+    }
+\end{center}
+\vspace{-0.2cm}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \textbf{Balance Consolidado a la Fecha:}
+        \begin{itemize}\small
+            \item \textbf{18 de 70 puntos completados (25.7\%)}.
+            \item Sandbox \textit{TextWorld} y l{\'\i}neas base de Historial y RAG \textbf{implementados}; RAG en refinamiento a l{\'\i}nea base h{\'\i}brida.
+            \item Marco te{\'o}rico y delimitaci{\'o}n formal cerrados.
+        \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+        \textbf{Factibilidad del Cronograma Restante:}
+        \begin{itemize}\small
+            \item Foco exclusivo en desarrollo del m{\'o}dulo espacial e integraci{\'o}n con el LLM.
+            \item Evaluaciones aceleradas en modo \textit{headless}.
+            \item Entrega final calendarizada para el \textbf{7 de Diciembre}.
+        \end{itemize}
+    \end{column}
+\end{columns}
+\end{frame}

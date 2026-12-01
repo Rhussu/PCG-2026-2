@@ -1,0 +1,49 @@
+% 06_respaldo_preguntas.tex
+
+\appendix
+\section{Diapositivas de Respaldo (Backup Slides)}
+
+\begin{frame}{Backup 1: ¿Por qu{\'e} no usar ventanas de contexto de 1M tokens?}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \textbf{El Mito de la Ventana Infinita}
+        \begin{itemize}
+            \item \textbf{Costo Acumulado:} Reenviar el historial completo en cada turno hace que el costo total crezca de forma cuadr{\'a}tica con la duraci{\'o}n de la partida.
+            \item \textbf{Latencia:} En nuestro servidor local, \textit{qwen3:32b} ya toma del orden de 7--9\,s por decisi{\'o}n con contextos moderados; contextos masivos agravan esta latencia.
+        \end{itemize}
+    \end{column}
+    
+    \begin{column}{0.5\textwidth}
+        \textbf{Falla Causal y Bucles C{\'\i}clicos}
+        \begin{itemize}
+            \item \textbf{Evidencia MazeEval (2025):} Incluso con acceso a su historial de recorrido, el \textbf{100\% de las fallas de los modelos que colapsaron se debi{\'o} a bucles} ($\ge 10$ visitas a la misma celda).
+            \item M{\'a}s tokens en la ventana \textbf{no equivalen a un mapa cognitivo activo}: se requiere un m{\'o}dulo externo persistente.
+        \end{itemize}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Backup 2: ¿C{\'o}mo se cuantifican las alucinaciones (HU-10)?}
+\textbf{Protocolo de Auditor{\'\i}a contra Verdad-Terreno (\textit{Ground Truth}):}
+\begin{enumerate}
+    \item \textbf{Verdad-Terreno TextWorld ($\mathcal{S}_t$):} Se extrae el estado interno exacto del juego (grafo de habitaciones, estado de contenedores abierto/cerrado, inventario del jugador).
+    \item \textbf{Creencias del Agente ($\mathcal{B}_t$):} Cada $N$ turnos y al final se hacen preguntas de sondeo sobre ubicaci{\'o}n y estado de entidades. El agente responde con su propia memoria y las preguntas no se guardan en ella.
+    \item \textbf{M{\'e}tricas Cuantitativas:}
+    \begin{itemize}
+        \item \textbf{Tasa de Error de Estado (\textit{State Error Rate}):} Fracci{\'o}n de respuestas a las preguntas de sondeo que no coinciden con $\mathcal{S}_t$.
+        \item \textbf{Acciones Inv{\'a}lidas:} En el modo de texto libre guiado, fracci{\'o}n de comandos que el entorno rechaza (ej. \texttt{take key from chest} cuando el cofre est{\'a} cerrado con llave).
+        \item \textbf{Bucles:} Revisitas a una misma sala y ciclos de acciones repetidas ($\ge N$ visitas, criterio tipo MazeEval).
+    \end{itemize}
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Backup 3: ¿Por qu{\'e} TextWorld y no un entorno visual 3D?}
+\begin{block}{Lecci{\'o}n de ALFWorld (2021) y SpaMEM (2026)}
+    \begin{itemize}
+        \item \textbf{Aislamiento de la Cognici{\'o}n:} Permite evaluar con rigor matem{\'a}tico la consistencia y memoria espacial del agente, sin introducir la confusi{\'o}n o errores perceptuales propios de c{\'a}maras y sensores visuales.
+        \item \textbf{Transferibilidad:} \textbf{ALFWorld} mostr{\'o} que el conocimiento abstracto aprendido en \textit{TextWorld} se corresponde con tareas corporizadas, y que preentrenar en texto generaliza mejor que entrenar solo en el entorno visual.
+        \item \textbf{Verificabilidad Determinista:} Al ser discreto y determinista, el estado del mundo es 100\% auditable en cada paso.
+        \item Por tanto, \textit{TextWorld} ataca la verdadera causa ra{\'\i}z del problema (\textbf{consistencia espacial}) de manera controlada y cient{\'\i}ficamente reproducible.
+    \end{itemize}
+\end{block}
+\end{frame}

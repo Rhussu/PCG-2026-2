@@ -1,0 +1,38 @@
+\section{Evaluaci{\'o}n y Madurez Tecnol{\'o}gica (Escala TRL)}
+\label{sec:trl}
+
+De acuerdo con los est{\'a}ndares de medici{\'o}n de madurez tecnol{\'o}gica establecidos por \textit{InnovaChile de Corfo}~\citep{corfo2020trl}, los proyectos de investigaci{\'o}n y desarrollo aplicado deben caracterizar de forma expl{\'\i}cita tanto su nivel de madurez inicial al momento de la postulaci{\'o}n como el nivel esperado al t{\'e}rmino del subsidio o ejecuci{\'o}n acad{\'e}mica.
+
+\subsection{Definici{\'o}n y Posicionamiento en la Escala TRL}
+
+La escala comprende nueve niveles sucesivos que van desde los principios b{\'a}sicos de la ciencia fundamental hasta la operaci{\'o}n en entornos comerciales reales:
+
+\begin{figure}[htbp]
+\centering
+\input{figures/trl_progression.tikz}
+\caption{Progresi{\'o}n del Proyecto Computacional Guiado a lo largo de la escala TRL de Corfo InnovaChile.}
+\label{fig:trl_progression}
+\end{figure}
+
+\subsubsection{1. Nivel de Entrada / Postulaci{\'o}n: TRL 2 (Concepto Tecnol{\'o}gico Formulado)}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Definici{\'o}n Corfo:} \textit{``En esta fase pueden empezar a formularse eventuales aplicaciones de las tecnolog{\'\i}as y herramientas anal{\'\i}ticas para la simulaci{\'o}n o an{\'a}lisis de la aplicaci{\'o}n. Sin embargo, todav{\'\i}a no se cuenta con pruebas o an{\'a}lisis que validen dicha aplicaci{\'o}n.''}
+    \item \textbf{Justificaci{\'o}n en el proyecto:} El proyecto inici{\'o} formalmente en TRL 2 tras identificar la brecha del \textit{context rot} y la falla de RAG en entornos secuenciales, planteando la hip{\'o}tesis cient{\'\i}fica de que un simulador ABM acoplado bidireccionalmente actuar{\'\i}a como una memoria viva superior. En esta etapa no se dispon{\'\i}a a{\'u}n de c{\'o}digo funcional ni de m{\'e}tricas emp{\'\i}ricas que demostraran la viabilidad pr{\'a}ctica de la integraci{\'o}n.
+\end{itemize}
+
+\subsubsection{2. Nivel Intermedio Actual: TRL 3 (Prueba de Concepto Experimental)}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Definici{\'o}n Corfo:} \textit{``Esta fase incluye la realizaci{\'o}n de actividades de investigaci{\'o}n y desarrollo (I+D) dentro de las cuales se incluye la realizaci{\'o}n de pruebas anal{\'\i}ticas y pruebas a escala en laboratorio orientadas a demostrar la factibilidad t{\'e}cnica de los conceptos tecnol{\'o}gicos. Esta fase implica la validaci{\'o}n de los componentes de una tecnolog{\'\i}a espec{\'\i}fica, aunque esto no derive en la integraci{\'o}n de todos los componentes en un sistema completo.''}
+    \item \textbf{Justificaci{\'o}n en el hito actual (11 de Octubre de 2026):} Habiendo completado los Sprints 1, 2 y 3, el proyecto se encuentra consolidando TRL 3. Se han implementado y validado anal{\'\i}ticamente los componentes individuales:
+    \begin{itemize}
+        \item El entorno sandbox estandarizado \textit{TextWorld} con mundos generados y compilados (\texttt{custom\_world.z8}, \texttt{quick\_test.ni}).
+        \item Las l{\'\i}neas base de control operativas: memoria cl{\'a}sica acumulada (\texttt{ClassicMemoryAgent}) y RAG vectorial con almac{\'e}n Chroma (\texttt{RAGMemoryAgent}).
+        \item Los m{\'o}dulos de simulaci{\'o}n de estado y representaci{\'o}n visual (\texttt{RepresentationPanel}) con paneles de inspecci{\'o}n gr{\'a}fica.
+    \end{itemize}
+\end{itemize}
+
+\subsubsection{3. Nivel de T{\'e}rmino Proyectado: TRL 4 (Tecnolog{\'\i}a Validada en Laboratorio)}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Definici{\'o}n Corfo:} \textit{``En esta fase, los componentes que integran una determinada tecnolog{\'\i}a han sido identificados y se busca establecer si dichos componentes individuales cuentan con las capacidades para actuar de manera integrada, funcionando conjuntamente en un sistema.''}
+    \item \textbf{Justificaci{\'o}n al cierre del semestre (Diciembre 2026):} El proyecto concluir{\'a} con {\'e}xito en TRL 4. La meta final es un sistema completamente integrado donde el agente LLM, la memoria viva ABM y el sandbox \textit{TextWorld} interact{\'u}en en turnos continuos bajo el motor \texttt{TestRunnerEngine}, produciendo resultados experimentales concluyentes sobre reducci{\'o}n de consumo de tokens, eliminaci{\'o}n de alucinaciones y mantenimiento de consistencia espaciotemporal en pruebas estandarizadas.
+\end{itemize}

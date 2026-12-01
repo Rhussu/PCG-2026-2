@@ -1,0 +1,114 @@
+\documentclass[11pt,letterpaper]{article}
+
+% --- Paquetes Esenciales ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+
+% --- TikZ para Diagramas ---
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,positioning,calc,fit,backgrounds}
+
+% --- Colores Institucionales UdeC ---
+\definecolor{udecblue}{RGB}{0, 43, 91}       % Azul institucional UdeC
+\definecolor{udecgold}{RGB}{207, 161, 34}    % Oro / Ocre UdeC
+\definecolor{accentteal}{RGB}{0, 128, 128}
+
+% --- Configuración de Hipervínculos ---
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=udecblue,
+    citecolor=udecblue,
+    urlcolor=accentteal,
+    pdftitle={Informe de Avance PCG: Mejorando la Consistencia Espacio-Temporal de LLMs utilizando ABMs},
+    pdfauthor={Walter Andrés Zárate Solar},
+    pdfsubject={Proyecto Computacional Guiado - Universidad de Concepción}
+}
+
+% --- Configuración de Encabezados y Pies de Página ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{gray} Proyecto Computacional Guiado (PCG) -- UdeC}
+\fancyhead[R]{\small\color{gray} Informe de Avance: Estado del Arte y Metodolog{\'\i}a}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% --- Metadatos del Documento ---
+\title{
+    \vspace{-1.5cm}
+    \includegraphics[width=2.4cm,keepaspectratio]{example-image-a}\\[0.4cm] % Logo placeholder
+    {\large \textbf{UNIVERSIDAD DE CONCEPCI{\'O}N}}\\[0.1cm]
+    {\normalsize \textbf{Facultad de Ingenier{\'\i}a -- Departamento de Ingenier{\'\i}a Inform{\'a}tica y Ciencias de la Computaci{\'o}n}}\\[0.8cm]
+    {\LARGE \textbf{Mejorando la Consistencia Espacio-Temporal de LLMs utilizando Modelos Basados en Agentes (ABM)}}\\[0.3cm]
+    {\large \color{udecblue} \textbf{Informe de Avance: Estado del Arte, Defensa Metodol{\'o}gica y Planificaci{\'o}n de Trabajo}}\\[0.5cm]
+}
+
+\author{
+    \textbf{Alumno:} Walter Andr{\'e}s Z{\'a}rate Solar\\[0.1cm]
+    \small \texttt{wzaratesolar@gmail.com}\\[0.3cm]
+    \textbf{Profesor Gu{\'\i}a:} Dr. Pedro Pinacho Davidson\\[0.1cm]
+    \small Departamento de Ingenier{\'\i}a Inform{\'a}tica y Ciencias de la Computaci{\'o}n
+}
+
+\date{\textbf{Fecha:} 11 de Octubre de 2026}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent
+El uso de Modelos de Lenguaje de Gran Escala (LLMs) como agentes aut{\'o}nomos en entornos secuenciales de horizonte extendido enfrenta un dilema arquitect{\'o}nico: la degradaci{\'o}n y saturaci{\'o}n de la ventana de contexto (\textit{context rot}), la cual dispara los costos computacionales y genera alucinaciones sobre el estado f{\'\i}sico y temporal del mundo. Las aproximaciones convencionales basadas en Generaci{\'o}n Aumentada por Recuperaci{\'o}n (RAG) vectorial operan sobre fragmentos est{\'a}ticos y resultan ciegas a la causalidad din{\'a}mica. En este informe de avance para el Proyecto Computacional Guiado (PCG), se formaliza y defiende una arquitectura de memoria externa din{\'a}mica modelada como una simulaci{\'o}n viva mediante Modelos Basados en Agentes (ABM). Se sintetiza el estado del arte a partir de una revisi{\'o}n sistem{\'a}tica de 102 estudios y trabajos fundacionales como \textit{ALFWorld} y \textit{LLM-DP}, categorizando las arquitecturas existentes en una taxonom{\'\i}a de cuatro niveles. Asimismo, se defiende s{\'o}lidamente la metodolog{\'\i}a adoptada en el sandbox determinista \textit{TextWorld}, se eval{\'u}an las alternativas descartadas, se caracteriza la progresi{\'o}n de madurez tecnol{\'o}gica desde \textbf{TRL 2} hacia \textbf{TRL 4} bajo la norma de Corfo InnovaChile, y se detalla el cronograma de 7 Sprints (65 Story Points), evidenciando un $47.7\%$ de cumplimiento efectivo al hito actual de mitad de semestre.
+\end{abstract}
+
+\vspace{0.3cm}
+\begin{tcolorbox}[colback=udecblue!5!white,colframe=udecblue,title=\textbf{Ficha T{\'e}cnica de Evaluaci{\'o}n y Cumplimiento de R{\'u}brica (30 Puntos)}]
+\small
+\begin{tabularx}{\textwidth}{p{4.2cm}Xp{2.6cm}}
+\toprule
+\textbf{Criterio de R{\'u}brica} & \textbf{S{\'\i}ntesis de Cumplimiento en el Documento} & \textbf{Secci{\'o}n} \\
+\midrule
+\textbf{Claridad del problema y objetivos (5 pts)} & Contexto operacional espacial (laberintos, topolog{\'\i}a, jerarqu{\'\i}a de objetos), origen por ceguera espacial nativa del LLM (carencia de sustrato hipocampal), \textit{context rot}, l{\'\i}mites de RAG y definici{\'o}n formal de Objetivos. & Secci{\'o}n~\ref{sec:introduccion} \\
+\textbf{Defensa de decisiones metodol{\'o}gicas (10 pts)} & Justificaci{\'o}n te{\'o}rico-pr{\'a}ctica de ABM como memoria viva, elecci{\'o}n de TextWorld, descarte riguroso de 3 alternativas y reconocimiento cr{\'\i}tico de limitaciones. & Secci{\'o}n~\ref{sec:metodologia} \\
+\textbf{Madurez Tecnol{\'o}gica (TRL)} & Caracterizaci{\'o}n formal: Postulaci{\'o}n en TRL 2, consolidaci{\'o}n de TRL 3 en hito actual y t{\'e}rmino proyectado en TRL 4 (Corfo InnovaChile). & Secci{\'o}n~\ref{sec:trl} \\
+\textbf{Planificaci{\'o}n del trabajo (10 pts)} & Backlog de 12 HUs (65 pts), Roadmap de 7 Sprints, balance actual de 31 pts completados (47.7\%) y cronograma factible a diciembre 2026. & Secci{\'o}n~\ref{sec:planificacion} \\
+\bottomrule
+\end{tabularx}
+\end{tcolorbox}
+
+\vspace{0.4cm}
+\tableofcontents
+\newpage
+
+% --- Secciones del Informe ---
+\input{sections/01_introduccion_problema.tex}
+\input{sections/02_estado_del_arte.tex}
+\input{sections/03_metodologia_y_defensa.tex}
+\input{sections/04_nivel_trl.tex}
+\input{sections/05_planificacion_y_avances.tex}
+\input{sections/06_conclusiones_y_siguientes_pasos.tex}
+
+% --- Referencias Bibliográficas ---
+\newpage
+\bibliographystyle{apalike}
+\bibliography{../shared/referencias}
+
+\end{document}

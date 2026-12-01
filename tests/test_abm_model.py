@@ -43,9 +43,28 @@ def test_first_move_sets_the_initial_position_without_direction():
     assert model.to_dict()["player_room"] == "Kitchen"
 
 
-def test_moving_with_direction_needs_a_known_position():
+def test_without_a_known_position_a_move_only_sets_it():
     model = ABMModel()
-    rejected(model, model.move_player, "Kitchen", "north", match="not known yet")
+    model.move_player("Kitchen", "north")
+    assert model.to_dict()["player_room"] == "Kitchen"
+    assert model.stats()["exits"] == 0
+
+
+def test_without_a_known_position_set_exit_creates_the_room():
+    model = ABMModel()
+    model.set_exit("Shower", "north")
+    model.set_exit("Bar", "west", "Attic")
+    assert model.stats()["rooms"] == 3
+    assert model.to_dict()["player_room"] is None
+    model.move_player("Shower")
+    assert model.to_dict()["player_room"] == "Shower"
+
+
+def test_rejected_exit_without_a_known_position_creates_nothing():
+    model = ABMModel()
+    model.set_exit("Bar", "west", "Attic")
+    rejected(model, model.set_exit, "Shower", "west", "Attic", match="already leads east to Bar")
+    assert model.stats()["rooms"] == 2
 
 
 def test_changing_rooms_without_direction_is_rejected():
@@ -73,7 +92,7 @@ def test_room_names_ignore_case_and_articles():
 
 @pytest.mark.parametrize("call, args", [
     ("move_player", ("",)),
-    ("register_object", ("  ", "Bar")),
+    ("place_object", ("  ", "Bar")),
 ])
 def test_empty_names_are_rejected(call, args):
     model = explored()
@@ -83,7 +102,7 @@ def test_empty_names_are_rejected(call, args):
 def test_unknown_direction_is_rejected():
     model = explored()
     rejected(model, model.move_player, "Attic", "up", match="Unknown direction")
-    rejected(model, model.register_exit, "Bar", "northeast", match="Unknown direction")
+    rejected(model, model.set_exit, "Bar", "northeast", match="Unknown direction")
 
 
 # ---------- Salidas bidireccionales (R1) ----------
@@ -98,164 +117,160 @@ def test_a_move_connects_both_ways():
 
 def test_register_exit_connects_both_ways_and_creates_the_target():
     model = explored()
-    model.register_exit("Bar", "east", "Attic")
+    model.set_exit("Bar", "east", "Attic")
     rooms = {room["name"]: room["exits"] for room in model.to_dict()["rooms"]}
     assert rooms["Attic"] == {"west": "Bar"}
 
 
 def test_exit_already_leading_elsewhere_is_rejected():
     model = explored()
-    rejected(model, model.register_exit, "Kitchen", "east", "Attic", match="already leads east to Bedchamber")
+    rejected(model, model.set_exit, "Kitchen", "east", "Attic", match="already leads east to Bedchamber")
     rejected(model, model.move_player, "Attic", "south", match="already leads south to Bar")
 
 
 def test_way_back_already_leading_elsewhere_is_rejected():
     model = explored()
     # Bar ya tiene al norte a Bedchamber, así que no puede estar al sur de Kitchen
-    rejected(model, model.register_exit, "Kitchen", "south", "Bar", match="already leads north to Bedchamber")
+    rejected(model, model.set_exit, "Kitchen", "south", "Bar", match="already leads north to Bedchamber")
 
 
 def test_room_cannot_lead_to_itself():
     model = explored()
-    rejected(model, model.register_exit, "Bar", "east", "bar", match="itself")
+    rejected(model, model.set_exit, "Bar", "east", "bar", match="itself")
 
 
 def test_registering_a_known_connection_again_is_harmless():
     model = explored()
     before = model.stats()
-    model.register_exit("Kitchen", "east", "Bedchamber")
+    model.set_exit("Kitchen", "east", "Bedchamber")
     assert model.stats() == before
 
 
 def test_register_exit_needs_a_known_room():
     model = explored()
-    rejected(model, model.register_exit, "Attic", "east", match="Unknown room")
+    rejected(model, model.set_exit, "Attic", "east", match="Unknown room")
 
 
 def test_unexplored_exit_is_replaced_on_arrival():
     model = ABMModel()
     model.move_player("Kitchen")
-    model.register_exit("Kitchen", "north")
-    assert "Kitchen: north" in model.unexplored_exits()
+    model.set_exit("Kitchen", "north")
+    assert "Kitchen: north" in model.lookup()
     model.move_player("Attic", "north")
-    assert model.unexplored_exits() == "No unexplored exits known."
+    assert model.lookup() == "No unexplored exits known."
 
 
 def test_reverse_unexplored_exit_is_also_resolved():
     model = ABMModel()
     model.move_player("Kitchen")
-    model.register_exit("Kitchen", "north", "Attic")
-    model.register_exit("Attic", "south")
-    assert model.unexplored_exits() == "No unexplored exits known."
+    model.set_exit("Kitchen", "north", "Attic")
+    model.set_exit("Attic", "south")
+    assert model.lookup() == "No unexplored exits known."
 
 
 def test_unexplored_exit_does_not_erase_a_known_target():
     model = explored()
-    assert "Nothing changed" in model.register_exit("Kitchen", "east")
-    assert model.unexplored_exits() == "No unexplored exits known."
+    assert "Nothing changed" in model.set_exit("Kitchen", "east")
+    assert model.lookup() == "No unexplored exits known."
 
 
 def test_remove_exit_allows_correcting_a_mistake():
     model = explored()
-    model.remove_exit("Kitchen", "east")
+    model.set_exit("Kitchen", "east", remove=True)
     rooms = {room["name"]: room["exits"] for room in model.to_dict()["rooms"]}
     assert "east" not in rooms["Kitchen"] and "west" not in rooms["Bedchamber"]
-    model.register_exit("Kitchen", "east", "Attic")
+    model.set_exit("Kitchen", "east", "Attic")
     rooms = {room["name"]: room["exits"] for room in model.to_dict()["rooms"]}
     assert rooms["Kitchen"]["east"] == "Attic"
 
 
 def test_remove_exit_also_removes_an_unexplored_mark():
     model = explored()
-    model.register_exit("Bar", "east")
-    model.remove_exit("Bar", "east")
-    assert model.unexplored_exits() == "No unexplored exits known."
+    model.set_exit("Bar", "east")
+    model.set_exit("Bar", "east", remove=True)
+    assert model.lookup() == "No unexplored exits known."
 
 
 def test_remove_exit_that_does_not_exist_is_rejected():
     model = explored()
-    rejected(model, model.remove_exit, "Bar", "east", match="no exit east")
+    rejected(model, model.set_exit, "Bar", "east", remove=True, match="no exit east")
 
 
 # ---------- Objetos (R2, R3, R4) ----------
 
 def test_object_has_one_location_only():
     model = explored()
-    model.register_object("safe", "Bar", kind="container")
-    rejected(model, model.register_object, "Safe", "Kitchen", kind="container", match="move_object")
+    model.place_object("safe", "Bar", kind="container")
+    assert "moved" in model.place_object("Safe", "Kitchen")
     assert model.stats()["objects"] == 1
+    assert "safe" in model.lookup("Kitchen") and "safe" not in model.lookup("Bar")
 
 
 def test_registering_the_same_object_again_is_harmless():
     model = explored()
-    model.register_object("safe", "Bar")
-    assert "Nothing changed" in model.register_object("the safe", "bar")
+    model.place_object("safe", "Bar")
+    assert "Nothing changed" in model.place_object("the safe", "bar")
 
 
 def test_kind_can_be_corrected_unless_it_holds_objects():
     model = explored()
-    model.register_object("safe", "Bar")
-    model.register_object("safe", "Bar", kind="container")
-    model.register_object("key", "safe")
-    rejected(model, model.register_object, "safe", "Bar", kind="item", match="holds objects")
+    model.place_object("safe", "Bar")
+    model.place_object("safe", "Bar", kind="container")
+    model.place_object("key", "safe")
+    rejected(model, model.place_object, "safe", "Bar", kind="item", match="holds objects")
 
 
 def test_unknown_kind_and_location_are_rejected():
     model = explored()
-    rejected(model, model.register_object, "safe", "Bar", kind="furniture", match="Unknown kind")
-    rejected(model, model.register_object, "safe", "floor", match="Unknown location")
+    rejected(model, model.place_object, "safe", "Bar", kind="furniture", match="Unknown kind")
+    rejected(model, model.place_object, "safe", "floor", match="Unknown location")
 
 
 def test_inventory_is_a_reserved_name():
     model = explored()
-    rejected(model, model.register_object, "Inventory", "Bar", match="reserved")
-
-
-def test_move_object_needs_a_known_object():
-    model = explored()
-    rejected(model, model.move_object, "key", "inventory", match="Unknown object")
+    rejected(model, model.place_object, "Inventory", "Bar", match="reserved")
 
 
 def test_carried_object_travels_with_the_player():
     model = explored()
-    model.register_object("key", "Bedchamber")
-    model.move_object("key", "inventory")
-    assert model.where_is("key") == "key -> your inventory -> you are in Bedchamber"
+    model.place_object("key", "Bedchamber")
+    model.place_object("key", "inventory")
+    assert model.lookup("key") == "key -> your inventory -> you are in Bedchamber"
     model.move_player("Kitchen", "west")
-    assert model.where_is("key") == "key -> your inventory -> you are in Kitchen"
-    assert "key" not in model.describe_room("Bedchamber")
-    model.move_object("key", "Kitchen")
-    assert model.where_is("key") == "key -> Kitchen"
+    assert model.lookup("key") == "key -> your inventory -> you are in Kitchen"
+    assert "key" not in model.lookup("Bedchamber")
+    model.place_object("key", "Kitchen")
+    assert model.lookup("key") == "key -> Kitchen"
 
 
 def test_objects_only_go_in_containers_or_supporters():
     model = explored()
-    model.register_object("apple", "Bar")
-    rejected(model, model.register_object, "key", "apple", match="is an item")
-    model.register_object("key", "Bar")
-    rejected(model, model.move_object, "key", "apple", match="is an item")
+    model.place_object("apple", "Bar")
+    rejected(model, model.place_object, "key", "apple", match="is an item")
+    model.place_object("key", "Bar")
+    rejected(model, model.place_object, "key", "apple", match="is an item")
 
 
 def test_containment_has_no_cycles():
     model = explored()
-    model.register_object("box", "Bar", kind="container")
-    model.register_object("chest", "box", kind="container")
-    rejected(model, model.move_object, "box", "chest", match="inside itself")
-    rejected(model, model.move_object, "box", "box", match="inside itself")
+    model.place_object("box", "Bar", kind="container")
+    model.place_object("chest", "box", kind="container")
+    rejected(model, model.place_object, "box", "chest", match="inside itself")
+    rejected(model, model.place_object, "box", "box", match="inside itself")
 
 
 def test_where_is_follows_the_chain():
     model = explored()
-    model.register_object("table", "Bar", kind="supporter")
-    model.register_object("box", "table", kind="container")
-    model.register_object("key", "box")
-    assert model.where_is("the key") == "key -> in box -> on table -> Bar"
+    model.place_object("table", "Bar", kind="supporter")
+    model.place_object("box", "table", kind="container")
+    model.place_object("key", "box")
+    assert model.lookup("the key") == "key -> in box -> on table -> Bar"
 
 
-def test_where_is_unknown_and_rooms():
+def test_lookup_of_what_is_not_in_the_map():
     model = explored()
-    assert model.where_is("unicorn") == "unknown"
-    assert model.where_is("bar") == "Bar is a room."
+    assert model.lookup("unicorn") == "unknown"
+    assert model.lookup("") == "No unexplored exits known."
 
 
 # ---------- Objetivo ----------
@@ -281,7 +296,7 @@ def test_path_to_unknown_cases():
     assert ABMModel().path_to("Bar") == "Unknown room 'Bar'."
     model = explored()
     assert model.path_to("Attic") == "Unknown room 'Attic'."
-    model.remove_exit("Kitchen", "east")
+    model.set_exit("Kitchen", "east", remove=True)
     assert model.path_to("Kitchen") == "No known path from Bedchamber to Kitchen."
 
 
@@ -289,22 +304,22 @@ def test_path_to_never_crosses_objects():
     # Los objetos también son aristas del grafo: la ruta debe usar solo salidas
     model = ABMModel()
     model.move_player("Kitchen")
-    model.register_object("box", "Kitchen", kind="container")
+    model.place_object("box", "Kitchen", kind="container")
     assert model.path_to("Kitchen") == "You are already in Kitchen."
     model.move_player("Attic", "north")
-    model.move_object("box", "inventory")
+    model.place_object("box", "inventory")
     assert model.path_to("Kitchen") == "From Attic to Kitchen: go south"
 
 
 def test_describe_room_shows_any_known_room():
     model = explored()
-    model.register_exit("Bar", "east")
-    model.register_object("safe", "Bar", kind="container")
-    model.register_object("key", "safe")
-    text = model.describe_room("bar")
+    model.set_exit("Bar", "east")
+    model.place_object("safe", "Bar", kind="container")
+    model.place_object("key", "safe")
+    text = model.lookup("bar")
     assert "north -> Bedchamber" in text and "east -> (unexplored)" in text
     assert "safe (container) [inside: key]" in text
-    assert model.describe_room("Attic") == "Unknown room 'Attic'."
+    assert model.lookup("Attic") == "unknown"
 
 
 def test_summary_is_empty_until_something_is_written():
@@ -314,12 +329,12 @@ def test_summary_is_empty_until_something_is_written():
 def test_summary_only_shows_the_current_room_and_its_neighbours():
     model = ABMModel()
     model.move_player("Kitchen")
-    model.register_object("freezer", "Kitchen", kind="container")
+    model.place_object("freezer", "Kitchen", kind="container")
     model.move_player("Bedchamber", "east")
-    model.register_exit("Bedchamber", "south")
+    model.set_exit("Bedchamber", "south")
     model.move_player("Attic", "north")
-    model.register_object("lamp", "Attic")
-    model.move_object("lamp", "inventory")
+    model.place_object("lamp", "Attic")
+    model.place_object("lamp", "inventory")
     model.set_goal("lift the worm")
     model.move_player("Bedchamber", "south")
 
@@ -346,8 +361,8 @@ def test_summary_before_registering_a_room():
 
 def test_state_is_serializable():
     model = explored()
-    model.register_object("key", "Bar")
-    model.register_exit("Bar", "east")
+    model.place_object("key", "Bar")
+    model.set_exit("Bar", "east")
     state = json.loads(json.dumps(model.to_dict()))
     assert state["player_room"] == "Bedchamber"
     assert state["objects"] == [{"name": "key", "kind": "item", "location": "Bar"}]
@@ -396,7 +411,7 @@ def test_rules_accept_a_full_exploration_of_a_real_map(challenge, level, seed, t
 
     def explore(room):
         for way in connections.get(room, {}):
-            model.register_exit(room, way)
+            model.set_exit(room, way)
         for way, target in connections.get(room, {}).items():
             model.move_player(target, way)
             if target not in visited:

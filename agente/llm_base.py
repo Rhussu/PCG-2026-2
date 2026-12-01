@@ -132,13 +132,14 @@ class LLMAgentBase(BaseAgent):
 
         memory_context = self.build_memory_context(observation)
         messages: list[BaseMessage] = [
-            SystemMessage(content=build_system_prompt(mode)),
+            SystemMessage(content=self.system_prompt()),
             HumanMessage(content=build_turn_message(memory_context, observation, mode, infos)),
         ]
 
         t_llm = time.time()
+        # api_calls cuenta decisiones: las métricas "por decisión" incluyen todas las rondas de esa decisión
         self.api_calls_count += 1
-        response, usage = self._invoke(messages, self.tools())
+        response, usage, extra_trace = self._converse(messages, self.tools(), execute_action)
         llm_latency_ms = (time.time() - t_llm) * 1000.0
         self.total_prompt_tokens += usage["prompt_tokens"]
         self.total_completion_tokens += usage["completion_tokens"]
@@ -169,6 +170,7 @@ class LLMAgentBase(BaseAgent):
             "finish_reason": response.response_metadata.get("finish_reason"),
             "llm_latency_ms": round(llm_latency_ms, 1),
             "decision_latency_ms": round(decision_latency_ms, 1),
+            **extra_trace,
         }
 
         self._pending = (observation, chosen_action)
@@ -181,11 +183,11 @@ class LLMAgentBase(BaseAgent):
         self._flush_pending(observation)
         t_start = time.time()
         messages: list[BaseMessage] = [
-            SystemMessage(content=PROBE_SYSTEM_PROMPT),
+            SystemMessage(content=self.probe_system_prompt()),
             HumanMessage(content=build_probe_message(self.probe_memory_context(question), observation, question)),
         ]
         self.probe_calls += 1
-        response, usage = self._invoke(messages, self.probe_tools())
+        response, usage, extra_trace = self._converse(messages, self.probe_tools(), answer_question)
         latency_ms = (time.time() - t_start) * 1000.0
         self.probe_prompt_tokens += usage["prompt_tokens"]
         self.probe_completion_tokens += usage["completion_tokens"]
@@ -202,8 +204,27 @@ class LLMAgentBase(BaseAgent):
             **usage,
             "finish_reason": response.response_metadata.get("finish_reason"),
             "latency_ms": round(latency_ms, 1),
+            **extra_trace,
         }
         return answer
+
+    def system_prompt(self) -> str:
+        """Prompt de sistema de las decisiones; es común a todos los agentes salvo lo que describe su memoria."""
+        return build_system_prompt(self.config.command_mode)
+
+    def probe_system_prompt(self) -> str:
+        """Prompt de sistema de los sondeos."""
+        return PROBE_SYSTEM_PROMPT
+
+    def _converse(
+        self, messages: list[BaseMessage], tools: list[BaseTool], final_tool: BaseTool
+    ) -> tuple[AIMessage, dict[str, Any], dict[str, Any]]:
+        """Obtiene la respuesta final del LLM a una decisión o sondeo; `final_tool` es la herramienta que la cierra.
+        Retorna esa respuesta, el uso de tokens y claves extra para la traza. Por defecto hace una sola llamada;
+        una memoria que el LLM consulta con herramientas lo sobrescribe con un bucle.
+        """
+        response, usage = self._invoke(messages, tools)
+        return response, usage, {}
 
     def tools(self) -> list[BaseTool]:
         """Herramientas que se le ofrecen al LLM; el ABM agregará las suyas."""

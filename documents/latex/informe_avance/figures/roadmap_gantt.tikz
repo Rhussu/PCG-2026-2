@@ -1,0 +1,53 @@
+% Diagrama de Roadmap y Cronograma de Sprints (PCG 2026-2)
+\begin{tikzpicture}[
+    scale=0.9, every node/.style={transform shape},
+    bar/.style={draw, rounded corners=2pt, minimum height=0.55cm, font=\scriptsize, align=center},
+    done_bar/.style={bar, fill=teal!30, draw=teal!80!black, font=\scriptsize\bfseries},
+    current_bar/.style={bar, fill=amber!40, draw=orange!90!black, font=\scriptsize\bfseries},
+    planned_bar/.style={bar, fill=blue!15, draw=blue!60!black},
+    milestone/.style={diamond, fill=red!70, draw=red!90!black, inner sep=2.5pt}
+]
+
+    % Eje temporal
+    \draw[->, >=stealth, line width=1pt] (0, 0) -- (14.5, 0) node[right, font=\footnotesize] {Tiempo (Semanas)};
+
+    % Ticks de fecha
+    \foreach \x/\txt in {
+        0.5/{31 Ago}, 2.5/{14 Sep}, 4.5/{28 Sep}, 6.5/{12 Oct},
+        8.5/{26 Oct}, 10.5/{09 Nov}, 12.5/{23 Nov}, 14.0/{07 Dic}
+    } {
+        \draw (\x, 0.1) -- (\x, -0.1) node[below, font=\tiny] {\txt};
+    }
+
+    % Sprints
+    % Sprint 1
+    \node[done_bar, minimum width=1.8cm] at (1.5, 0.7) {S1: E. Arte \& Setup (9p)};
+    % Sprint 2
+    \node[done_bar, minimum width=1.8cm] at (3.5, 1.4) {S2: Baselines Hist. \& RAG (9p)};
+    % Sprint 3
+    \node[current_bar, minimum width=1.8cm] at (5.5, 2.1) {S3: Dise{\~n}o Conceptual (4p)};
+    % Sprint 4
+    \node[current_bar, minimum width=1.8cm] at (7.5, 2.8) {S4: M{\'o}dulo ABM (13p)};
+    % Sprint 5
+    \node[planned_bar, minimum width=1.8cm] at (9.5, 3.5) {S5: Bucle LLM--ABM (13p)};
+    % Sprint 6
+    \node[planned_bar, minimum width=1.8cm] at (11.5, 4.2) {S6: M{\'e}tricas \& Exp. (13p)};
+    % Sprint 7
+    \node[planned_bar, minimum width=1.8cm] at (13.3, 4.9) {S7: Cierre \& Memoria (9p)};
+
+    % Línea divisoria del Hito Actual (22 Octubre 2026)
+    \draw[dashed, red!80!black, line width=1.2pt] (7.93, -0.4) -- (7.93, 5.5);
+    \node[milestone] (hito) at (7.93, 5.5) {};
+    \node[right=0.1cm of hito, font=\tiny\bfseries, text=red!85!black] {Hito Actual (22 Oct): Presentaci{\'o}n de Avances};
+
+    % Leyenda
+    \node[done_bar, minimum width=1.2cm, minimum height=0.4cm] at (2.0, -1.0) {};
+    \node[right, font=\tiny] at (2.7, -1.0) {Completado};
+    
+    \node[current_bar, minimum width=1.2cm, minimum height=0.4cm] at (6.0, -1.0) {};
+    \node[right, font=\tiny] at (6.7, -1.0) {En curso};
+
+    \node[planned_bar, minimum width=1.2cm, minimum height=0.4cm] at (10.0, -1.0) {};
+    \node[right, font=\tiny] at (10.7, -1.0) {Siguiente Fase (Planificado)};
+
+\end{tikzpicture}

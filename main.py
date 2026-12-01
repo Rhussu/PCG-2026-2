@@ -203,7 +203,7 @@ def main() -> int:
         "-a",
         type=str,
         default=None,
-        help="Sobrescribe el tipo de agente ('random', 'classic_memory', 'rag_memory').",
+        help="Sobrescribe el tipo de agente ('random', 'classic_memory', 'rag_memory', 'abm_memory').",
     )
     parser.add_argument(
         "--max-steps",

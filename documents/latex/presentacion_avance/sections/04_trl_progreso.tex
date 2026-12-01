@@ -1,0 +1,33 @@
+% 04_trl_progreso.tex
+
+\begin{frame}{Nivel de Madurez Tecnol{\'o}gica (Escala TRL Corfo)}
+\begin{center}
+    \resizebox{0.95\textwidth}{!}{
+        \input{../informe_avance/figures/trl_progression.tikz}
+    }
+\end{center}
+
+\vspace{0.1cm}
+\begin{columns}[T]
+    \begin{column}{0.33\textwidth}
+        \textbf{\color{orange!90!black} Entrada: TRL 2}
+        \scriptsize
+        \textit{Concepto Formulado:}\\
+        Formulaci{\'o}n conceptual de la memoria espacial ABM frente a la degradaci{\'o}n de contexto. Sin pruebas de validaci{\'o}n experimental inicial.
+    \end{column}
+    
+    \begin{column}{0.33\textwidth}
+        \textbf{\color{teal!90!black} Hito Actual: TRL 3}
+        \scriptsize
+        \textit{Prueba de Concepto Experimental:}\\
+        Validaci{\'o}n a nivel de componentes: sandbox TextWorld operativo, baselines RAG y cl{\'a}sico implementados, y m{\'o}dulos de inspecci{\'o}n de estado.
+    \end{column}
+    
+    \begin{column}{0.33\textwidth}
+        \textbf{\color{teal!90!black} Salida Proyectada: TRL 4}
+        \scriptsize
+        \textit{Tecnolog{\'\i}a Validada en Laboratorio:}\\
+        Sistema integrado en operaci{\'o}n: agente LLM acoplado al ABM en TextWorld, evaluado frente a las l{\'\i}neas base en tokens, latencia y consistencia espacial (sondeo, bucles y acciones inv{\'a}lidas).
+    \end{column}
+\end{columns}
+\end{frame}

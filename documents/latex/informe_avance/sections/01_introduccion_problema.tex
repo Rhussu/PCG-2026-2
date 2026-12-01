@@ -1,0 +1,79 @@
+\section{Contexto, Planteamiento del Problema y Objetivos}
+\label{sec:introduccion}
+
+\subsection{Contexto Operacional y Motivaci{\'o}n: ¿Por qu{\'e} surge este problema en el dominio espacial?}
+\label{subsec:contexto_origen}
+
+El contexto central en el que se sit{\'u}a esta investigaci{\'o}n corresponde al despliegue de agentes inteligentes en \textbf{entornos estructurados espacialmente}. Ya sea en la navegaci{\'o}n de mapas y laberintos discretos, la exploraci{\'o}n de grafos de habitaciones interconectadas (como en \textit{TextWorld} y entornos corporizados) o la manipulaci{\'o}n de objetos en interiores, el agente debe resolver de forma continua interrogantes espaciales fundamentales a lo largo del tiempo:
+\begin{enumerate}[label=\textbf{\alph*)}]
+    \item \textbf{Localizaci{\'o}n y orientaci{\'o}n propia:} Identificar en qu{\'e} celda, coordenada o recinto espec{\'\i}fico se encuentra situado en cada turno.
+    \item \textbf{Topolog{\'\i}a y adyacencia:} Distinguir qu{\'e} conexiones f{\'\i}sicas est{\'a}n abiertas hacia los puntos cardinales (norte, sur, este, oeste), qu{\'e} caminos representan callejones sin salida y qu{\'e} portales est{\'a}n bloqueados por obst{\'a}culos f{\'\i}sicos.
+    \item \textbf{Jerarqu{\'\i}a de contenci{\'o}n y distribuci{\'o}n de entidades:} Rastrear la ubicaci{\'o}n de los objetos dentro del espacio (e.g. la llave dentro de un caj{\'o}n cerrado, el caj{\'o}n ubicado en la cocina, la cocina conectada al pasillo este).
+    \item \textbf{Permanencia y mutabilidad espacial:} Preservar el estado de los objetos que quedan fuera del campo de observaci{\'o}n inmediato (\textit{object permanence}) y actualizar las relaciones espaciales cuando una entidad cambia de recinto tras una acci{\'o}n de traslado.
+\end{enumerate}
+
+Para resolver estas tareas de manera coherente, cualquier agente aut{\'o}nomo requiere mantener un \textbf{mapa cognitivo interno} que consolide la geometr{\'\i}a, la topolog{\'\i}a y el historial de exploraci{\'o}n (distinguiendo claramente entre zonas ya visitadas y regiones a{\'u}n inexploradas).
+
+\subsubsection{El Origen del Problema: La Ceguera Espacial Nativa del LLM}
+El problema surge debido a una incompatibilidad representacional insalvable entre el dominio espacial y la arquitectura del modelo de lenguaje:
+\begin{quote}
+\textit{Un LLM opera sobre secuencias unidimensionales de texto plano. No posee una estructura nativa bidimensional o tridimensional, carece de un sistema de coordenadas cartesianas y no cuenta con una matriz de adyacencia topol{\'o}gica.}
+\end{quote}
+
+En los sistemas biol{\'o}gicos, la navegaci{\'o}n espacial exitosa se sustenta en estructuras neuronales especializadas como el \textbf{complejo hipocampal-entorrinal}~\citep{einarsson2025mazeeval}. Las \textit{place cells} en el hipocampo codifican ubicaciones concretas en el entorno, mientras que las \textit{grid cells} en la corteza entorrinal generan un sistema m{\'e}trico peri{\'o}dico multi-escala que permite la integraci{\'o}n de trayectorias y previene de forma autom{\'a}tica la exploraci{\'o}n repetitiva en c{\'\i}rculos.
+
+Los modelos de lenguaje carecen por completo de un an{\'a}logo a este sustrato hipocampal. Para un LLM, ``estar en el s{\'o}tano'' o ``caminar hacia el este'' no son coordenadas f{\'\i}sicas integradas en un mapa, sino simples tokens ling{\"u}{\'\i}sticos que compiten por atenci{\'o}n en un prompt de entrada. Cuando se somete al agente a navegar o rastrear objetos en el espacio bas{\'a}ndose {\'u}nicamente en el texto del historial, la literatura reciente demuestra emp{\'\i}ricamente que el sistema colapsa:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Atrapamiento en Bucles Infinitos (100\% de fallas):} Como evidenci{\'o} el benchmark \textit{MazeEval}~\citep{einarsson2025mazeeval} en modelos de frontera (Claude Opus 4, Gemini 2.5 Pro, GPT-4o), el 100\% de los fracasos en navegaci{\'o}n por laberintos se debe a que el modelo revisita la misma celda m{\'a}s de 10 veces de forma circular. Pese a tener el historial completo de pasos en su contexto, el Transformer es incapaz de inferir qu{\'e} zonas ya recorri{\'o}, sufriendo una degradaci{\'o}n catastr{\'o}fica m{\'a}s all{\'a} de cuadr{\'\i}culas de $7\times 7$.
+    \item \textbf{Disonancia Espacio-Temporal Universal:} En el benchmark corporizado \textit{SpaMEM}~\citep{liao2026spamem}, se demostr{\'o} que mientras los LLMs pueden inferir el orden cronol{\'o}gico de eventos con relativa soltura ($t\text{IoU} \approx 0.52$--$0.65$), su seguimiento espacial de coordenadas f{\'\i}sicas es funcionalmente nulo ($\text{IoU} < 0.01$). El modelo recuerda \textit{cu{\'a}ndo} interactu{\'o} con un objeto, pero pierde completamente la noci{\'o}n de \textit{d{\'o}nde} se encuentra situado en el espacio.
+    \item \textbf{Secuestro Perceptual y Ruptura de Permanencia:} Al desplazarse a un nuevo espacio, los nuevos est{\'\i}mulos visuales o textuales capturan la atenci{\'o}n del modelo y sobreescriben activamente la memoria de los objetos dejados en habitaciones previas ($r = -0.48$ ante remociones en \textit{SpaMEM}), provocando que el agente alucine que los objetos ya no existen o que se han teletransportado.
+\end{itemize}
+Es precisamente en este punto donde la estrategia ingenua colisiona con las limitaciones representacionales del modelo, dando origen al problema central que aborda este proyecto.
+
+\subsection{Claridad del Problema: Saturaci{\'o}n de Contexto, Alucinaciones y L{\'\i}mites de RAG}
+\label{subsec:claridad_problema}
+
+El intento de suplir la falta de persistencia ontol{\'o}gica mediante la simple concatenaci{\'o}n lineal de observaciones y acciones pasadas genera tres fallas cr{\'\i}ticas:
+
+\subsubsection{1. El Fen{\'o}meno de \textit{Context Rot} y Colapso Atencional}
+A medida que el n{\'u}mero de interacciones se incrementa en horizontes extendidos ($t > 15$), la ventana de contexto se satura r{\'a}pidamente. Esto desencadena:
+\begin{enumerate}[label=\textbf{\alph*)}]
+    \item \textbf{Explosi{\'o}n computacional y latencia:} El costo de atenci{\'o}n escala con la longitud de la secuencia, elevando de forma insostenible el consumo de tokens y multiplicando la latencia de respuesta por turno, lo cual vuelve inviable la operaci{\'o}n interactiva en tiempo real.
+    \item \textbf{Degradaci{\'o}n de recuperaci{\'o}n (\textit{Lost in the Middle}):} Los mecanismos de autoatenci{\'o}n priorizan desproporcionadamente el inicio y el final de la secuencia, perdiendo la capacidad de rescatar informaci{\'o}n causal cr{\'\i}tica ubicada en las posiciones intermedias del historial~\citep{liu2024lost}.
+\end{enumerate}
+
+\subsubsection{2. Alucinaciones Espaciotemporales y Ruptura de Permanencia de Objetos}
+Al no poseer un anclaje f{\'\i}sico estructurado sobre el estado actual, el LLM alucina con frecuencia~\citep{valmeekam2023planning}. Esto se agrava por el fen{\'o}meno diagnosticado por~\citet{liao2026spamem} como \textit{Secuestro Perceptual} (\textit{Perceptual Hijacking}), donde la atenci{\'o}n a nuevos est{\'\i}mulos borra activamente la memoria de entidades removidas o ausentes ($r = -0.48$):
+\begin{itemize}
+    \item Cree tener en su inventario objetos que ya dej{\'o} atr{\'a}s o ignora que un contenedor fue vaciado.
+    \item Viola precondiciones b{\'a}sicas (por ejemplo, intentar extraer un objeto de un cofre cerrado con llave que a{\'u}n no ha sido abierto).
+    \item ``Teletransporta'' entidades entre habitaciones desconectadas topol{\'o}gicamente.
+    \item Asume que eventos que ocurrieron hace m{\'u}ltiples turnos siguen teniendo validez f{\'\i}sica inmediata.
+\end{itemize}
+
+\subsubsection{3. Insuficiencia Estructural del RAG Vectorial Convencional}
+Frente a la saturaci{\'o}n del contexto, la alternativa com{\'u}nmente empleada en la industria es la Generaci{\'o}n Aumentada por Recuperaci{\'o}n (\textit{Retrieval-Augmented Generation}, RAG)~\citep{lewis2020rag}. No obstante, en tareas secuenciales e interactivas el RAG vectorial resulta intr{\'\i}nsecamente deficiente:
+\begin{quote}
+\textit{RAG fragmenta el historial en fragmentos est{\'a}ticos (\textit{chunks}) e indexa {\'u}nicamente por similitud sem{\'a}ntica de coseno en un espacio vectorial continuo. Esto es completamente ciego a la causalidad temporal y al estado mutable del mundo.}
+\end{quote}
+Si en el paso $t_2$ el agente observa \textit{``La llave dorada est{\'a} sobre la mesa de la cocina''} y en el paso $t_{10}$ ejecuta \textit{``Tomas la llave dorada y la arrojas al pozo del patio''}, una b{\'u}squeda sem{\'a}ntica ante la pregunta \textit{``¿D{\'o}nde se encuentra la llave?''} recuperar{\'a} ambos fragmentos con puntuaciones de similitud casi id{\'e}nticas. El modelo carece de un operador l{\'o}gico o temporal para discernir cu{\'a}l informaci{\'o}n representa el presente f{\'\i}sico y cu{\'a}l corresponde al pasado superado, induciendo decisiones err{\'o}neas basadas en premisas anacr{\'o}nicas.
+
+\subsubsection{Relevancia Cient{\'\i}fica y Pr{\'a}ctica}
+Resolver este problema es indispensable para la viabilidad de la inteligencia artificial agentil. Separar el procesamiento ling{\"u}{\'\i}stico de alto nivel del mantenimiento determinista del estado permitir{\'a} construir agentes con garant{\'\i}as de consistencia espaciotemporal, costos de inferencia acotados y una dr{\'a}stica reducci{\'o}n de alucinaciones en entornos cr{\'\i}ticos.
+
+\subsection{Objetivos del Proyecto}
+\label{subsec:objetivos}
+
+Como respuesta a esta problem{\'a}tica, este Proyecto Computacional Guiado (PCG) formula e implementa una \textbf{memoria externa din{\'a}mica estructurada como una simulaci{\'o}n viva mediante Modelos Basados en Agentes (\textit{Agent-Based Models}, ABM)}~\citep{zarate2026propuesta}. En lugar de tratar la memoria como un dep{\'o}sito pasivo de texto o vectores, el ABM se desempe{\~n}a como un cerebro simulador dotado de reloj, reglas y din{\'a}mica causal propia.
+
+\begin{tcolorbox}[colback=udecblue!5!white,colframe=udecblue,title=\textbf{Objetivo General}]
+Formular, implementar y evaluar emp{\'\i}ricamente una arquitectura de memoria externa din{\'a}mica para agentes LLM estructurada como una simulaci{\'o}n viva basada en ABM, validando en el sandbox interactivo \textit{TextWorld} la preservaci{\'o}n de la consistencia espaciotemporal, la reducci{\'o}n cuantitativa de alucinaciones y la optimizaci{\'o}n del consumo de tokens y latencia frente a l{\'\i}neas base convencionales de memoria acumulada y RAG vectorial.
+\end{tcolorbox}
+
+\subsubsection{Objetivos Espec{\'\i}ficos}
+\begin{enumerate}[label=\textbf{OE\arabic*.}]
+    \item \textbf{Investigaci{\'o}n y Caracterizaci{\'o}n del Estado del Arte:} Sistematizar la literatura cient{\'\i}fica reciente sobre modelos de mundo y acoplamiento entre LLMs y simulaciones, formulando una taxonom{\'\i}a representacional que fundamente te{\'o}ricamente el desacoplamiento de estado.
+    \item \textbf{Dise{\~n}o e Implementaci{\'o}n del Cerebro ABM:} Desarrollar la arquitectura de software del simulador ABM en memoria viva, dot{\'a}ndolo de modelado de entidades, conectividad espacial, reloj temporal interno y reglas de transici{\'o}n aut{\'o}noma de eventos.
+    \item \textbf{Protocolos de Interacci{\'o}n y Consulta Bidireccional:} Establecer mecanismos de comunicaci{\'o}n eficientes por turnos que permitan al agente LLM consultar el estado sintetizado del ABM (\textit{state queries}) sin inflar su ventana de contexto y actualizar el simulador mediante acciones validadas.
+    \item \textbf{Evaluaci{\'o}n Emp{\'\i}rica y An{\'a}lisis Cr{\'\i}tico de Rendimiento:} Construir una suite de experimentaci{\'o}n estandarizada sobre \textit{TextWorld} con ejecuci{\'o}n visual y por consola \textit{headless}, midiendo y comparando perfiles de velocidad, gasto de tokens, tasa de {\'e}xito en misiones y precisi{\'o}n en la reducci{\'o}n de alucinaciones frente a los agentes de l{\'\i}nea base.
+\end{enumerate}

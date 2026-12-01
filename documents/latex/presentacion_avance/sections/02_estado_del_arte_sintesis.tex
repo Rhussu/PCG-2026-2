@@ -1,0 +1,133 @@
+% 02_estado_del_arte_sintesis.tex
+
+\begin{frame}{Estado del Arte: Revisi{\'o}n Sistem{\'a}tica (102 Estudios)}
+\begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+        \textbf{Revisi{\'o}n Sistem{\'a}tica de Literatura (Dr. Pedro Pinacho D.)}
+        \begin{itemize}
+            \item S{\'\i}ntesis amplia y rigurosa basada en metodolog{\'\i}a PRISMA (periodo 2018--2026).
+            \item Corpus analizado de \textbf{m{\'a}s de 1,000 registros}, consolidando \textbf{102 estudios} a texto completo.
+            \item Dominios: juegos de texto interactivo, rob{\'o}tica, simulaci{\'o}n de agentes y modelos de mundo.
+            \item \textbf{Hallazgo principal:} Delegar el estado a un modelo externo mejora el {\'e}xito de tareas frente a un LLM con solo contexto: mediana de mejora relativa \textbf{+25\% a +50\%}.
+        \end{itemize}
+    \end{column}
+    
+    \begin{column}{0.42\textwidth}
+        \begin{block}{Principio de Acoplamiento}
+            Las mayores ganancias no provienen de agrandar el prompt con m{\'a}s texto, sino de un \textbf{acoplamiento bidireccional}:
+            \begin{itemize}
+                \item Memoria espacial persistente paso a paso.
+                \item Verificaci{\'o}n determinista de reglas f{\'\i}sicas.
+                \item Prevenci{\'o}n activa de alucinaciones.
+            \end{itemize}
+        \end{block}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Taxonom{\'\i}a de 4 Niveles de Representaci{\'o}n de Estado}
+\vspace{-0.2cm}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{p{2.6cm}p{3.2cm}Xp{2.3cm}}
+\toprule
+\textbf{Nivel} & \textbf{Mecanismo} & \textbf{Comportamiento / Limitaci{\'o}n} & \textbf{Referencia} \\
+\midrule
+\textbf{1. Memoria Textual} & Res{\'u}menes y reflexiones en lenguaje natural & Satura el contexto con texto libre; no valida reglas f{\'\i}sicas ni topolog{\'\i}a & \textit{Generative Agents} (Park et al., 2023) \\
+\addlinespace
+\textbf{2. Estado Estructurado} & Tablas de variables, vectores y ranuras (\textit{slots}) & Rastrea variables expl{\'\i}citas; pero no modela relaciones espaciales complejas & \textit{Hude{\v{c}}ek} (2023), \textit{Mind2Web} \\
+\addlinespace
+\textbf{3. Modelos Simb{\'o}licos} & Planificaci{\'o}n formal (PDDL, grafos de escena) & {\'O}ptimo si el mundo est{\'a} completamente definido; alta rigidez ante lenguaje libre & \textit{SayPlan} (2023), \textit{ProgPrompt} \\
+\addlinespace
+\textbf{4. Simulaciones Ejecutables} & Simuladores, motores de f{\'\i}sica y gemelos digitales que mantienen el estado & Separan el razonamiento de la transici{\'o}n de estado y validan acciones; dependen de la fidelidad del simulador & Maranto (KSP), gemelos digitales. \textbf{Aqu{\'\i} se ubica nuestra propuesta (ABM)} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\vspace{-0.2cm}
+\begin{center}
+    \tiny \textit{Taxonom{\'\i}a consolidada a partir de la revisi{\'o}n sistem{\'a}tica de 102 estudios provista por el profesor gu{\'\i}a.}
+\end{center}
+\end{frame}
+
+\begin{frame}{Trabajos Fundacionales: Generative Agents, ALFWorld, GATA y LLM-DP}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \begin{block}{\textbf{Generative Agents} (Park et al., UIST 2023)}
+            \small
+            \begin{itemize}
+                \item \textbf{Art{\'\i}culo {\'I}cono:} Simula 25 agentes en un entorno interactivo (\textit{Smallville}) con memoria reflexiva y planificaci{\'o}n.
+                \item \textbf{L{\'\i}mite de fondo:} Al basar su memoria solo en texto recuperado, no valida reglas espaciales r{\'\i}gidas ni previene alucinaciones f{\'\i}sicas a largo plazo.
+            \end{itemize}
+        \end{block}
+    \end{column}
+    
+    \begin{column}{0.5\textwidth}
+        \begin{block}{\textbf{ALFWorld} (2021), \textbf{GATA} (2020) y \textbf{LLM-DP} (2023)}
+            \small
+            \begin{itemize}
+                \item \textbf{ALFWorld (ICLR 2021):} Demuestra que \textit{TextWorld} permite evaluar con rigor el razonamiento y planificaci{\'o}n de tareas l{\'o}gicas en lenguaje natural.
+                \item \textbf{GATA (NeurIPS 2020):} Un agente de refuerzo construye y actualiza un grafo de creencias del mundo mientras juega en \textit{TextWorld}; supera en 24,2\% a los agentes de solo texto.
+                \item \textbf{LLM-DP (2023):} Demuestra que separar el agente que razona de un m{\'o}dulo formal de estado (\textit{belief state}) evita acumular errores en tareas largas.
+            \end{itemize}
+        \end{block}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Nuevas Evidencias Clave: MazeEval y SpaMEM (2025--2026)}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \begin{block}{\textbf{MazeEval} (Einarsson, 2025)}
+            \small
+            \textbf{Diagn{\'o}stico: Atrapamiento C{\'\i}clico}
+            \begin{itemize}
+                \item Eval{\'u}a la navegaci{\'o}n paso a paso de 8 LLMs en laberintos, usando solo coordenadas y distancia a las paredes.
+                \item Fuera de O3, los modelos colapsan sobre $9 \times 9$, y el \textbf{100\% de sus fallas} ocurre por quedar atrapados en bucles (visitar la misma celda $\ge 10$ veces).
+                \item \textbf{Implicancia:} Tener el historial del recorrido no evita la desorientaci{\'o}n; esto motiva una memoria espacial externa expl{\'\i}cita (los autores proponen m{\'o}dulos inspirados en el hipocampo).
+            \end{itemize}
+        \end{block}
+    \end{column}
+    
+    \begin{column}{0.5\textwidth}
+        \begin{block}{\textbf{SpaMEM} (Liao et al., 2026)}
+            \small
+            \textbf{Diagn{\'o}stico: P{\'e}rdida de Coherencia Espacial}
+            \begin{itemize}
+                \item \textbf{Dependencia de andamiaje simb{\'o}lico:} Los modelos multimodales llevan bien la cuenta del estado cuando reciben un registro textual, pero su memoria colapsa cuando deben sostenerla por s{\'\i} mismos.
+                \item \textbf{Disonancia espacio-temporal:} Conservan el orden de los eventos, pero no la ubicaci{\'o}n de los objetos tras cambios en la escena.
+                \item \textbf{Implicancia:} Un andamiaje simb{\'o}lico externo y persistente, como el ABM, ataca justamente esa debilidad.
+            \end{itemize}
+        \end{block}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Trabajo M{\'a}s Cercano: AriGraph (Anokhin et al., IJCAI 2025)}
+\begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+        \begin{block}{\textbf{Qu{\'e} es y qu{\'e} logra}}
+            \footnotesize
+            \begin{itemize}
+                \item \textbf{Qu{\'e} es:} un agente LLM que, mientras explora \textit{TextWorld}, construye un grafo de conocimiento con memoria sem{\'a}ntica (tripletas como ``cocina, al este de, pasillo'') y epis{\'o}dica (observaciones pasadas).
+                \item \textbf{Resultados (GPT-4):} puntaje normalizado de 1,0 en \textit{Treasure Hunt} y \textit{Cooking} y 0,79 en \textit{Cleaning}; historial completo, resumen y RAG no superan 0,52.
+                \item \textbf{Con LLaMA-3-70B} cae a 0,47 / 0,67 / 0,50: el aporte de la memoria depende del modelo.
+                \item \textbf{Conclusi{\'o}n:} una memoria estructurada supera a historial, resumen y RAG en juegos de texto de horizonte largo. No midieron la calidad del grafo.
+            \end{itemize}
+        \end{block}
+    \end{column}
+
+    \begin{column}{0.5\textwidth}
+        \begin{block}{\textbf{Diferencias con nuestra propuesta}}
+            \footnotesize
+            \begin{itemize}
+                \item \textbf{Taxonom{\'\i}a:} AriGraph es nivel 3 (grafo simb{\'o}lico actualizado con las observaciones); nuestro ABM apunta al nivel 4 (modelo ejecutable con reglas).
+                \item \textbf{Reglas:} AriGraph no impone reglas de consistencia; el LLM decide qu{\'e} hechos quedaron obsoletos. El ABM tendr{\'a} reglas deterministas (salidas bidireccionales, un objeto tomado viaja con el jugador, una sola ubicaci{\'o}n por objeto) y rechazar{\'a} escrituras contradictorias.
+                \item \textbf{Representaci{\'o}n:} tripletas gen{\'e}ricas frente a un esquema espacial expl{\'\i}cito (salas, salidas, objetos, contenedores y jugador).
+                \item \textbf{Objetivo:} un grafo representativo frente a un \textbf{gemelo subjetivo}: el mundo tal como el agente lo percibi{\'o}.
+                \item \textbf{Evaluaci{\'o}n:} {\'e}xito en la tarea frente a, adem{\'a}s, sondeos de consistencia, bucles y acciones inv{\'a}lidas, con LLMs locales de distinto tama{\~n}o.
+            \end{itemize}
+        \end{block}
+    \end{column}
+\end{columns}
+\end{frame}

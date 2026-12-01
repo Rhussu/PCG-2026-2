@@ -1,0 +1,46 @@
+% Diagrama de progresión de niveles TRL (Technology Readiness Levels)
+\begin{tikzpicture}[
+    scale=0.95, every node/.style={transform shape},
+    box/.style={draw, rounded corners=3pt, minimum width=2.4cm, minimum height=1.0cm, align=center, font=\scriptsize},
+    active_entry/.style={box, fill=amber!20, draw=orange!80!black, line width=1.2pt},
+    active_target/.style={box, fill=teal!20, draw=teal!80!black, line width=1.4pt},
+    inactive/.style={box, fill=gray!10, draw=gray!40, text=gray!60},
+    arrow/.style={->, >=stealth, line width=1pt, gray!60}
+]
+
+    % Niveles TRL 1 a 9
+    \node[inactive] (trl1) at (0,0) {\textbf{TRL 1}\\Principios\\B{\'a}sicos};
+    \node[active_entry] (trl2) at (2.6,0) {\textbf{TRL 2}\\Concepto\\Formulado};
+    \node[active_target] (trl3) at (5.2,0) {\textbf{TRL 3}\\Prueba de\\Concepto};
+    \node[active_target] (trl4) at (7.8,0) {\textbf{TRL 4}\\Validaci{\'o}n en\\Laboratorio};
+    \node[inactive] (trl5) at (10.4,0) {\textbf{TRL 5}\\Entorno\\Relevante};
+    \node[inactive] (trl6) at (13.0,0) {\textbf{TRL 6+}\\Demostraci{\'o}n /\\Comercial};
+
+    \draw[arrow] (trl1) -- (trl2);
+    \draw[arrow, color=orange!80!black, line width=1.5pt] (trl2) -- (trl3);
+    \draw[arrow, color=teal!80!black, line width=1.5pt] (trl3) -- (trl4);
+    \draw[arrow] (trl4) -- (trl5);
+    \draw[arrow] (trl5) -- (trl6);
+
+    % Callouts / Anotaciones
+    \node[above=0.6cm of trl2, align=center, font=\footnotesize, text=orange!90!black] (callout_entry) {
+        \textbf{Entrada (Postulaci{\'o}n)}\\
+        Hip{\'o}tesis de memoria viva ABM\\
+        y dise{\~n}o conceptual
+    };
+    \draw[->, >=latex, color=orange!80!black, line width=1pt] (callout_entry) -- (trl2);
+
+    \node[above=0.6cm of $(trl3)!0.5!(trl4)$, align=center, font=\footnotesize, text=teal!90!black] (callout_target) {
+        \textbf{Objetivo Final (T{\'e}rmino PCG)}\\
+        Integraci{\'o}n completa y evaluaci{\'o}n emp{\'\i}rica\\
+        en sandbox TextWorld (Motor de pruebas)
+    };
+    \draw[->, >=latex, color=teal!80!black, line width=1pt] (callout_target) -- (trl3.north);
+    \draw[->, >=latex, color=teal!80!black, line width=1pt] (callout_target) -- (trl4.north);
+
+    % Fondo de agrupamiento para fase académica
+    \begin{scope}[on background layer]
+        \node[draw=teal!50, dashed, fill=teal!5, rounded corners=6pt, fit=(trl2) (trl3) (trl4) (callout_entry) (callout_target), inner sep=6pt] {};
+    \end{scope}
+
+\end{tikzpicture}

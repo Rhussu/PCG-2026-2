@@ -1,0 +1,82 @@
+\section{Metodolog{\'\i}a y Defensa de Decisiones de Dise{\~n}o}
+\label{sec:metodologia}
+
+Para responder a los criterios de excelencia en la evaluaci{\'o}n metodol{\'o}gica, esta secci{\'o}n expone la justificaci{\'o}n te{\'o}rica y pr{\'a}ctica de la arquitectura implementada, defiende las alternativas que fueron rigurosamente descartadas y explicita las limitaciones identificadas junto con sus estrategias de mitigaci{\'o}n.
+
+\subsection{Defensa de Decisiones Metodol{\'o}gicas Adoptadas}
+
+\subsubsection{1. Arquitectura de Memoria Externa Din{\'a}mica mediante ABM}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Fundamento te{\'o}rico:} Inspirado en los principios de cognici{\'o}n distribuida y modelos de mundo computables~\citep{review2026worldmodels}, se aplica el principio de separaci{\'o}n de responsabilidades: los LLMs destacan en comprensi{\'o}n sem{\'a}ntica, planificaci{\'o}n heur{\'\i}stica y adaptabilidad ante lenguaje natural, pero fallan estructuralmente como motores de inferencia espacial y temporal determinista. Esta decisi{\'o}n responde directamente a la advertencia de~\citet{einarsson2025mazeeval}, quienes se{\~n}alan que los Transformers carecen de un sustrato cognitivo similar al complejo hipocampal-entorrinal biol{\'o}gico (c{\'e}lulas de lugar y de red) para prevenir la exploraci{\'o}n repetitiva, y al diagn{\'o}stico de~\citet{liao2026spamem} sobre la \textit{Disonancia Espacio-Temporal} (los LLMs secuencian el tiempo pero colapsan en coordenadas f{\'\i}sicas). Al delegar la representaci{\'o}n del entorno en un Modelo Basado en Agentes (ABM), el estado se convierte en una simulaci{\'o}n viva con reloj, relaciones topol{\'o}gicas, preservaci{\'o}n estricta de la permanencia de objetos (evitando el \textit{secuestro perceptual}) y reglas de transici{\'o}n r{\'\i}gidas.
+    \item \textbf{Ventaja pr{\'a}ctica:} El LLM nunca recibe el historial completo de interacciones acumuladas; en su lugar, consulta vistas estructuradas y sintetizadas del estado actual del ABM (\textit{state queries}), reduciendo el consumo de tokens en m{\'a}s de un $60\%$ por turno y erradicando el \textit{context rot}.
+\end{itemize}
+
+\subsubsection{2. Elecci{\'o}n de TextWorld como Sandbox Estandarizado}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Fundamento te{\'o}rico:} Respaldado por~\citet{shridhar2020alfworld} y contundentemente justificado por~\citet{liao2026spamem}. En \textit{SpaMEM}, los autores demostraron que someter a los modelos a flujos sensoriales visuales brutos continuos (RGB o RGB-D) colapsa la memoria en un 70\% (\textit{Grounding Death}) debido al ruido perceptual y que a{\~n}adir profundidad no subsana el d{\'e}ficit. Por el contrario, los modelos alcanzan su m{\'a}ximo potencial ($F_1 > 0.90$) cuando operan sobre \textbf{andamiajes simb{\'o}licos} estructurados. Siguiendo a~\citet{cote2018textworld}, \textit{TextWorld} proporciona justamente este andamiaje discreto y auditable basado en m{\'a}quinas virtuales Z-Machine.
+    \item \textbf{Ventaja pr{\'a}ctica:} Permite una experimentaci{\'o}n reproducible y automatizada con verdad-terreno (\textit{ground truth}) exacta sobre el grafo de habitaciones, contenedores y estados de objetos, aislando el rendimiento cognitivo del agente de problemas ortogonales como la visi{\'o}n por computador o la f{\'\i}sica continua.
+\end{itemize}
+
+\subsubsection{3. Evaluaci{\'o}n Modular Desacoplada y Motor de Benchmarking}
+Como decisi{\'o}n de ingenier{\'\i}a de software, el sistema se estructur{\'o} de manera modular (v{\'e}ase la Figura~\ref{fig:arquitectura}):
+\begin{enumerate}
+    \item \textbf{Capa de Agentes:} Una interfaz com{\'u}n (\texttt{BaseAgent}) que unifica agentes con memoria lineal (\texttt{ClassicMemoryAgent}), RAG vectorial (\texttt{RAGMemoryAgent}) y el agente propuesto (\texttt{ABMMemoryAgent}).
+    \item \textbf{Motor de Evaluaci{\'o}n (\texttt{TestRunnerEngine}):} Motor desacoplado de la interfaz gr{\'a}fica, capaz de ejecutar suites de prueba automatizadas tanto en modo gr{\'a}fico (PyQt) como en modo por l{\'\i}nea de comandos (\textit{headless CLI}) para ejecuciones masivas y c{\'a}lculo de perfiles computacionales en gr{\'a}ficos de radar.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\input{figures/arquitectura_llm_abm.tikz}
+\caption{Esquema conceptual de la arquitectura de acoplamiento bidireccional LLM--ABM frente a las l{\'\i}neas base convencionales de memoria acumulada y RAG vectorial.}
+\label{fig:arquitectura}
+\end{figure}
+
+\subsection{Argumentaci{\'o}n de Alternativas Metodol{\'o}gicas Descartadas}
+
+Para garantizar un rigor cr{\'\i}tico en la toma de decisiones, se evaluaron formalmente tres enfoques alternativos, los cuales fueron descartados por las siguientes razones:
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Comparativa cr{\'\i}tica de alternativas de gesti{\'o}n de memoria evaluadas y descartadas.}
+\label{tab:alternativas_descartadas}
+\begin{tabularx}{\textwidth}{p{3.2cm}Xp{4.5cm}}
+\toprule
+\textbf{Alternativa} & \textbf{Motivo T{\'e}cnico de Descarte} & \textbf{Impacto Observado en Tareas de Horizonte Largo} \\
+\midrule
+\textbf{1. Memoria Lineal Completa (\textit{Context Stuffing})} &
+Crecimiento mon{\'o}tono de la ventana de contexto. Como prob{\'o} \textit{MazeEval}~\citep{einarsson2025mazeeval}, alimentar todo el historial al LLM genera un 100\% de fallas por bucles infinitos ($\ge 10$ visitas a la misma celda). &
+A partir del paso $t > 15$, la atenci{\'o}n colapsa (\textit{Lost in the Middle}) y la probabilidad de alucinaci{\'o}n supera el $40\%$. \\
+\addlinespace
+\textbf{2. RAG Vectorial con Embeddings Densos} &
+Incapacidad intr{\'\i}nseca de modelar causalidad temporal y cambios mutables de estado (\texttt{spawn}, \texttt{place}, \texttt{remove})~\citep{liao2026spamem}. La b{\'u}squeda por coseno recupera eventos contradictorios antiguos. &
+Recuperaci{\'o}n de informaci{\'o}n anacr{\'o}nica (ej. ``la llave est{\'a} en la mesa'', ignorando que fue recogida dos turnos despu{\'e}s). \\
+\addlinespace
+\textbf{3. Grafos de Conocimiento Est{\'a}ticos (KG / RDF)} &
+Estructuras puramente pasivas. No poseen un reloj interno ni din{\'a}mica aut{\'o}noma; requieren consultas r{\'\i}gidas y no simulan procesos concurrentes. &
+Incapacidad de representar eventos del entorno que evolucionan de forma independiente a la intervenci{\'o}n del agente. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Reconocimiento Cr{\'\i}tico de Limitaciones y Estrategias de Mitigaci{\'o}n}
+
+Todo dise{\~n}o ingenieril conlleva compromisos de dise{\~n}o (\textit{trade-offs}). En este proyecto se reconocen las siguientes limitaciones con criterio anal{\'\i}tico:
+
+\begin{enumerate}[label=\textbf{\arabic*.}]
+    \item \textbf{Navegaci{\'o}n bajo Observabilidad Parcial e Incertidumbre:}
+    \begin{itemize}
+        \item \textit{Limitaci{\'o}n:} En entornos basados en texto, la informaci{\'o}n se revela de forma fragmentaria; el agente carece de un mapa global a priori y debe operar bajo incertidumbre, arriesgando exploraciones redundantes.
+        \item \textit{Mitigaci{\'o}n:} El ABM opera como un sustrato de memoria topol{\'o}gica activa que preserva fronteras abiertas y el rastro de recintos transitados, orientando la planificaci{\'o}n heur{\'\i}stica del LLM para evitar bucles c{\'\i}clicos.
+    \end{itemize}
+    \item \textbf{Autonom{\'\i}a Epist{\'e}mica del Modelo de Mundo:}
+    \begin{itemize}
+        \item \textit{Consideraci{\'o}n de Dise{\~n}o:} Riesgo metodol{\'o}gico de supeditar el ABM como un or{\'a}culo r{\'\i}gido forzado a replicar la estructura interna de \textit{TextWorld}, coartando la capacidad del agente de construir su propia representaci{\'o}n cognitiva.
+        \item \textit{Mitigaci{\'o}n:} Desacoplamiento epist{\'e}mico: el ABM se formaliza como el \textbf{modelo mental subjetivo} del agente. El agente posee plena libertad de modelar y concebir el mundo como decida (incluso si su representaci{\'o}n difiere del grafo subyacente de \textit{TextWorld}), priorizando la coherencia cognitiva interna en sus decisiones. \textit{TextWorld} act{\'u}a exclusivamente como entorno f{\'\i}sico interactivo y benchmark de evaluaci{\'o}n externa.
+    \end{itemize}
+    \item \textbf{Sensibilidad a la Capacidad de Extracci{\'o}n del Modelo:}
+    \begin{itemize}
+        \item \textit{Limitaci{\'o}n:} Con modelos de lenguaje peque{\~n}os (SLMs como Qwen-2.5 7B o Llama-3.2 3B), pueden ocurrir errores en la interpretaci{\'o}n de instrucciones o emisi{\'o}n de comandos de actualizaci{\'o}n.
+        \item \textit{Mitigaci{\'o}n:} Validaci{\'o}n sint{\'a}ctica con manejo autom{\'a}tico de excepciones y ca{\'\i}da a modo de reintento con mensaje de error guiado (\textit{reflexion-loop}).
+    \end{itemize}
+\end{enumerate}

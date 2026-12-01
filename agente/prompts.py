@@ -81,6 +81,28 @@ RULES:
 """
 
 
+# Bloque que solo tiene el agente ABM: describe su memoria y exige mantenerla, sin consejos de estrategia para jugar.
+# Es la única diferencia de prompt entre los agentes (ver documents/diseno_abm.md).
+ABM_DECISION_BLOCK = """
+YOUR MEMORY SYSTEM:
+MEMORY shows a map that only you maintain: your goal, what you carry, your current room, the rooms next to it and your most recent turns. It contains only what you write with these tools. Nothing is recorded automatically, not even your own moves.
+- To write: move_player, set_exit, place_object, set_goal.
+- To look up what MEMORY does not show: lookup, path_to.
+You must keep the map up to date: every turn, before `execute_action`, write what CURRENT OBSERVATION shows that MEMORY does not have yet (your room, its exits and the objects you see).
+You can call these tools during up to {memory_rounds} rounds, and you see each result before continuing. They do not use a game turn. A result starting with ERROR means nothing was written, and it explains why. `execute_action` ends your turn.
+"""
+
+ABM_PROBE_BLOCK = """
+YOUR MEMORY SYSTEM:
+MEMORY shows a map that you maintained during the game. To look up what it does not show, you can call lookup and path_to during up to {memory_rounds} rounds before `answer_question`.
+"""
+
+
+def build_abm_prompt(base_prompt: str, block: str, max_tool_rounds: int) -> str:
+    """Agrega al prompt común el bloque del ABM. La última ronda de cada turno solo admite la herramienta final."""
+    return base_prompt + block.format(memory_rounds=max(0, max_tool_rounds - 1))
+
+
 def build_probe_message(memory_context: str, observation: str, question: str) -> str:
     """Arma el mensaje de un sondeo: memoria, observación actual y la pregunta."""
     return (
