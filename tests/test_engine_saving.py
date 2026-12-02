@@ -7,6 +7,9 @@ import experiments.engine as engine_module
 from agente.config import AgentConfig
 from agente.random_agent import RandomAgent
 
+# Compilan o juegan partidas de TextWorld
+pytestmark = pytest.mark.textworld
+
 GAME_FILE = os.path.abspath("tw/custom_world.z8")
 
 

@@ -170,6 +170,10 @@ def run_report_cli(argv: list[str]) -> int:
 
 
 def main() -> int:
+    # La consola de Windows usa cp1252 por defecto: sin esto, ✓, → o · rompen la salida
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) > 1 and sys.argv[1] == "tui":
         from tui.app import run
 
@@ -180,6 +184,10 @@ def main() -> int:
         return run_matrix_cli(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "stats":
         return run_stats_cli(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "llm":
+        from agente.llm_check import run as run_llm
+
+        return run_llm(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "colony":
         from colony.cli import run as run_colony
 

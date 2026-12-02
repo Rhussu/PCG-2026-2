@@ -1,0 +1,12 @@
+# Lo necesario para correr la Colonia Ares en local (Windows, macOS o Linux), sin TextWorld.
+# TextWorld y Jericho solo funcionan en Linux: para eso está requirements.txt.
+#   uv venv --python 3.12 venv
+#   uv pip install --python venv -r requirements-colony.txt
+mesa[rec]==3.5.4
+networkx==3.6.1
+numpy==2.5.2
+langchain-core==1.6.5
+langchain-openai==1.6.6
+openai==3.20.0
+python-dotenv==1.2.3
+pytest==9.1.1

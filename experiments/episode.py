@@ -5,9 +5,6 @@ import random
 from collections.abc import Callable
 from typing import Any
 
-from textworld import EnvInfos
-import textworld.gym
-
 from agente.base import BaseAgent
 from controllers.graph_controller import GraphController
 from experiments.probes import PerceptionTracker, generate_probes, player_room, score_probe
@@ -19,18 +16,15 @@ from experiments.traces import storable_trace  # noqa: F401  (se reexporta: los 
 AGENT_INFO_KEYS = ("admissible_commands", "verbs", "command_templates", "objective")
 
 # Infos que se le piden al entorno: las del agente más las del mapa, las métricas y el resultado
-ENV_INFOS = EnvInfos(
-    admissible_commands=True,
-    verbs=True,
-    command_templates=True,
-    objective=True,
-    location=True,
-    facts=True,
-    won=True,
-    lost=True,
-    score=True,
-    max_score=True,
-)
+ENV_INFO_KEYS = ("admissible_commands", "verbs", "command_templates", "objective", "location", "facts", "won",
+                 "lost", "score", "max_score")
+
+
+def env_infos():
+    """EnvInfos de TextWorld (import diferido: TextWorld solo existe en Linux)."""
+    from textworld import EnvInfos
+
+    return EnvInfos(**{key: True for key in ENV_INFO_KEYS})
 
 
 def clean_observation(obs: str) -> str:
@@ -65,7 +59,9 @@ class Episode:
         self.game_file = game_file
         self.max_steps = int(max_steps)
         self.graph = graph_controller or GraphController()
-        env_id = textworld.gym.register_game(game_file, max_episode_steps=self.max_steps, request_infos=ENV_INFOS)
+        import textworld.gym
+
+        env_id = textworld.gym.register_game(game_file, max_episode_steps=self.max_steps, request_infos=env_infos())
         self.env = textworld.gym.make(env_id)
 
         self.observation: str = ""

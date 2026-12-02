@@ -1,54 +1,63 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
 from dotenv import load_dotenv
 
+from agente.llm_profiles import NO_KEY
+
 # Cargar automáticamente variables de entorno desde .env si existe
 load_dotenv()
 
 
+# Variables de conexión que ya no se usan: la conexión sale del perfil (llm_profiles.json)
+_LEGACY_CONNECTION_ENV = ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "EMBEDDING_BASE_URL", "EMBEDDING_MODEL",
+                          "EMBEDDING_API_KEY")
+_warned_legacy = False
+
+# Parámetros del request: (variable de entorno, conversión, valor por defecto). Precedencia: valor explícito >
+# perfil > variable de entorno > defecto. Muestreo recomendado por Qwen con thinking (decodificación casi greedy
+# provoca repeticiones); top_k no se manda: queda el del modelo en Ollama (20 en qwen3).
+_REQUEST_PARAMS: dict[str, tuple[str, type, Any]] = {
+    "temperature": ("LLM_TEMPERATURE", float, 0.6),
+    "top_p": ("LLM_TOP_P", float, 0.95),
+    "max_tokens": ("LLM_MAX_TOKENS", int, 8192),
+    "request_timeout": ("LLM_REQUEST_TIMEOUT", float, 300.0),
+}
+
+
+def _warn_legacy_env() -> None:
+    global _warned_legacy
+    legacy = [name for name in _LEGACY_CONNECTION_ENV if os.getenv(name)]
+    if legacy and not _warned_legacy:
+        _warned_legacy = True
+        print(f"[aviso] Se ignoran {', '.join(legacy)} del entorno: la conexión sale del perfil de LLM "
+              "(LLM_PROFILE o --llm; ver llm_profiles.json).", file=sys.stderr)
+
+
 @dataclass
 class AgentConfig:
-    """Configuración global para agentes LLM y memoria, adaptado para servidor local 2x RTX 4090."""
+    """Configuración de los agentes. La conexión al LLM sale de un perfil de `llm_profiles.json` (una API
+    compatible con OpenAI); un valor explícito (de una config o de la CLI) tiene prioridad sobre el perfil.
+    """
 
-    # Conexión LLM (Ollama / vLLM con OpenAI Compatible API en 2x RTX 4090)
-    llm_base_url: str = field(
-        default_factory=lambda: os.getenv("LLM_BASE_URL", "http://localhost:11434/v1")
-    )
-    llm_api_key: str = field(
-        default_factory=lambda: os.getenv("LLM_API_KEY", "EMPTY")
-    )
-    llm_model: str = field(
-        default_factory=lambda: os.getenv("LLM_MODEL", "qwen3:32b")
-    )
-    # Muestreo recomendado por Qwen con thinking (decodificación casi greedy provoca repeticiones);
-    # top_k no se manda: queda el del modelo en Ollama (20 en qwen3)
-    temperature: float = field(
-        default_factory=lambda: float(os.getenv("LLM_TEMPERATURE", "0.6"))
-    )
-    top_p: float = field(
-        default_factory=lambda: float(os.getenv("LLM_TOP_P", "0.95"))
-    )
-    max_tokens: int = field(
-        default_factory=lambda: int(os.getenv("LLM_MAX_TOKENS", "8192"))
-    )
-    request_timeout: float = field(
-        default_factory=lambda: float(os.getenv("LLM_REQUEST_TIMEOUT", "300.0"))
-    )
+    # Perfil de LLM; None = LLM_PROFILE del entorno o el por defecto del archivo
+    llm_profile: str | None = field(default_factory=lambda: os.getenv("LLM_PROFILE") or None)
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_model: str | None = None
+    temperature: float | None = None
+    top_p: float | None = None
+    max_tokens: int | None = None
+    request_timeout: float | None = None
 
-    # Conexión Embeddings para RAG
-    embedding_base_url: str = field(
-        default_factory=lambda: os.getenv("EMBEDDING_BASE_URL", "http://localhost:11434/v1")
-    )
-    embedding_api_key: str = field(
-        default_factory=lambda: os.getenv("EMBEDDING_API_KEY", "EMPTY")
-    )
-    embedding_model: str = field(
-        default_factory=lambda: os.getenv("EMBEDDING_MODEL", "pcg-bge-m3")
-    )
+    # Embeddings (solo el RAG); por defecto, los del perfil
+    embedding_base_url: str | None = None
+    embedding_api_key: str | None = None
+    embedding_model: str | None = None
 
     # Modo de comandos: "admissible" (lista de comandos válidos) o "free_guided" (texto libre con verbos y plantillas)
     command_mode: str = field(
@@ -95,22 +104,60 @@ class AgentConfig:
         default_factory=lambda: int(os.getenv("SIM_MAX_TOOL_ROUNDS", "3"))
     )
 
+    # Los completa el perfil: la variable de .env con la clave si falta, y el precio para estimar el costo
+    missing_api_key_env: str | None = None
+    price_usd_per_mtok: dict[str, float] | None = None
+
     def __post_init__(self) -> None:
+        from agente.llm_profiles import get_profile
         from agente.prompts import validate_command_mode, validate_environment
 
         validate_command_mode(self.command_mode)
         validate_environment(self.environment)
+        _warn_legacy_env()
+
+        profile = get_profile(self.llm_profile)
+        self.llm_profile = profile.name
+        self.llm_base_url = self.llm_base_url or profile.base_url
+        self.llm_model = self.llm_model or profile.model
+        if not self.llm_api_key:
+            key = profile.api_key()
+            self.llm_api_key = key or ""
+            self.missing_api_key_env = None if key else profile.api_key_env
+        else:
+            self.missing_api_key_env = None
+        self.embedding_base_url = self.embedding_base_url or profile.embedding_base_url or profile.base_url
+        self.embedding_model = self.embedding_model or profile.embedding_model or "pcg-bge-m3"
+        self.embedding_api_key = self.embedding_api_key or self.llm_api_key or NO_KEY
+        self.price_usd_per_mtok = self.price_usd_per_mtok or profile.price_usd_per_mtok
+
+        for name, (env, cast, default) in _REQUEST_PARAMS.items():
+            if getattr(self, name) is not None:
+                continue
+            if name in profile.params:
+                value = profile.params[name]  # None = no mandarlo
+            else:
+                value = os.getenv(env) or default
+            setattr(self, name, None if value is None else cast(value))
+
+    def require_api_key(self) -> None:
+        """Error claro si el perfil necesita una clave que no está en el entorno."""
+        if self.missing_api_key_env:
+            raise ValueError(f"El perfil de LLM '{self.llm_profile}' necesita la clave en la variable "
+                             f"{self.missing_api_key_env} (defínela en .env).")
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> AgentConfig:
         if not data:
             return cls()
         valid_keys = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
+        valid_keys -= {"missing_api_key_env", "price_usd_per_mtok"}  # Los completa el perfil
         filtered = {k: v for k, v in data.items() if k in valid_keys and v is not None}
         return cls(**filtered)
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "llm_profile": self.llm_profile,
             "llm_base_url": self.llm_base_url,
             "llm_api_key": self.llm_api_key if self.llm_api_key == "EMPTY" else "***",
             "llm_model": self.llm_model,
@@ -130,6 +177,7 @@ class AgentConfig:
             "sim_max_tool_rounds": self.sim_max_tool_rounds,
             "embedding_base_url": self.embedding_base_url,
             "embedding_model": self.embedding_model,
+            "price_usd_per_mtok": self.price_usd_per_mtok,
         }
 
 

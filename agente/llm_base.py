@@ -28,6 +28,10 @@ def answer_question(answer: str) -> str:
     return answer
 
 
+class LLMCallError(RuntimeError):
+    """Falló la llamada al LLM (servidor caído, timeout, modelo inexistente...)."""
+
+
 class ReasoningChatOpenAI(ChatOpenAI):
     """ChatOpenAI que conserva el razonamiento que algunos servidores envían en un campo aparte
     (Ollama lo pone en `reasoning` para modelos como gemma4; langchain-openai lo descarta).
@@ -72,6 +76,7 @@ class LLMAgentBase(BaseAgent):
         # Transición pendiente: se completa cuando llega la observación resultante
         self._pending: tuple[str, str] | None = None
 
+        self.config.require_api_key()
         self._llm = ReasoningChatOpenAI(
             base_url=self.config.llm_base_url,
             api_key=self.config.llm_api_key,
@@ -262,7 +267,7 @@ class LLMAgentBase(BaseAgent):
         try:
             response = self._llm.bind_tools(tools).invoke(messages)
         except Exception as exc:
-            raise RuntimeError(
+            raise LLMCallError(
                 f"Error crítico en el modelo LLM '{self.config.llm_model}' ({self.config.llm_base_url}): {exc}"
             ) from exc
 
@@ -285,6 +290,15 @@ class LLMAgentBase(BaseAgent):
         """Métricas propias de la subclase que se agregan a get_metrics()."""
         return {}
 
+    def estimated_cost_usd(self) -> float:
+        """Costo estimado con el precio del perfil (0 sin precio, como en Ollama). Incluye los sondeos."""
+        price = self.config.price_usd_per_mtok
+        if not price:
+            return 0.0
+        prompt = self.total_prompt_tokens + self.probe_prompt_tokens
+        completion = self.total_completion_tokens + self.probe_completion_tokens
+        return round((prompt * price.get("input", 0.0) + completion * price.get("output", 0.0)) / 1e6, 6)
+
     def get_metrics(self) -> dict[str, Any]:
         avg_latency = round(self.total_latency_ms / max(1, self.api_calls_count or self.current_step), 1)
         return {
@@ -299,7 +313,7 @@ class LLMAgentBase(BaseAgent):
             "probe_completion_tokens": self.probe_completion_tokens,
             "probe_latency_ms": round(self.probe_latency_ms, 1),
             "probe_calls": self.probe_calls,
-            "estimated_cost_usd": 0.0,  # Inferencia local en 2x 4090
+            "estimated_cost_usd": self.estimated_cost_usd(),
             **self.extra_metrics(),
             "status": "online",
             "is_mock": False,

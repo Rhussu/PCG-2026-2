@@ -99,6 +99,7 @@ def read_manifest(runner):
         return json.load(f)
 
 
+@pytest.mark.textworld
 def test_matrix_runs_every_game_once(random_matrix):
     counts = random_matrix.run()
     assert counts == {"completado": 3}
@@ -115,6 +116,7 @@ def test_matrix_runs_every_game_once(random_matrix):
     assert os.path.exists(os.path.join(random_matrix.matrix_dir, "stats.csv"))
 
 
+@pytest.mark.textworld
 def test_interrupted_matrix_resumes_only_pending_runs(random_matrix):
     ScriptedAgent.failures = [None, KeyboardInterrupt()]
     with pytest.raises(KeyboardInterrupt):
@@ -127,6 +129,7 @@ def test_interrupted_matrix_resumes_only_pending_runs(random_matrix):
     assert played == [2, 3]
 
 
+@pytest.mark.textworld
 def test_errors_continue_until_three_in_a_row(random_matrix):
     ScriptedAgent.failures = [RuntimeError("falla puntual"), None, RuntimeError("caído")]
     assert random_matrix.run() == {"error": 2, "completado": 1}

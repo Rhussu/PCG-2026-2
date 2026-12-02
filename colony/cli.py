@@ -2,6 +2,7 @@
 
     python main.py colony -m intercept -l 2 -s 7 -a random --probe-every 5
     python main.py colony -c test_configs/colony/oracle.json -m keep_alive -l 1
+    python main.py colony -c test_configs/colony/oracle.json --llm ollama --model qwen3:8b
 
 Deja `test_results/colony_<id>/` con `session.json` (transcript, trazas, sondeos y métricas) y `truth.jsonl`
 (estado verdadero en cada tick; lo usa el replay de la visualización).
@@ -38,6 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-l", "--level", type=int)
     parser.add_argument("-s", "--seed", type=int)
     parser.add_argument("-a", "--agent", help="random o sim_oracle (sobrescribe agent_type).")
+    parser.add_argument("--llm", help="Perfil de LLM de llm_profiles.json (ver 'main.py llm').")
+    parser.add_argument("--model", help="Modelo, si es distinto del que trae el perfil.")
     parser.add_argument("--max-steps", type=int, help="Tope de decisiones (además del horizonte en ticks).")
     parser.add_argument("--probe-every", type=int, help="Sondear la memoria cada N decisiones (0 = nunca).")
     parser.add_argument("--horizon", type=int, help="Horizonte en ticks (por defecto, el de la misión).")
@@ -58,6 +61,12 @@ def load_settings(args: argparse.Namespace) -> tuple[dict[str, Any], str, dict[s
             settings[key] = value
     agent_type = args.agent or config.get("agent_type") or "random"
     agent_config = {**config.get("agent_config", {}), "environment": "colony"}
+    if args.llm:
+        # Otro perfil: la URL y el modelo de la config dejan de valer (salvo --model)
+        agent_config = {k: v for k, v in agent_config.items() if k not in {"llm_base_url", "llm_model"}}
+        agent_config["llm_profile"] = args.llm
+    if args.model:
+        agent_config["llm_model"] = args.model
     return settings, agent_type, agent_config
 
 
@@ -99,6 +108,7 @@ def session_data(session_id: str, status: str, settings: dict[str, Any], env: Co
 def run(argv: list[str]) -> int:
     from agente.config import AgentConfig
     from agente.factory import create_agent
+    from agente.llm_base import LLMCallError
 
     args = build_parser().parse_args(argv)
     settings, agent_type, agent_config = load_settings(args)
@@ -129,7 +139,7 @@ def run(argv: list[str]) -> int:
         if sig is not None:
             signal.signal(sig, _cancel)
 
-    llm = f" · {config.llm_model}" if agent_type != "random" else ""
+    llm = f" · {config.llm_model} ({config.llm_profile})" if agent_type != "random" else ""
     print(f"[colony] {settings['mission']} L{settings['level']} seed {settings['seed']} · agente {agent_type}"
           f"{llm} · {out_dir}")
     status = "completado"
@@ -144,6 +154,19 @@ def run(argv: list[str]) -> int:
     except KeyboardInterrupt:
         status = "cancelado"
         print("\n[!] Partida cancelada; se guardó lo jugado.")
+    except LLMCallError as exc:
+        # Problema del servidor o de la conexión, no del código: mensaje corto en vez del traceback
+        save("error")
+        env.close()
+        print(f"\n[ERROR] {exc}", file=sys.stderr)
+        if "timed out" in str(exc.__cause__ or exc).lower():
+            print("        El modelo no respondió a tiempo. Revisa el servidor con "
+                  f"'python main.py llm --check {config.llm_profile}' (avisa si el modelo corre en CPU).",
+                  file=sys.stderr)
+        else:
+            print(f"        Revisa la conexión con 'python main.py llm --check {config.llm_profile}'.", file=sys.stderr)
+        print(f"        Lo jugado quedó en {session_path}", file=sys.stderr)
+        return 1
     except Exception as exc:
         save("error")
         env.close()

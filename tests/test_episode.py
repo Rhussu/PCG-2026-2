@@ -1,6 +1,10 @@
+import pytest
 from agente.config import AgentConfig
 from agente.random_agent import RandomAgent
 from experiments.episode import AGENT_INFO_KEYS, Episode
+
+# Compilan o juegan partidas de TextWorld
+pytestmark = pytest.mark.textworld
 
 GAME_FILE = "tw/custom_world.z8"
 

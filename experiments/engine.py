@@ -11,8 +11,6 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-import textworld.generator as tw_gen
-
 from agente.base import BaseAgent
 from agente.factory import create_agent
 from experiments.episode import Episode
@@ -51,6 +49,8 @@ def compile_game(mode: str, world_config: dict, seed: int | None, games_dir: str
     """Compila un juego "custom" o "challenge" con esa seed dentro de games_dir y retorna la ruta del .z8."""
     if mode not in {"custom", "challenge"}:
         raise ValueError(f"Modo desconocido: {mode}")
+    # Import diferido: TextWorld solo existe en Linux, y el resto del engine (configs, guardado) no lo necesita
+    import textworld.generator as tw_gen
 
     opts = tw_gen.GameOptions()
     opts.seeds = seed
@@ -450,7 +450,7 @@ def metrics_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, An
 def normalize_test_configuration(data: dict) -> dict:
     """Lleva una configuración al esquema único: `agent_type` y `agent_config` solo en el nivel superior.
     Acepta el formato antiguo, donde también venían duplicados dentro de `test_config`, y descarta
-    `request_infos` (los infos del entorno son fijos desde la Fase 3: ver ENV_INFOS en episode.py).
+    `request_infos` (los infos del entorno son fijos desde la Fase 3: ver ENV_INFO_KEYS en episode.py).
     """
     cfg = dict(data)
     cfg.pop("request_infos", None)

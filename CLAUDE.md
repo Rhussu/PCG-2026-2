@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacial externa basada en un ABM para agentes LLM, evaluada en TextWorld frente a líneas base de historial y RAG.
+Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria-simulación (un ABM interno que proyecta lo que el agente no está mirando) frente a memoria-grafo (AriGraph) para agentes LLM. Desde dic-2026 el entorno es **Colonia Ares** (`colony/`, en Mesa), con dinámica temporal y observabilidad parcial; TextWorld quedó congelado (tag `textworld-final`).
 
 ## Antes de empezar
 - **Lee `documents/PLAN_CORRECCIONES.md`**: tiene el estado de cada fase, las decisiones de diseño ya tomadas con el usuario y el contexto que no está en el código. Trabaja la siguiente fase pendiente y actualiza su estado al terminar.
@@ -8,21 +8,27 @@ Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacia
 
 ## Cómo trabajar
 - Responde en **español**. Avanza poco a poco y pregunta antes de cada decisión de diseño.
-- Commits directos en `main`, uno por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
-- El usuario trabaja por SSH en Magi (2× RTX 4090, Ollama en `http://localhost:11434/v1` con `qwen3:32b` y `bge-m3`). LaTeX se compila en Overleaf.
+- El trabajo del semestre va en la rama `feat/entorno-mesa` (se fusiona en `main` al final). Un commit por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
+- **La app corre en local** (el PC del usuario, Windows, `venv` hecho con `uv` y `requirements-colony.txt`). **Magi es solo el servidor de modelos** (2× RTX 4090, Ollama), al que se llega por un túnel SSH que abre el usuario (pide contraseña): `scripts/tunel_magi.ps1` (local 11435 → Magi 11434). LaTeX se compila en Overleaf.
+- **La conexión al LLM sale de un perfil** de `llm_profiles.json` (`magi` por defecto, `ollama` local); se elige con `--llm`, `LLM_PROFILE` o `llm_profile` en una config, y las claves van en `.env`. Solo APIs compatibles con OpenAI (decisión del usuario, 2-dic). No pongas URLs ni modelos fijos en las configs nuevas: usa el perfil.
 - La matriz usa 6 modelos derivados `pcg-*` (contexto fijo de 16k, uno por GPU), definidos en `ollama/` y creados con `ollama/create_models.sh`; `/v1` ignora `num_ctx`. Los embeddings usan `pcg-bge-m3` (bge-m3 en CPU: en la GPU da NaN con algunos textos). Los juegos compilados nunca deben llamarse `tw-*.z8` (Jericho rompe `location`).
 
 ## Comandos
-- Tests (no necesitan GPU): `venv/bin/python -m pytest -q`
+- En Windows el intérprete es `venv\Scripts\python.exe` (en Linux, `venv/bin/python`).
+- Tests (no necesitan GPU): `python -m pytest -q`. Sin TextWorld (Windows) se omiten solos los que lo necesitan (`tests/conftest.py`).
+- Colonia: `python main.py colony -m intercept -l 2 -s 7 -a random --probe-every 5` (sin GPU) o `-c test_configs/colony/oracle.json [--llm ollama] [--model ...]`. Deja `test_results/colony_<id>/` con `session.json` y `truth.jsonl`; bórrala si era solo una prueba.
+- Visualización: `solara run colony/viz.py` (en vivo) o `COLONY_RUN=test_results/colony_<id> solara run colony/viz.py` (replay).
+- Perfiles de LLM: `python main.py llm` (lista) y `python main.py llm --check [perfil]` (prueba servidor, modelo y tool calling).
 - Corrida headless corta: `venv/bin/python main.py -c test_configs/config.json -n 1 --max-steps 5 -a random`. Deja un JSON en `test_results/`; bórralo si era solo una prueba.
 - Corridas con qwen3: `test_configs/config-qwen.json` (clásico) y `config-qwen-rag.json` (RAG); `config.json` usa gemma4. El modo de comandos se elige con `COMMAND_MODE=admissible|free_guided` (en `.env` o delante del comando).
 - Matriz de experimentos: `venv/bin/python main.py matrix test_configs/matrix_example.json` (crea `test_results/matrix_<id>/`); reanudar con `main.py matrix --resume test_results/matrix_<id>`. Estadísticas (`stats.json` y `stats.csv`, también al terminar la matriz): `main.py stats test_results/matrix_<id>`.
 - TUI (Textual, funciona por SSH): `venv/bin/python main.py tui`. Pestañas Sesión, Matriz y Corridas; lanza en segundo plano con log y registro en `test_results/launches/` (igual que `main.py -c ... -b` y `main.py matrix ... -b`).
-- Verificar la conexión con el LLM: `venv/bin/python agente/verify_llm_connection.py`
 - GUI (obsoleta, solo con X11): `./run_app.sh`
 
 ## Estructura
-- `agente/`: `BaseAgent` (`base.py`), la factory, `AgentConfig` (lee `.env`) y los agentes random, clásico y RAG.
+- `colony/`: el entorno. `processes.py` (primitivas con `advance(state, dt)` pura), `world.py` (`ColonyModel` de Mesa), `missions.py` (misiones y niveles L0–L2), `env.py` (API tipo gym, costo en ticks, percepción parcial, `truth.jsonl`), `probes.py`, `episode.py` (`ColonyEpisode`), `cli.py` y `viz.py` (SolaraViz).
+- `sim/`: memoria-simulación (`SimBelief`: reglas oráculo + solo lo percibido; nunca lee el mundo verdadero) y sus consultas.
+- `agente/`: `BaseAgent` (`base.py`), la factory, `AgentConfig` y los perfiles (`llm_profiles.py`, `llm_check.py`), el bucle de rondas con herramientas (`tool_loop.py`) y los agentes random, clásico, RAG, ABM y `sim_oracle` (solo en la colonia).
 - `experiments/episode.py`: `Episode`, el único game loop (engine y GUI); filtra los infos que ve el agente (`AGENT_INFO_KEYS`).
 - `experiments/matrix.py`: runner de matriz (`MatrixRunner`, manifest, reanudación). `experiments/metrics.py` y `experiments/probes.py`: bucles, acciones inválidas y sondeos por partida. `experiments/stats.py`: media, desviación, IC bootstrap y diferencias pareadas.
 - `experiments/engine.py`: `TestRunnerEngine` (sin Qt), esquema de config (`normalize_test_configuration`), `metrics_delta` y helpers de sesiones guardadas. `experiments/cli.py`: CLI headless (`run_test_from_config`).
