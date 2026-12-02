@@ -1,0 +1,123 @@
+"""Game loop de la colonia: una partida de un agente en `ColonyEnv`. Misma forma que `experiments.episode.Episode`
+(reset, step, run, probe, transcript), para integrarlo después al engine y a la matriz.
+"""
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+from typing import Any
+
+from agente.base import BaseAgent
+from colony.env import ColonyEnv
+from colony.probes import PerceptionTracker, generate_probes, score_probe
+from experiments.traces import storable_trace
+
+# Lo que ve cualquier agente; la percepción estructurada solo llega a las memorias que la declaran
+# (`reads_perception`), por `agent.perceive()`.
+AGENT_INFO_KEYS = ("admissible_commands", "objective")
+
+
+class ColonyEpisode:
+    def __init__(self, agent: BaseAgent, env: ColonyEnv, max_steps: int, probe_every: int = 0,
+                 probe_seed: int = 0) -> None:
+        self.agent = agent
+        self.env = env
+        self.max_steps = int(max_steps)
+        self.probe_every = int(probe_every)
+        self.probe_seed = probe_seed
+        self.observation = ""
+        self.infos: dict[str, Any] = {}
+        self.transcript: list[dict[str, Any]] = []
+        self.steps = 0
+        self.done = False
+        self.tracker = PerceptionTracker()
+        self.probes: list[dict[str, Any]] = []
+
+    @property
+    def reads_perception(self) -> bool:
+        return bool(getattr(self.agent, "reads_perception", False))
+
+    def _perceive(self) -> None:
+        perception = self.infos["perception"]
+        self.tracker.observe(perception)
+        if self.reads_perception:
+            self.agent.perceive(perception)
+
+    def reset(self) -> str:
+        self.agent.reset()
+        self.observation, self.infos = self.env.reset()
+        if hasattr(self.agent, "set_oracle"):
+            self.agent.set_oracle(self.env.oracle_rules())
+        self.transcript = [{"role": "agent", "text": self.observation, "tick": self.env.model.tick}]
+        self.steps = 0
+        self.done = False
+        self.tracker = PerceptionTracker()
+        self.probes = []
+        self._perceive()
+        return self.observation
+
+    def step(self) -> str:
+        if self.done:
+            raise RuntimeError("La partida ya terminó.")
+        visible = {key: self.infos[key] for key in AGENT_INFO_KEYS}
+        action = self.agent.answer(self.observation, visible)
+        entry: dict[str, Any] = {"role": "user", "text": action, "tick": self.env.model.tick,
+                                 "in_admissible": action in self.infos["admissible_commands"]}
+        if self.agent.last_trace is not None:
+            entry["trace"] = storable_trace(self.agent.last_trace)
+        # Lo que la memoria creía al decidir (si sabe decirlo): la visualización lo compara con la verdad
+        if hasattr(self.agent, "memory_estimate"):
+            entry["estimate"] = self.agent.memory_estimate()
+        self.transcript.append(entry)
+
+        self.observation, _, done, self.infos = self.env.step(action)
+        self.steps += 1
+        self.transcript.append({"role": "agent", "text": self.observation, "tick": self.env.model.tick,
+                                "valid": self.infos["valid"], "ticks": self.infos["ticks"]})
+        self.done = bool(done) or self.steps >= self.max_steps
+        self._perceive()
+
+        if (self.probe_every > 0 and self.agent.supports_probes
+                and (self.done or self.steps % self.probe_every == 0)):
+            self.probe()
+        return action
+
+    def probe(self) -> None:
+        rng = random.Random(f"{self.probe_seed}:{self.steps}")
+        for probe in generate_probes(self.env.model, self.tracker, rng):
+            answer = self.agent.answer_probe(probe["question"], self.observation)
+            self.probes.append({
+                "step": self.steps,
+                **score_probe(probe, answer),
+                "trace": storable_trace(getattr(self.agent, "last_probe_trace", None)),
+            })
+
+    def run(self, on_step: Callable[[int], None] | None = None,
+            should_stop: Callable[[], bool] | None = None) -> None:
+        self.reset()
+        while not self.done:
+            if should_stop is not None and should_stop():
+                break
+            if on_step is not None:
+                on_step(self.steps + 1)
+            self.step()
+
+    @property
+    def won(self) -> bool:
+        return self.env.won
+
+    @property
+    def lost(self) -> bool:
+        return self.env.lost
+
+    def result(self) -> dict[str, Any]:
+        """Resultado de la partida para el JSON."""
+        return {
+            "status": self.env.status or ("max_steps" if self.steps >= self.max_steps else "incomplete"),
+            "won": self.won,
+            "lost": self.lost,
+            "steps": self.steps,
+            "ticks": self.env.model.tick,
+            "horizon": self.env.horizon,
+            "invalid_actions": sum(1 for e in self.transcript if e["role"] == "agent" and e.get("valid") is False),
+        }

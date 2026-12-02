@@ -3,11 +3,25 @@ from __future__ import annotations
 from typing import Any
 
 COMMAND_MODES = ("admissible", "free_guided")
+ENVIRONMENTS = ("textworld", "colony")
+
+# Introducción de cada entorno; el resto del prompt es común. La de TextWorld es la de siempre.
+_INTROS = {
+    "textworld": (
+        "You are an autonomous agent playing an interactive text adventure game in TextWorld.\n"
+        "Your goal is to explore the environment, complete the quest, and win the game."
+    ),
+    "colony": (
+        "You are a maintenance robot working on the ground in a Mars colony. Earth is too far away to control you "
+        "remotely and there are no global sensors: you only perceive the sector you are in. "
+        "Your goal is to accomplish the MISSION.\n"
+        "Every command takes colony time (hours), and the colony may keep changing while you act or travel."
+    ),
+}
 
 # Prompt base común a todos los agentes LLM (en inglés para el modelo): solo cambia el bloque MEMORY.
 # El bloque de comandos depende del modo: lista de comandos válidos o guía de verbos y plantillas.
-_SYSTEM_PROMPT_TEMPLATE = """You are an autonomous agent playing an interactive text adventure game in TextWorld.
-Your goal is to explore the environment, complete the quest, and win the game.
+_SYSTEM_PROMPT_TEMPLATE = """{intro}
 
 Each turn you receive:
 - MEMORY: information about previous turns provided by your memory system (it may be empty).
@@ -44,8 +58,15 @@ def validate_command_mode(mode: str) -> str:
     return mode
 
 
-def build_system_prompt(mode: str) -> str:
-    return _SYSTEM_PROMPT_TEMPLATE.format(**_MODE_TEXT[validate_command_mode(mode)])
+def validate_environment(environment: str) -> str:
+    if environment not in ENVIRONMENTS:
+        raise ValueError(f"Entorno desconocido: '{environment}'. Entornos válidos: {', '.join(ENVIRONMENTS)}")
+    return environment
+
+
+def build_system_prompt(mode: str, environment: str = "textworld") -> str:
+    return _SYSTEM_PROMPT_TEMPLATE.format(intro=_INTROS[validate_environment(environment)],
+                                          **_MODE_TEXT[validate_command_mode(mode)])
 
 
 def build_turn_message(memory_context: str, observation: str, mode: str, infos: dict[str, Any]) -> str:
@@ -80,6 +101,17 @@ RULES:
 2. Use only what you know from MEMORY and CURRENT OBSERVATION. If you do not know, answer 'unknown'.
 """
 
+_COLONY_PROBE_INTRO = """You are a maintenance robot working on the ground in a Mars colony.
+The mission is paused and you are asked a question about the colony."""
+
+
+def build_probe_system_prompt(environment: str = "textworld") -> str:
+    """Prompt de los sondeos; en TextWorld es PROBE_SYSTEM_PROMPT tal cual."""
+    if validate_environment(environment) == "textworld":
+        return PROBE_SYSTEM_PROMPT
+    first_two = "\n".join(PROBE_SYSTEM_PROMPT.split("\n")[:2])
+    return PROBE_SYSTEM_PROMPT.replace(first_two, _COLONY_PROBE_INTRO, 1)
+
 
 # Bloque que solo tiene el agente ABM: describe su memoria y exige mantenerla, sin consejos de estrategia para jugar.
 # Es la única diferencia de prompt entre los agentes (ver documents/diseno_abm.md).
@@ -110,3 +142,17 @@ def build_probe_message(memory_context: str, observation: str, question: str) ->
         f"CURRENT OBSERVATION:\n{observation}\n\n"
         f"QUESTION:\n{question}"
     )
+
+
+# Bloque del agente con memoria-simulación (reglas oráculo): describe la memoria y sus consultas, sin consejos de
+# estrategia. Es la única diferencia de prompt con los demás agentes.
+SIM_DECISION_BLOCK = """
+YOUR MEMORY SYSTEM:
+MEMORY includes COLONY ESTIMATE, a simulation of the colony that knows the colony's true rules: each robot's routine, how fast each reserve drains and how long a recharge takes. It is updated automatically with everything you perceive, and it projects what you saw before to the present. It has no estimate for what you have never seen.
+To ask the simulation about the future, you can call predict and next_visit during up to {memory_rounds} rounds, and you see each result before continuing. They do not use colony time. `execute_action` ends your turn.
+"""
+
+SIM_PROBE_BLOCK = """
+YOUR MEMORY SYSTEM:
+MEMORY includes COLONY ESTIMATE, a simulation of the colony projected to the present from what you perceived. To ask it about the future, you can call predict and next_visit during up to {memory_rounds} rounds before `answer_question`.
+"""

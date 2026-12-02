@@ -1,0 +1,16 @@
+{
+  "agent_type": "sim_oracle",
+  "agent_config": {
+    "llm_profile": "magi",
+    "command_mode": "admissible",
+    "sim_recent_window": 3,
+    "sim_max_tool_rounds": 3
+  },
+  "colony": {
+    "mission": "intercept",
+    "level": 2,
+    "seed": 7,
+    "max_steps": 40,
+    "probe_every": 5
+  }
+}

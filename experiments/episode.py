@@ -11,6 +11,7 @@ import textworld.gym
 from agente.base import BaseAgent
 from controllers.graph_controller import GraphController
 from experiments.probes import PerceptionTracker, generate_probes, player_room, score_probe
+from experiments.traces import storable_trace  # noqa: F401  (se reexporta: los tests y el engine lo importan de aquí)
 
 # Infos que recibe el agente. El resto (facts, location, description, inventory...) solo lo usan el mapa
 # y las métricas: mirar la sala o el inventario le cuesta un paso ('look', 'inventory'), y los facts
@@ -38,14 +39,6 @@ def clean_observation(obs: str) -> str:
     cleaned = [l for l in lines if not (">" in l and "/" in l and l.strip().startswith(">"))]
     return "\n".join(cleaned).strip()
 
-
-def storable_trace(trace: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Traza sin el razonamiento del modelo (es lo que más pesa en el JSON); se guarda solo su largo."""
-    if trace is None:
-        return None
-    stored = {key: value for key, value in trace.items() if key != "reasoning"}
-    stored["reasoning_chars"] = len(trace.get("reasoning") or "")
-    return stored
 
 
 def agent_infos(infos: dict[str, Any]) -> dict[str, Any]:

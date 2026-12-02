@@ -49,7 +49,7 @@ class ClassicMemoryAgent(LLMAgentBase):
         """Retorna la representación de la memoria en texto plano formateada como Markdown."""
         window_size = self.config.classic_history_window
         active_history = self._active_history()
-        system_prompt = build_system_prompt(self.config.command_mode).strip()
+        system_prompt = build_system_prompt(self.config.command_mode, self.config.environment).strip()
 
         total_turns = len(self.history)
         active_start_idx = total_turns - len(active_history)

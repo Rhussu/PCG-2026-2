@@ -180,6 +180,10 @@ def main() -> int:
         return run_matrix_cli(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "stats":
         return run_stats_cli(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "colony":
+        from colony.cli import run as run_colony
+
+        return run_colony(sys.argv[2:])
 
     parser = argparse.ArgumentParser(
         description="TextWorld Agent Platform - Interfaz Gráfica y Benchmark Headless CLI"

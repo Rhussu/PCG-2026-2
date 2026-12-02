@@ -1,0 +1,160 @@
+"""`main.py colony`: una partida en la colonia, sin GPU si el agente es `random`.
+
+    python main.py colony -m intercept -l 2 -s 7 -a random --probe-every 5
+    python main.py colony -c test_configs/colony/oracle.json -m keep_alive -l 1
+
+Deja `test_results/colony_<id>/` con `session.json` (transcript, trazas, sondeos y métricas) y `truth.jsonl`
+(estado verdadero en cada tick; lo usa el replay de la visualización).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import signal
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from colony.env import ColonyEnv
+from colony.episode import ColonyEpisode
+from colony.missions import MISSIONS
+from colony.probes import summarize_probes
+
+DEFAULTS = {"mission": "intercept", "level": 2, "seed": 0, "max_steps": 60, "probe_every": 0, "horizon": None}
+RESULTS_DIR = Path("test_results")
+
+
+def new_session_id() -> str:
+    return f"{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(2)}"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="main.py colony", description="Una partida en la Colonia Ares.")
+    parser.add_argument("-c", "--config", help="JSON con agent_type, agent_config y colony (opcional).")
+    parser.add_argument("-m", "--mission", choices=sorted(MISSIONS))
+    parser.add_argument("-l", "--level", type=int)
+    parser.add_argument("-s", "--seed", type=int)
+    parser.add_argument("-a", "--agent", help="random o sim_oracle (sobrescribe agent_type).")
+    parser.add_argument("--max-steps", type=int, help="Tope de decisiones (además del horizonte en ticks).")
+    parser.add_argument("--probe-every", type=int, help="Sondear la memoria cada N decisiones (0 = nunca).")
+    parser.add_argument("--horizon", type=int, help="Horizonte en ticks (por defecto, el de la misión).")
+    parser.add_argument("-o", "--output", help="Carpeta de resultados (por defecto test_results/colony_<id>).")
+    parser.add_argument("-q", "--quiet", action="store_true", help="No imprimir cada paso.")
+    return parser
+
+
+def load_settings(args: argparse.Namespace) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    config: dict[str, Any] = {}
+    if args.config:
+        with open(args.config, encoding="utf-8") as fh:
+            config = json.load(fh)
+    settings = {**DEFAULTS, **config.get("colony", {})}
+    for key in DEFAULTS:
+        value = getattr(args, key)
+        if value is not None:
+            settings[key] = value
+    agent_type = args.agent or config.get("agent_type") or "random"
+    agent_config = {**config.get("agent_config", {}), "environment": "colony"}
+    return settings, agent_type, agent_config
+
+
+def save_json(path: Path, data: dict[str, Any]) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def session_data(session_id: str, status: str, settings: dict[str, Any], env: ColonyEnv,
+                 episode: ColonyEpisode, agent, effective_config: dict[str, Any]) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "session_id": session_id,
+        "status": status,
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
+        "environment": {
+            "name": "colony",
+            "mission": settings["mission"],
+            "level": settings["level"],
+            "seed": settings["seed"],
+            "horizon": getattr(env, "horizon", None),
+            "max_steps": settings["max_steps"],
+            "probe_every": settings["probe_every"],
+            "objective": getattr(env, "objective", None),
+            "rules": env.spec.rules_dict() if env.spec is not None else None,
+        },
+        "agent": {**agent.get_info(), "config": effective_config},
+        "truth_log": "truth.jsonl",
+        "result": episode.result() if env.model is not None else None,
+        "transcript": episode.transcript,
+        "probes": episode.probes,
+        "probe_summary": summarize_probes(episode.probes),
+        "agent_metrics": agent.get_metrics(),
+        "representation_summary": agent.get_representation_summary(),
+    }
+    return data
+
+
+def run(argv: list[str]) -> int:
+    from agente.config import AgentConfig
+    from agente.factory import create_agent
+
+    args = build_parser().parse_args(argv)
+    settings, agent_type, agent_config = load_settings(args)
+    config = AgentConfig.from_dict(agent_config)
+    agent = create_agent(agent_type, config)
+
+    session_id = new_session_id()
+    out_dir = Path(args.output) if args.output else RESULTS_DIR / f"colony_{session_id}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    session_path = out_dir / "session.json"
+
+    env = ColonyEnv(settings["mission"], settings["level"], settings["seed"], horizon=settings["horizon"],
+                    truth_log=out_dir / "truth.jsonl")
+    episode = ColonyEpisode(agent, env, settings["max_steps"], probe_every=settings["probe_every"],
+                            probe_seed=settings["seed"])
+    effective = config.to_dict() if hasattr(agent, "config") else {}
+
+    def save(status: str) -> None:
+        save_json(session_path, session_data(session_id, status, settings, env, episode, agent, effective))
+
+    def on_step(step: int) -> None:
+        save("en_curso")
+
+    # SIGTERM y SIGHUP cancelan y guardan, igual que Ctrl+C
+    def _cancel(signum, frame):
+        raise KeyboardInterrupt
+    for sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGHUP", None)):
+        if sig is not None:
+            signal.signal(sig, _cancel)
+
+    llm = f" · {config.llm_model}" if agent_type != "random" else ""
+    print(f"[colony] {settings['mission']} L{settings['level']} seed {settings['seed']} · agente {agent_type}"
+          f"{llm} · {out_dir}")
+    status = "completado"
+    try:
+        episode.reset()
+        save("en_curso")
+        while not episode.done:
+            on_step(episode.steps + 1)
+            action = episode.step()
+            if not args.quiet:
+                print(f"  paso {episode.steps:>3} · tick {env.model.tick:>3} · {action} → {episode.infos['feedback']}")
+    except KeyboardInterrupt:
+        status = "cancelado"
+        print("\n[!] Partida cancelada; se guardó lo jugado.")
+    except Exception as exc:
+        save("error")
+        env.close()
+        print(f"\n[ERROR] {exc}", file=sys.stderr)
+        raise
+    save(status)
+    env.close()
+
+    result = episode.result()
+    summary = summarize_probes(episode.probes)
+    print(f"[colony] {result['status']} · {result['steps']} decisiones · {result['ticks']} ticks"
+          f" · sondeos {summary['count']} (acierto {summary['mean_score']})")
+    print(f"[colony] {session_path}")
+    return 0 if status == "completado" else 130

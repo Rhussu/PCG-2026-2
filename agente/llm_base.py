@@ -11,7 +11,7 @@ from langchain_openai import ChatOpenAI
 
 from agente.base import BaseAgent
 from agente.config import AgentConfig
-from agente.prompts import PROBE_SYSTEM_PROMPT, build_probe_message, build_system_prompt, build_turn_message
+from agente.prompts import build_probe_message, build_probe_system_prompt, build_system_prompt, build_turn_message
 
 
 @tool
@@ -210,11 +210,11 @@ class LLMAgentBase(BaseAgent):
 
     def system_prompt(self) -> str:
         """Prompt de sistema de las decisiones; es común a todos los agentes salvo lo que describe su memoria."""
-        return build_system_prompt(self.config.command_mode)
+        return build_system_prompt(self.config.command_mode, self.config.environment)
 
     def probe_system_prompt(self) -> str:
         """Prompt de sistema de los sondeos."""
-        return PROBE_SYSTEM_PROMPT
+        return build_probe_system_prompt(self.config.environment)
 
     def _converse(
         self, messages: list[BaseMessage], tools: list[BaseTool], final_tool: BaseTool

@@ -83,10 +83,23 @@ class AgentConfig:
         default_factory=lambda: int(os.getenv("ABM_MAX_TOOL_ROUNDS", "4"))
     )
 
+    # Entorno en que juega el agente: cambia solo la introducción del prompt ("textworld" o "colony")
+    environment: str = field(
+        default_factory=lambda: os.getenv("AGENT_ENVIRONMENT", "textworld")
+    )
+    # Memoria-simulación: turnos recientes bajo la estimación y rondas de consultas por turno
+    sim_recent_window: int = field(
+        default_factory=lambda: int(os.getenv("SIM_RECENT_WINDOW", "3"))
+    )
+    sim_max_tool_rounds: int = field(
+        default_factory=lambda: int(os.getenv("SIM_MAX_TOOL_ROUNDS", "3"))
+    )
+
     def __post_init__(self) -> None:
-        from agente.prompts import validate_command_mode
+        from agente.prompts import validate_command_mode, validate_environment
 
         validate_command_mode(self.command_mode)
+        validate_environment(self.environment)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> AgentConfig:
@@ -112,6 +125,9 @@ class AgentConfig:
             "rag_recent_window": self.rag_recent_window,
             "abm_recent_window": self.abm_recent_window,
             "abm_max_tool_rounds": self.abm_max_tool_rounds,
+            "environment": self.environment,
+            "sim_recent_window": self.sim_recent_window,
+            "sim_max_tool_rounds": self.sim_max_tool_rounds,
             "embedding_base_url": self.embedding_base_url,
             "embedding_model": self.embedding_model,
         }

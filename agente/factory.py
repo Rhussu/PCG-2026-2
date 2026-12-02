@@ -8,6 +8,7 @@ from agente.classic_memory_agent import ClassicMemoryAgent
 from agente.config import AgentConfig
 from agente.rag_memory_agent import RAGMemoryAgent
 from agente.random_agent import RandomAgent
+from agente.sim_memory_agent import SimOracleAgent
 
 AVAILABLE_AGENTS = [
     {
@@ -45,6 +46,19 @@ AVAILABLE_AGENTS = [
 ]
 
 
+# Agentes que solo juegan en la Colonia Ares (main.py colony); no aparecen en la TUI ni en la matriz de TextWorld
+COLONY_AGENTS = [
+    {
+        "id": "sim_oracle",
+        "name": "Agente Memoria-Simulación (reglas oráculo)",
+        "badge": "SIM",
+        "badge_color": "#e5c07b",
+        "description": "Simulación interna con las reglas verdaderas de la colonia, alimentada con lo percibido.",
+        "icon": "🛰️",
+    },
+]
+
+
 def get_available_agents() -> list[dict[str, Any]]:
     """Retorna la lista de agentes disponibles para ser seleccionados en la interfaz gráfica."""
     return list(AVAILABLE_AGENTS)
@@ -74,6 +88,9 @@ def create_agent(agent_type: str = "random", config: AgentConfig | dict[str, Any
     elif agent_type_clean in {"random", "aleatorio", "baseline"}:
         return RandomAgent(config=cfg)
 
+    elif agent_type_clean in {"sim_oracle", "oracle"}:
+        return SimOracleAgent(config=cfg)
+
     # Sin fallback: un tipo desconocido no debe convertirse silenciosamente en el baseline
-    valid_ids = ", ".join(a["id"] for a in AVAILABLE_AGENTS)
+    valid_ids = ", ".join(a["id"] for a in AVAILABLE_AGENTS + COLONY_AGENTS)
     raise ValueError(f"Tipo de agente desconocido: '{agent_type}'. Tipos válidos: {valid_ids}")
