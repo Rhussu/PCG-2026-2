@@ -1,0 +1,62 @@
+% Diagrama de Arquitectura de Acoplamiento Bidireccional LLM - ABM
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=5pt, line width=1.1pt, align=center, font=\small, inner sep=6pt},
+    llm_box/.style={box, fill=blue!8, draw=blue!80!black, minimum width=3.8cm, minimum height=1.4cm},
+    abm_box/.style={box, fill=teal!10, draw=teal!80!black, minimum width=4.0cm, minimum height=1.4cm},
+    env_box/.style={box, fill=purple!8, draw=purple!80!black, minimum width=3.8cm, minimum height=1.4cm},
+    baseline_box/.style={box, fill=gray!8, draw=gray!60, dashed, minimum width=3.3cm, minimum height=1.2cm},
+    arrow/.style={->, >=stealth, line width=1.2pt},
+    lbl/.style={font=\scriptsize, align=center, fill=white, inner sep=2pt, rounded corners=2pt}
+]
+
+    % Columna central: LLM sobre el entorno; el ABM a la derecha, a la altura del LLM
+    \node[env_box] (env) at (0, 0) {
+        \textbf{Entorno TextWorld}\\
+        \scriptsize Sandbox determinista por turnos\\
+        \scriptsize Observaciones de texto y ejecuci{\'o}n
+    };
+
+    \node[llm_box] (llm) at (0, 3.6) {
+        \textbf{Agente Razonador (LLM)}\\
+        \scriptsize Planificaci{\'o}n y selecci{\'o}n de acciones\\
+        \scriptsize mediante herramientas (\textit{tool calling})
+    };
+
+    \node[abm_box] (abm) at (6.8, 3.6) {
+        \textbf{M{\'o}dulo Espacial (ABM)}\\
+        \scriptsize Grafo de salas, salidas y objetos\\
+        \scriptsize Reglas l{\'o}gicas y espaciales\\
+        \scriptsize Creencias del agente (no lee TextWorld)
+    };
+
+    % Conexiones LLM <-> Entorno (vertical)
+    \draw[arrow, color=purple!80!black] ([xshift=-0.5cm]env.north) -- ([xshift=-0.5cm]llm.south)
+        node[midway, left, lbl] {Observaci{\'o}n\\de texto};
+
+    \draw[arrow, color=blue!80!black] ([xshift=0.5cm]llm.south) -- ([xshift=0.5cm]env.north)
+        node[midway, right, lbl] {Herramienta\\\texttt{execute\_action}};
+
+    % Conexiones LLM <-> ABM (horizontales, etiqueta arriba y abajo)
+    \draw[arrow, color=blue!80!black] ([yshift=0.25cm]llm.east) -- ([yshift=0.25cm]abm.west)
+        node[midway, above=6pt, lbl] {\textbf{Escritura}\\(salas, salidas, objetos)};
+
+    \draw[arrow, color=teal!80!black] ([yshift=-0.25cm]abm.west) -- ([yshift=-0.25cm]llm.east)
+        node[midway, below=6pt, lbl] {\textbf{Consultas}\\(d{\'o}nde est{\'a} X, rutas)};
+
+    % Líneas base a la izquierda: reemplazan al ABM como memoria
+    \node[baseline_box] (rag) at (-5.4, 4.6) {
+        \textbf{L{\'\i}nea Base RAG H{\'\i}brido}\\
+        \scriptsize Embeddings + BM25 + turnos recientes\\
+        \scriptsize Ceguera topol{\'o}gica
+    };
+
+    \node[baseline_box] (classic) at (-5.4, 2.4) {
+        \textbf{L{\'\i}nea Base Historial}\\
+        \scriptsize Contexto lineal acumulado\\
+        \scriptsize Satura tokens y bucles
+    };
+
+    \draw[dotted, arrow, color=gray!60!black] (rag.east) -- ([yshift=0.3cm]llm.west);
+    \draw[dotted, arrow, color=gray!60!black] (classic.east) -- ([yshift=-0.3cm]llm.west);
+
+\end{tikzpicture}

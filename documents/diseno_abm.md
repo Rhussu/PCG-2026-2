@@ -1,6 +1,6 @@
 # Diseño formal del ABM (HU-04)
 
-> **Estado: validado por el usuario (5-nov-2026).** Lo marcado como **[Propuesta]** quedó aceptado como punto de partida y se calibra en el piloto. El avance de la implementación está en `PLAN_CORRECCIONES.md`.
+> **Estado: validado por el usuario (5-nov-2026) y ajustado tras el primer piloto** (6 herramientas, inicio suavizado e instrucción de registro). Lo marcado como **[Propuesta]** quedó aceptado como punto de partida y se calibra en los pilotos. El avance de la implementación y los resultados están en `PLAN_CORRECCIONES.md`.
 
 ## 1. Qué es y qué no es
 
@@ -40,43 +40,38 @@ Cada regla se valida al escribir. Una escritura que la viola **no cambia nada** 
 | # | Regla | Se rechaza, por ejemplo |
 |---|---|---|
 | R1 | **Salidas bidireccionales**: registrar `A --north--> B` crea también `B --south--> A`. | `Kitchen` ya tiene al norte `Bar` y se declara `Attic`. |
-| R2 | **Una sola ubicación por objeto**: cada objeto está en exactamente un lugar. | `register_object` de un objeto que ya existe en otro lugar (hay que usar `move_object`). |
-| R3 | **Un objeto llevado viaja con el jugador**: su ubicación es el jugador, no una sala, así que `move_player` no necesita moverlo y `where_is` lo responde siguiendo la cadena. | `move_object` de un objeto que el modelo no conoce. |
+| R2 | **Una sola ubicación por objeto**: cada objeto está en exactamente un lugar; declarar otro lo mueve. | No hay rechazo: desde la fusión de herramientas, la nueva ubicación reemplaza a la anterior. |
+| R3 | **Un objeto llevado viaja con el jugador**: su ubicación es el jugador, no una sala, así que `move_player` no necesita moverlo y `lookup` lo responde siguiendo la cadena. | No aplica: es una consecuencia, no una validación. |
 | R4 | **Contención**: solo se puede estar dentro o encima de un `container` o `supporter`, sin ciclos. | Poner un objeto dentro de un `item`, o `A` en `B` y `B` en `A`. |
-| R5 | **Un contenedor cerrado no deja pasar objetos**. | `move_object` hacia o desde un contenedor `closed` o `locked`. |
+| R5 | **Un contenedor cerrado no deja pasar objetos**. | `place_object` hacia o desde un contenedor `closed` o `locked`. |
 | R6 | **Una puerta abierta habilita la salida**: no se cruza una puerta `closed` o `locked`, y `path_to` informa qué puerta bloquea la ruta. | `move_player` a través de una puerta `closed`. |
-| R7 | **Movimiento contiguo**: el jugador solo cambia de sala por una salida. Sin dirección solo se fija la posición inicial. | `move_player` sin dirección con la posición ya conocida. |
+| R7 | **Movimiento contiguo**: con la posición ya conocida, el jugador solo cambia de sala por una salida. Mientras no se conozca, `move_player` solo la fija y `set_exit` puede crear salas: el mapa está vacío y no hay nada que contradecir. | `move_player` sin dirección con la posición ya conocida. |
 
 Los mapas de TextWorld son estáticos y simétricos (en un juego de nivel 25, `north_of` y `south_of` aparecen 13 veces cada uno, igual que `east_of` y `west_of`), así que R1 no impide representar ningún mapa real.
 
-**Corregir un error del LLM**: si el LLM registra mal una salida, R1 le impediría arreglarla para siempre. Por eso existe `remove_exit`, que borra la salida y su inversa con una intención explícita y deja la corrección en la traza. Los objetos no lo necesitan (`move_object`).
+**Corregir un error del LLM**: si el LLM registra mal una salida, R1 le impediría arreglarla para siempre. Por eso `set_exit` acepta `remove=true`, que borra la salida y su inversa con una intención explícita y deja la corrección en la traza. Los objetos no lo necesitan (`place_object`).
 
 ## 4. Herramientas
 
-Nombres y argumentos en inglés. **[Propuesta]** Respecto de la lista tentativa del plan: `move_player` absorbe a `register_room`, `set_state` generaliza a `update_door` (también sirve para contenedores), `state_summary` se va porque el resumen ya llega solo en MEMORY y `describe_room` es nueva, porque el resumen solo muestra el entorno cercano. Son 11 herramientas más `execute_action`, y cada una ocupa contexto en todas las llamadas: el piloto dirá si pesan demasiado en los modelos chicos.
+Nombres y argumentos en inglés. Son **6 más `execute_action`**: el primer piloto usó 10, y se fusionaron para gastar menos contexto y facilitarles la elección a los modelos. Las puertas y los estados de contenedores todavía no están (ver "Orden" en la sección 8).
 
 **Escritura** (solo mientras se juega, nunca en los sondeos):
 
 | Herramienta | Qué declara |
 |---|---|
-| `move_player(room, direction=None)` | "Llegué a `room` yendo hacia `direction`". Crea la sala si es nueva y conecta la salida con su inversa. Sin dirección fija la sala inicial. |
-| `register_exit(room, direction, target=None, door=None, door_state=None)` | Una salida vista, con destino y puerta si se conocen. |
-| `remove_exit(room, direction)` | Una salida registrada era un error: la borra junto con su inversa. |
-| `register_object(name, location, kind="item", state=None)` | Un objeto visto. `location` es una sala, un contenedor o soporte, o `inventory`. |
-| `move_object(name, location)` | Un objeto conocido cambió de lugar. |
-| `set_state(name, state)` | Una puerta o contenedor pasó a `open`, `closed` o `locked`. |
+| `move_player(room, direction=None)` | "Llegué a `room` yendo hacia `direction`". Crea la sala si es nueva y conecta la salida con su inversa. |
+| `set_exit(room, direction, target=None, remove=False)` | Una salida vista, con su destino si se conoce. Con `remove=true` borra una salida equivocada y su inversa. |
+| `place_object(name, location, kind=None)` | Dónde está un objeto, recién visto o cambiado de lugar. `location` es una sala, un contenedor o soporte, o `inventory`. |
 | `set_goal(text)` | El objetivo de la partida, en palabras del LLM. No es espacial: es el único dato que no entra en el mapa. |
 
 **Consulta** (también en los sondeos):
 
 | Herramienta | Qué responde |
 |---|---|
-| `where_is(name)` | Dónde está un objeto, con su cadena (`key → in safe → in Bathroom`), o `unknown`. |
-| `path_to(room)` | La ruta más corta por salidas conocidas, como lista de direcciones, y qué puertas la bloquean. |
-| `describe_room(room)` | Las salidas y los objetos de cualquier sala conocida. Sin esto, un sondeo como "¿qué hay al norte de Y?" no se podría responder desde el ABM cuando `Y` está lejos. |
-| `unexplored_exits()` | Todas las salidas sin explorar y su sala, para decidir hacia dónde seguir. |
+| `lookup(name=None)` | Un objeto: dónde está, con su cadena (`key -> in safe -> Bathroom`). Una sala: sus salidas y objetos. Sin nombre: todas las salidas sin explorar. Si no está en el mapa, `unknown`. |
+| `path_to(room)` | La ruta más corta por salidas conocidas, como lista de direcciones. |
 
-Las herramientas responden texto corto: `OK: ...` o `ERROR: <conflicto>. <cómo resolverlo>`. Un error del ABM **no** gasta un paso del juego ni cuenta como acción inválida.
+Las herramientas de escritura responden `OK: ...` o `ERROR: <conflicto>. <cómo resolverlo>`. Un error del ABM **no** gasta un paso del juego ni cuenta como acción inválida.
 
 ## 5. Ciclo de un turno
 
@@ -90,11 +85,11 @@ Las herramientas responden texto corto: `OK: ...` o `ERROR: <conflicto>. <cómo 
 
 **Desfase esperable**: el resultado de una acción recién se ve en el turno siguiente. Si el LLM hizo `go north`, registra la llegada (`move_player("Bar", "north")`) al ver la nueva observación, con la acción anterior a la vista en los turnos recientes.
 
-**Sondeos**: el mismo bucle y el mismo tope, con las cuatro consultas y `answer_question`. No escriben, y sus tokens se cuentan aparte, como en los demás agentes.
+**Sondeos**: el mismo bucle y el mismo tope, con las dos consultas y `answer_question`. No escriben, y sus tokens se cuentan aparte, como en los demás agentes.
 
 ## 6. Bloque MEMORY
 
-**Solo el fragmento relevante**: el resumen trae la sala actual y las cercanas, nunca todo el mapa. Lo que esté más lejos se pide con las consultas. Debajo van los 3 últimos turnos. **[Propuesta]** "Cercanas" significa a una salida de distancia:
+**Solo el fragmento relevante**: el resumen trae la sala actual y las cercanas, nunca todo el mapa. Lo que esté más lejos se pide con `lookup` y `path_to`. Debajo van los 3 últimos turnos. **[Propuesta]** "Cercanas" significa a una salida de distancia:
 
 ```text
 Goal: lift the worm from the floor of the kitchenette
@@ -108,7 +103,7 @@ Nearby rooms:
 
 **El objetivo**: no se repite en el prompt (recordarlo es parte de lo que se mide) y solo aparece en la primera observación. Con 3 turnos recientes, el ABM lo perdería en el turno 4, porque su esquema es solo espacial; el clásico lo pierde a los 10 turnos y el RAG puede recuperarlo por similitud. Por eso el LLM lo guarda por iniciativa propia con `set_goal` y desde ahí se muestra en el resumen. Si no lo guarda, lo pierde.
 
-**Instrucciones de uso**: el prompt base es el mismo de los demás agentes, más un bloque que solo describe la memoria y sus herramientas, sin consejos de estrategia para jugar. Es la única diferencia de prompt y se declara como tal en el informe.
+**Instrucciones de uso**: el prompt base es el mismo de los demás agentes, más un bloque que describe la memoria y sus herramientas, y exige registrar cada turno lo que muestra la observación (decisión tras el primer piloto, en el que el bloque solo descriptivo casi no producía escrituras). No da consejos de estrategia para jugar ni ordena guardar el objetivo. Es la única diferencia de prompt y se declara como tal en el informe.
 
 ## 7. Trazas y métricas
 

@@ -112,6 +112,9 @@ class ConfigForm(VerticalScroll):
             yield row("RAG turnos recientes", Input(str(d.rag_recent_window), type="integer", id="a-rag_recent_window"))
             yield row("Modelo de embeddings", Input(d.embedding_model, id="a-embedding_model"))
             yield row("URL de embeddings", Input(d.embedding_base_url, id="a-embedding_base_url"))
+        with Vertical(id="agent-abm"):
+            yield row("ABM turnos recientes", Input(str(d.abm_recent_window), type="integer", id="a-abm_recent_window"))
+            yield row("ABM rondas por turno", Input(str(d.abm_max_tool_rounds), type="integer", id="a-abm_max_tool_rounds"))
 
     def read_agent_params(self, errors: list[str]) -> dict:
         return {
@@ -124,11 +127,14 @@ class ConfigForm(VerticalScroll):
             "classic_history_window": self._int("a-classic_history_window", errors),
             "rag_top_k": self._int("a-rag_top_k", errors),
             "rag_recent_window": self._int("a-rag_recent_window", errors),
+            "abm_recent_window": self._int("a-abm_recent_window", errors),
+            "abm_max_tool_rounds": self._int("a-abm_max_tool_rounds", errors),
         }
 
     def load_agent_params(self, agent_config: dict) -> None:
         for key in ("llm_base_url", "embedding_base_url", "embedding_model", "temperature", "top_p", "max_tokens",
-                    "classic_history_window", "rag_top_k", "rag_recent_window"):
+                    "classic_history_window", "rag_top_k", "rag_recent_window", "abm_recent_window",
+                    "abm_max_tool_rounds"):
             if key in agent_config:
                 self._set(f"a-{key}", agent_config[key])
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from agente.abm_memory_agent import ABMMemoryAgent
 from agente.base import BaseAgent
 from agente.classic_memory_agent import ClassicMemoryAgent
 from agente.config import AgentConfig
@@ -33,6 +34,14 @@ AVAILABLE_AGENTS = [
         "description": "Almacén vectorial semántico que fragmenta e indexa recuerdos para recuperar hechos y mapas relevantes.",
         "icon": "🧠",
     },
+    {
+        "id": "abm_memory",
+        "name": "Agente Memoria Espacial (ABM)",
+        "badge": "ABM",
+        "badge_color": "#98c379",
+        "description": "Modelo espacial con reglas deterministas que el LLM escribe y consulta con herramientas.",
+        "icon": "🗺️",
+    },
 ]
 
 
@@ -58,6 +67,9 @@ def create_agent(agent_type: str = "random", config: AgentConfig | dict[str, Any
 
     elif agent_type_clean in {"rag_memory", "rag", "avanzado"}:
         return RAGMemoryAgent(config=cfg)
+
+    elif agent_type_clean in {"abm_memory", "abm"}:
+        return ABMMemoryAgent(config=cfg)
 
     elif agent_type_clean in {"random", "aleatorio", "baseline"}:
         return RandomAgent(config=cfg)

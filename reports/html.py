@@ -163,6 +163,11 @@ METRIC_LABELS = {
     "truncated_rate": "Respuestas cortadas",
     "reasoning_chars_per_decision": "Razonamiento por decisión (caracteres)",
     "probe_tool_call_rate": "Sondeos con tool call",
+    "abm_rounds_per_decision": "ABM: rondas por decisión",
+    "abm_writes_per_decision": "ABM: escrituras por decisión",
+    "abm_rejected_write_rate": "ABM: escrituras rechazadas",
+    "abm_queries_per_decision": "ABM: consultas por decisión",
+    "abm_budget_exhausted_rate": "ABM: decisiones con el tope agotado",
 }
 
 

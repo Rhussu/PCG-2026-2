@@ -1,0 +1,148 @@
+% 03_defensa_metodologica.tex
+
+\begin{frame}{Arquitectura Propuesta: Acoplamiento Bidireccional LLM--ABM}
+\begin{center}
+    \footnotesize \textbf{Desacoplamiento Funcional: Razonamiento Sem{\'a}ntico en el LLM y Memoria Espacial en el ABM}
+\end{center}
+\vspace{-0.2cm}
+\begin{center}
+    \resizebox{0.78\textwidth}{!}{
+        \input{../informe_avance/figures/arquitectura_llm_abm.tikz}
+    }
+\end{center}
+\vspace{-0.3cm}
+\begin{itemize}\footnotesize
+    \item \textbf{Agente Razonador (LLM):} A partir de cada observaci{\'o}n, \textbf{escribe} lo que percibe en el ABM y lo \textbf{consulta} mediante herramientas; act{\'u}a con \texttt{execute\_action}.
+    \item \textbf{M{\'o}dulo Espacial (ABM):} Entidades (salas, salidas, objetos, jugador) sobre un grafo, con reglas l{\'o}gicas y espaciales que rechazan escrituras contradictorias. Solo contiene lo que el agente percibi{\'o}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Defensa de Decisiones Metodol{\'o}gicas Adoptadas}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \textbf{¿Por qu{\'e} un M{\'o}dulo Espacial ABM desacoplado?}
+        \begin{itemize}\small
+            \item \textbf{Revisi{\'o}n Sistem{\'a}tica (102 estudios):} Delegar el estado a un modelo externo mejora el {\'e}xito de tareas frente a dejar todo en el prompt (mediana \textbf{+25\% a +50\%}).
+            \item \textbf{Generative Agents (Park et al., 2023):} Su memoria textual recuperada presenta recuerdos con embellecimientos alucinados y est{\'a} acotada por la ventana de contexto.
+            \item \textbf{MazeEval (2025):} Aun con historial, el 100\% de las fallas de los modelos que colapsan son bucles; motiva un mapa externo expl{\'\i}cito.
+            \item \textbf{MemGPT (Packer et al., 2023):} El LLM gestiona su propia memoria externa con \textit{function calling}; el ABM sigue ese patr{\'o}n, con estructura espacial y reglas.
+        \end{itemize}
+    \end{column}
+    
+    \begin{column}{0.5\textwidth}
+        \textbf{¿Por qu{\'e} TextWorld como entorno de pruebas?}
+        \begin{itemize}\small
+            \item \textbf{ALFWorld (ICLR 2021):} Valida a \textit{TextWorld} como un entorno riguroso y formal para evaluar razonamiento y planificaci{\'o}n secuencial.
+            \item \textbf{LLM-DP (Dagan et al., 2023):} Justifica desacoplar el razonador del mantenedor de creencias para no propagar fallos en horizontes largos.
+            \item \textbf{Verdad-Terreno Absoluta:} Estado interno auditable (habitaciones, puertas, objetos), permitiendo medir objetivamente alucinaciones.
+        \end{itemize}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Defensa de Alternativas Descartadas}
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{p{3.0cm}p{4.2cm}X}
+\toprule
+\textbf{Alternativa Evaluada} & \textbf{Motivo T{\'e}cnico de Descarte} & \textbf{Evidencia Cient{\'\i}fica} \\
+\midrule
+\textbf{1. Memoria Lineal (\textit{Context Stuffing})} &
+Crecimiento mon{\'o}tono de la ventana; costo cuadr{\'a}tico y p{\'e}rdida atencional. &
+\textbf{MazeEval (2025):} con historial disponible, 100\% de las fallas por bucles ($\ge 10$ visitas a la misma celda). \\
+\addlinespace
+\textbf{2. RAG (como memoria principal)} &
+La similitud sem{\'a}ntica no modela topolog{\'\i}a ni distingue la ubicaci{\'o}n vigente de una obsoleta. Se mantiene como \textbf{l{\'\i}nea base h{\'\i}brida} (embeddings + BM25 + turnos recientes). &
+\textbf{SpaMEM (2026):} la memoria de objetos se degrada cuando estos cambian de ubicaci{\'o}n en la escena. \\
+\addlinespace
+\textbf{3. Grafos de Conocimiento} &
+Los est{\'a}ticos no se actualizan; los din{\'a}micos s{\'\i}, pero no tienen reglas y dejan al LLM decidir qu{\'e} hecho qued{\'o} obsoleto. &
+\textbf{AriGraph (IJCAI 2025):} un grafo din{\'a}mico s{\'\i} funciona (supera a historial, resumen y RAG en \textit{TextWorld}). El ABM conserva esa idea y agrega un esquema espacial y reglas deterministas. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\end{frame}
+
+\begin{frame}{Protocolo Experimental y M{\'e}tricas de Evaluaci{\'o}n}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \textbf{Comparaci{\'o}n Controlada}
+        \begin{itemize}\footnotesize
+            \item \textbf{Agentes:} Aleatorio (control, solo con lista), Historial, RAG h{\'\i}brido y LLM+ABM.
+            \item \textbf{Misma base:} mismo prompt y mismo \textit{tool calling}; en cada comparaci{\'o}n, el mismo LLM para todas las memorias. \textbf{Solo cambia la memoria}.
+            \item \textbf{Varios LLM locales:} la comparaci{\'o}n se repite con modelos de distinto tama{\~n}o (ej.\ \textit{qwen3:32b}, con su razonamiento nativo) para ver si el aporte del ABM depende de la escala del modelo.
+            \item \textbf{Misma percepci{\'o}n:} el agente ve la observaci{\'o}n, el objetivo y los comandos. Mirar la sala o el inventario le cuesta un paso.
+            \item \textbf{Dos modos de acci{\'o}n:}
+            \begin{itemize}\scriptsize
+                \item \textit{Con lista}: el agente elige entre los comandos admisibles.
+                \item \textit{Texto libre guiado}: escribe el comando con una gu{\'\i}a de verbos y plantillas de \textit{TextWorld}.
+            \end{itemize}
+            \item \textbf{Sin reintentos:} un comando que no calza va tal cual al entorno y se registra como inv{\'a}lido.
+        \end{itemize}
+    \end{column}
+
+    \begin{column}{0.5\textwidth}
+        \textbf{M{\'e}tricas}
+        \begin{itemize}\footnotesize
+            \item \textbf{Desempe{\~n}o:} tasa de victoria, puntaje y pasos.
+            \item \textbf{Costo:} tokens y latencia por decisi{\'o}n.
+            \item \textbf{Consistencia espacial:}
+            \begin{itemize}\scriptsize
+                \item \textit{Preguntas de sondeo} (``¿d{\'o}nde est{\'a} X?'', ``¿qu{\'e} hay al norte de Y?'') contrastadas con la verdad-terreno de \textit{TextWorld}.
+                \item \textit{Bucles}: revisitas a una misma sala ($\ge N$ veces, criterio tipo MazeEval).
+                \item \textit{Acciones inv{\'a}lidas} en ambos modos.
+            \end{itemize}
+        \end{itemize}
+
+        \vspace{0.2cm}
+        \textbf{Bater{\'\i}a}
+        \begin{itemize}\footnotesize
+            \item Varios desaf{\'\i}os y niveles, con el mismo l{\'\i}mite de pasos para todos los agentes.
+            \item Promedio con su margen de error (IC 95\%).
+        \end{itemize}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Riesgos de la Investigaci{\'o}n y Mitigaciones}
+\begin{center}
+    \footnotesize \textbf{¿Qu{\'e} podr{\'\i}a hacer que los resultados no sean v{\'a}lidos o no sirvan?}
+\end{center}
+\vspace{-0.2cm}
+{\scriptsize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Riesgo} & \textbf{Por qu{\'e} har{\'\i}a fallar la investigaci{\'o}n} & \textbf{Mitigaci{\'o}n} \\
+\midrule
+\multicolumn{3}{l}{\textit{\color{udecblue} Validez: que el resultado no sea cre{\'\i}ble o no mida lo que dice}} \\
+\addlinespace[2pt]
+\textbf{Comparaci{\'o}n injusta} &
+El ABM podr{\'\i}a ganar por tener otro prompt o m{\'a}s informaci{\'o}n, no por su memoria. &
+Mismo LLM, prompt, \textit{tool calling} y percepci{\'o}n para todos; solo cambia la memoria. RAG h{\'\i}brido (embeddings + BM25 + turnos recientes) como rival fuerte. \\
+\addlinespace[1pt]
+\textbf{M{\'e}tricas que no miden} &
+Ganar o perder una partida no dice si el agente mantuvo un mapa consistente. &
+Sondeos (``¿d{\'o}nde est{\'a} X?'') contrastados con la verdad-terreno de \textit{TextWorld}, bucles y acciones inv{\'a}lidas, adem{\'a}s de victoria y puntaje. \\
+\addlinespace[1pt]
+\textbf{Efecto techo o piso} &
+Con juegos muy f{\'a}ciles o muy dif{\'\i}ciles todos los agentes empatan y no hay diferencia que medir. &
+Bater{\'\i}a con varios desaf{\'\i}os y niveles; corridas piloto para calibrar la dificultad. \\
+\midrule
+\multicolumn{3}{l}{\textit{\color{udecblue} Factibilidad: que el proyecto no llegue a un resultado {\'u}til}} \\
+\addlinespace[2pt]
+\textbf{El LLM no usa el ABM} &
+Si el modelo no escribe ni consulta bien las herramientas, se estar{\'\i}a evaluando el \textit{tool calling} y no el ABM. &
+Cada llamada a herramientas y sus fallos quedan en la traza; piloto temprano; comparaci{\'o}n repetida con varios LLM locales. \\
+\addlinespace[1pt]
+\textbf{Atraso del cronograma} &
+HU-04 viene atrasada del S3; la experimentaci{\'o}n podr{\'\i}a quedar corta. &
+Plataforma, l{\'\i}neas base y matriz de experimentos ya listas; primero un ABM m{\'\i}nimo (salas, salidas y objetos) y luego se ampl{\'\i}a. \\
+\addlinespace[1pt]
+\textbf{Resultado nulo} &
+Si el ABM no mejora frente a las l{\'\i}neas base, la investigaci{\'o}n podr{\'\i}a parecer in{\'u}til. &
+IC 95\% y diferencias pareadas permiten reportar un nulo con rigor; las m{\'e}tricas por partida muestran d{\'o}nde y por qu{\'e} falla, lo que sigue siendo un aporte. \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}

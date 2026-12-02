@@ -74,6 +74,15 @@ class AgentConfig:
         default_factory=lambda: int(os.getenv("RAG_RECENT_WINDOW", "3"))
     )
 
+    # Memoria ABM: turnos recientes que se muestran bajo el resumen (la misma ventana que el RAG)
+    abm_recent_window: int = field(
+        default_factory=lambda: int(os.getenv("ABM_RECENT_WINDOW", "3"))
+    )
+    # Memoria ABM: rondas de llamadas al LLM por turno; en la última solo se ofrece la herramienta final
+    abm_max_tool_rounds: int = field(
+        default_factory=lambda: int(os.getenv("ABM_MAX_TOOL_ROUNDS", "4"))
+    )
+
     def __post_init__(self) -> None:
         from agente.prompts import validate_command_mode
 
@@ -101,6 +110,8 @@ class AgentConfig:
             "classic_history_window": self.classic_history_window,
             "rag_top_k": self.rag_top_k,
             "rag_recent_window": self.rag_recent_window,
+            "abm_recent_window": self.abm_recent_window,
+            "abm_max_tool_rounds": self.abm_max_tool_rounds,
             "embedding_base_url": self.embedding_base_url,
             "embedding_model": self.embedding_model,
         }

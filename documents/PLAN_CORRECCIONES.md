@@ -13,11 +13,11 @@
 | 3 | Motor de experimentos y métricas | ✅ Hecha |
 | 4 | RAG moderno (línea base justa) | ✅ Hecha (commit `4a3d26e`, **sin push**) |
 | 5 | TUI por terminal y reportes HTML | ✅ Hecha (commits `8fd75c4`..`c8bc9c4` y el del README, **sin push**) |
-| 6 | Agente ABM (HU-04 → HU-08) | 🔄 HU-04 ✅ validado · HU-05/06 🔄 modelo sin puertas ni estados · sigue HU-07 con piloto |
+| 6 | Agente ABM (HU-04 → HU-08) | 🔄 HU-04 ✅ validado · HU-05/06 🔄 modelo sin puertas ni estados · HU-07 🔄 implementado **sin commit**, ajustando con pilotos |
 | 7 | Documentación (informe y README) | ⬜ |
 
 ### Para retomar en la próxima sesión (Fase 6)
-- **Siguiente: Fase 6, HU-07**: las herramientas y `ABMMemoryAgent` con su bucle de rondas, y un piloto real. Después, puertas y estados de contenedores (R5, R6, `set_state`). El diseño (`documents/diseno_abm.md`) está validado y el modelo sin puertas está en `abm/model.py` (ver "Fase 6").
+- **Siguiente: Fase 6, HU-07**: `ABMMemoryAgent` y sus herramientas están hechos **sin commit**, pero los pilotos muestran dos problemas abiertos (llamadas escritas como texto y escrituras anticipadas). Ver los resultados en "Fase 6". Después, puertas y estados de contenedores (R5, R6).
 - **Fase 5 cerrada (sesión 8)**: TUI con Textual (`venv/bin/python main.py tui`, probada por el usuario por SSH en Magi), validaciones puras, lanzador desacoplado y arreglo del reporte sin `models` (commits `d6a8c7f`, `80b383c`, `2224858`, `c8bc9c4`), más el README con la GUI marcada como obsoleta. Todo **sin push**. Detalles en "Fase 5".
 - El reporte HTML está hecho (pasos 2.1–2.5): `main.py report <sesión.json | carpeta de matriz>`. Hay una matriz real de prueba en `test_results/matrix_20261021_203324_e8e4` y una sesión real en `test_results/test_session_20261021_223101_3748.json` (ambas ignoradas por git) para probar reportes. `test_results/partida_rag_ejemplo.html` es un ejemplo suelto que se puede borrar.
 - Fase 4 hecha (ver "Fase 4"): RAG híbrido con triples, embeddings + BM25 con RRF, 3 turnos recientes + top-4 y embeddings en CPU (`pcg-bge-m3`, por el NaN de bge-m3 en la GPU). Commiteada en `main` (`4a3d26e`), **sin push**.
@@ -255,6 +255,45 @@
    - Tests: `tests/test_abm_model.py` (51; 227 en total). Comprueban que cada rechazo deja el modelo idéntico y **recorren mapas reales** cruzando todas las salidas, con ciclos incluidos (`coin_collector` L150, seeds 1 y 2; `treasure_hunter` L28 seed 8 y L15 seed 1): ninguna escritura se rechaza y cada `path_to` llega a su destino en el mapa real. Los `facts` se usan solo en el test; el agente nunca los ve.
    - **Falta**: puertas y estados de contenedores (R5, R6, `set_state`, y `door`, `door_state` y `state` en las escrituras), después del piloto, como dice el orden del diseño.
 3. **HU-07**: `ABMMemoryAgent(LLMAgentBase)` con loop de tool calling acotado; responde los sondeos consultando el ABM.
+   - 🔄 **Implementado, sin commit (sesión 9)**: `abm/tools.py` (10 herramientas y `call_tool`), `agente/abm_memory_agent.py`, hook `LLMAgentBase._converse` (el clásico y el RAG siguen con una sola llamada), bloque de prompt en `agente/prompts.py`, `abm_recent_window` y `abm_max_tool_rounds`, métricas `abm_*` (`api_calls` sigue contando decisiones; `abm_rounds`, las rondas), TUI y `test_configs/config-qwen-abm.json`. Tests con LLM falso en `tests/test_abm_agent.py` (32).
+   - ⚠️ **Primer piloto (5-nov)**: `coin_collector` L30, seed 1, 15 pasos, `admissible`; una sola partida por modelo, así que es orientativo:
+
+     | Modelo y agente | Decisiones con tool call | Sondeos con tool call | Media de sondeos | Escrituras (rechazadas) | Salas en el ABM |
+     |---|---|---|---|---|---|
+     | `pcg-qwen3-8b`, clásico (referencia) | 14/15 | 9/10 | 0,70 | n/a | n/a |
+     | `pcg-qwen3-8b`, ABM | 14/15 | 1/10 | 0,10 | 0 | 0 |
+     | `pcg-qwen3-32b`, ABM | 11/15 | 1/9 | 0,00 | 9 (5) | 2 |
+     | `pcg-gemma4-e4b`, ABM | 15/15 | 8/8 | 0,625 | 0 | 0 |
+     | `pcg-mistral-7b`, ABM | 0/15 | 0/10 | 0,30 | 0 | 0 |
+
+     **Dos problemas**: (1) con el bloque solo descriptivo, los modelos casi no escriben en el ABM, que es el riesgo "el LLM no usa el ABM" de la presentación. (2) Muchas llamadas llegan como texto (`{"name": "answer_question", "arguments": {...}}`, `execute_action("go north")`) y no como tool call; en los sondeos ese texto se puntúa tal cual y da 0 aunque la respuesta sea correcta (ej. esperado `shower`). El ABM ofrece más herramientas y parece empeorarlo, pero con una partida por modelo no está probado. Además, en qwen3 aparecen respuestas vacías (solo razonamiento, sin llamada).
+   - **Decisiones del usuario tras el piloto**: instrucción de registro en el bloque del prompt (ya no solo describe, sigue sin dar estrategia); **6 herramientas** (`move_player`, `set_exit`, `place_object`, `set_goal`, `lookup`, `path_to`); inicio suavizado (sin posición conocida, `move_player` con dirección la fija y `set_exit` puede crear salas). Reconocer las llamadas escritas como texto quedó **pendiente**: el usuario prefirió probar antes con menos herramientas.
+   - **Segundo piloto (5-nov)**, mismo mundo:
+
+     | Modelo, ABM | Decisiones con tool call | Sondeos con tool call | Media de sondeos | Escrituras (rechazadas) | Salas en el ABM | Latencia por decisión |
+     |---|---|---|---|---|---|---|
+     | `pcg-qwen3-8b` | 14/15 | 1/9 | 0,44 | 0 | 0 | 3,8 s |
+     | `pcg-qwen3-32b` | 15/15 | 1/10 | 0,20 | 27 (4) | 9 | 35,1 s |
+     | `pcg-gemma4-e4b` | 14/15 | 10/10 | 0,20 | 20 (13) | 4 | 4,1 s |
+     | `pcg-mistral-7b` | 0/15 | 0/10 | 0,10 | 0 | 0 | 0,3 s |
+
+     La instrucción sí hizo escribir a qwen3:32b y gemma4:e4b, no a qwen3:8b ni a mistral:7b. Ningún modelo usó `set_goal` ni consultó el mapa al decidir (0 consultas). **Escrituras anticipadas**: a veces declaran una sala que no es la que muestra la observación (qwen3:32b, paso 1: `move_player("South Room", "south")`, una sala inventada), pero medido son pocas: 1 de 11 `move_player` en qwen3:32b y 1 de 7 en gemma4:e4b. No son la causa principal de los rechazos, como se supuso al principio.
+   - **Prueba exploratoria con identidad de explorador (5-nov, pedida por el usuario)**: mismo mundo; solo cambia la primera frase del prompt de decisión ("expert explorer" que lleva un mapa de todo lo visitado). Se corrió con un script aparte: **no está en el repo y no se usaría en la comparación**, porque daría una ventaja al ABM. Sin efecto claro (segundo piloto → esta prueba):
+
+     | Modelo, ABM | Turnos con escritura | Escrituras (rechazadas) | Salas en el ABM / salas visitadas | Media de sondeos | Latencia por decisión |
+     |---|---|---|---|---|---|
+     | `pcg-qwen3-8b` | 0/15 → 0/15 | 0 → 0 | 0/3 → 0/6 | 0,44 → 0,20 | 3,8 → 4,1 s |
+     | `pcg-qwen3-32b` | 10/15 → 11/15 | 27 (4) → 26 (3) | 9/11 → 9/10 | 0,20 → 0,30 | 35,1 → 71,8 s |
+     | `pcg-gemma4-e4b` | 9/15 → 4/15 | 20 (13) → 11 (2) | 4/7 → 2/2 | 0,20 → 0,25 | 4,1 → 3,9 s |
+     | `pcg-mistral-7b` | 0/15 → 0/15 | 0 → 0 | 0/6 → 0/8 | 0,10 → 0,20 | 0,3 → 0,3 s |
+
+     Los modelos que no escribían siguen sin escribir, y sigue sin haber consultas al decidir ni uso de `set_goal`. Con una partida por modelo no se descarta un efecto pequeño, pero la identidad no cambió quién escribe y quién no.
+   - **LangChain no pierde llamadas (5-nov)**: mismos mensajes reales, 8 veces por camino (LangChain guardando la respuesta cruda, `/v1` directo y `/api/chat`). En 32 llamadas por LangChain, 0 tool calls perdidas y 0 `invalid_tool_calls`. Tool calls reconocidas por LangChain, `/v1` y `/api/chat`: `qwen3-8b` sondeo 0, 1 y 0 de 8; `qwen3-8b` decisión 8, 7 y 7; `mistral-7b` decisión 0, 0 y 0; `qwen3-32b` sondeo 0, 1 y 2. El problema ya viene en la respuesta de Ollama: cambiar LangChain o la API no lo resolvería. Son dos fenómenos: `qwen3-8b` responde `unknown` como texto normal (se puntúa bien), mientras que `mistral-7b` y `qwen3-32b` escriben la llamada como texto (`mistral-7b`: `[{"name":"execute_action",...}]`). LangChain envía `max_completion_tokens` en lugar de `max_tokens`; **no se comprobó** si Ollama lo respeta.
+   - **Diagnóstico aislado** (misma llamada repetida 8 veces por condición, sin jugar):
+     - `mistral-7b`: con memoria sintética, 1 herramienta 8/8 y 7 herramientas 0/8, con o sin bloque. Con el mensaje real de una partida, 1/8 con 1 herramienta y 0/8 con 2, 3, 4 o 7. Sus sondeos no usan la herramienta ni siquiera con el prompt base (0/8). Es **una fragilidad del modelo, no exclusiva del ABM**.
+     - `qwen3-8b`: con una pregunta que no sabe responder (la moneda aún no vista) y el mensaje real, usa la herramienta menos cuanto más se acerca a las condiciones del ABM: 10 turnos, prompt base y 1 herramienta 8/8; 3 turnos 5/8; 3 turnos y 3 herramientas 3/8; 3 turnos y bloque 2/8; 3 turnos, bloque y 3 herramientas 0/8. Con una pregunta que sí puede responder dio 8/8 en todas las condiciones (con memoria sintética). En esos casos responde `unknown` como texto, y eso se puntúa bien; lo que se puntúa 0 es la llamada escrita como JSON.
+     - `gemma4-e4b`: 8/8 en todas las condiciones.
+     - **Conclusión**: tener menos herramientas no resuelve las llamadas escritas como texto. Una ventana de 3 turnos también lo empeora, así que es posible que el RAG se vea afectado (no se midió).
 4. **HU-08**: partidas completas en ambos modos y `get_representation` para el reporte HTML.
 
 **Verificación**: tests de las reglas, tests del agente con un LLM falso y una partida real comparada en el reporte.

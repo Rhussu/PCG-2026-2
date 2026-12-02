@@ -1,0 +1,123 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+% --- Idioma y Fuentes ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{lmodern}
+
+% --- Paquetes Matemáticos y Tablas ---
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{tcolorbox}
+
+% --- TikZ para Gráficos ---
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,positioning,calc,fit,backgrounds}
+
+% --- Tema y Paleta de Colores Institucionales UdeC ---
+\usetheme{Boadilla}
+\usecolortheme{whale}
+
+\definecolor{udecblue}{RGB}{0, 43, 91}       % Azul Marino UdeC
+\definecolor{udecgold}{RGB}{207, 161, 34}    % Ocre / Dorado UdeC
+\definecolor{udecdark}{RGB}{26, 36, 43}
+\definecolor{accentteal}{RGB}{0, 128, 128}
+\definecolor{amber}{RGB}{255, 191, 0}        % Lo usan las figuras TRL y Gantt
+
+\setbeamercolor{palette primary}{bg=udecblue,fg=white}
+\setbeamercolor{palette secondary}{bg=udecblue!85!black,fg=white}
+\setbeamercolor{palette tertiary}{bg=udecblue!70!black,fg=white}
+% Los títulos van sobre la franja azul: el texto debe ser blanco (antes era udecblue y no se veía)
+\setbeamercolor{titlelike}{parent=palette primary,fg=white}
+\setbeamercolor{frametitle}{bg=udecblue,fg=white}
+\setbeamercolor{title}{bg=udecblue,fg=white}
+\setbeamercolor{structure}{fg=udecblue}
+\setbeamercolor{item}{fg=udecblue}
+\setbeamercolor{block title}{bg=udecblue,fg=white}
+\setbeamercolor{block body}{bg=udecblue!6!white,fg=black}
+\setbeamercolor{alertblock title}{bg=orange!90!black,fg=white}
+\setbeamercolor{alertblock body}{bg=orange!10!white,fg=black}
+\setbeamercolor{exampleblock title}{bg=teal!80!black,fg=white}
+\setbeamercolor{exampleblock body}{bg=teal!10!white,fg=black}
+
+% Quitar símbolos de navegación molestos
+\setbeamertemplate{navigation symbols}{}
+
+% Pie de página limpio y profesional
+\setbeamertemplate{footline}{
+    \leavevmode%
+    \hbox{%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,left,leftskip=2ex]{author in head/foot}%
+        \usebeamerfont{author in head/foot}\textbf{Walter Zárate Solar} (UdeC)
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{title in head/foot}%
+        \usebeamerfont{title in head/foot}\textbf{Presentaci{\'o}n de Avances PCG}
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,right,rightskip=2ex]{date in head/foot}%
+        \usebeamerfont{date in head/foot} 22 Oct 2026 \hspace*{2em}
+        \insertframenumber{} / \inserttotalframenumber
+    \end{beamercolorbox}}%
+    \vskip0pt%
+}
+
+% --- Metadatos de la Presentación ---
+\title[Consistencia Espacial de LLMs con ABM]{\textbf{Mejorando la Consistencia Espacial de LLMs utilizando Modelos Basados en Agentes (ABM)}}
+\subtitle{\color{udecgold} \textbf{Presentaci{\'o}n de Avances: Estado del Arte, Metodolog{\'\i}a y Planificaci{\'o}n}}
+
+\author[Walter Zárate Solar]{
+    \textbf{Alumno:} Walter Andr{\'e}s Z{\'a}rate Solar\\[0.1cm]
+    \small \textbf{Profesor Gu{\'\i}a:} Dr. Pedro Pinacho Davidson
+}
+
+\institute[UdeC]{
+    Departamento de Ingenier{\'\i}a Inform{\'a}tica y Ciencias de la Computaci{\'o}n\\
+    Facultad de Ingenier{\'\i}a -- Universidad de Concepci{\'o}n
+}
+
+\date{Octubre de 2026}
+
+% ==============================================================================
+% DOCUMENTO PRINCIPAL
+% ==============================================================================
+\begin{document}
+
+% Slide 1: Portada
+\begin{frame}[plain]
+    \titlepage
+\end{frame}
+
+% Secciones de la Presentación
+\input{sections/01_problema_objetivos.tex}
+\input{sections/02_estado_del_arte_sintesis.tex}
+\input{sections/03_defensa_metodologica.tex}
+\input{sections/04_trl_progreso.tex}
+\input{sections/05_planificacion_roadmap.tex}
+
+% Conclusiones
+\begin{frame}{Conclusiones del Hito de Avance}
+\begin{itemize}
+    \item \textbf{Fundamentaci{\'o}n Te{\'o}rica Consolidada:} Taxonom{\'\i}a de 4 niveles respaldada por la revisi{\'o}n sistem{\'a}tica de 102 estudios provista por el profesor gu{\'\i}a, delimitando con precisi{\'o}n el foco en consistencia espacial.
+    \item \textbf{Entorno Experimental y L{\'\i}neas Base Listas (TRL 3):} Sandbox \textit{TextWorld} completamente operativo junto con la implementaci{\'o}n funcional de baselines de historial simple y RAG vectorial.
+    \item \textbf{Planificaci{\'o}n Factible y Replanificada:} Con la plataforma experimental lista, los Sprints restantes (4 al 7) se concentran en cerrar el dise{\~n}o formal y programar el m{\'o}dulo espacial ABM, integrar el bucle de decisi{\'o}n y ejecutar la evaluaci{\'o}n emp{\'\i}rica para la entrega final en Diciembre.
+    \item \textbf{AriGraph como Referencia de Evaluaci{\'o}n:} Su protocolo en \textit{TextWorld} (dificultad creciente en salas, llaves, distractores y puertas cerradas, con puntaje normalizado) servir{\'a} para calibrar la dificultad de nuestra bater{\'\i}a. Adem{\'a}s, cubriremos lo que deja abierto: ellos no midieron la calidad de la memoria, y nosotros la mediremos con sondeos contra la verdad-terreno, con IC 95\% y con LLMs locales de distinto tama{\~n}o.
+\end{itemize}
+\end{frame}
+
+% Slide de Cierre
+\begin{frame}[plain]
+\begin{center}
+    \vspace{1.5cm}
+    {\LARGE \textbf{\color{udecblue} ¡Muchas Gracias!}}\\[0.8cm]
+    {\large \textbf{Ronda de Preguntas y Discusi{\'o}n}}\\[0.5cm]
+    \small Walter Andr{\'e}s Z{\'a}rate Solar\\[0.3cm]
+    Universidad de Concepci{\'o}n -- 2026
+\end{center}
+\end{frame}
+
+% Diapositivas de Respaldo (Backup)
+\input{sections/06_respaldo_preguntas.tex}
+
+\end{document}

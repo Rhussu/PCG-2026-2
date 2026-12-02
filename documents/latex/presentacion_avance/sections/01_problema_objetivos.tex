@@ -1,0 +1,119 @@
+% 01_problema_objetivos.tex
+
+\begin{frame}{Contexto: Agentes en Entornos con Estructura Espacial}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \textbf{Agentes en Entornos Estructurados}
+        \begin{itemize}
+            \item Escenarios interactivos donde un agente basado en LLM toma decisiones paso a paso (ej. simulaciones como \textit{Generative Agents} o mundos virtuales como \textit{TextWorld}).
+            \item Ejemplos de interacci{\'o}n secuencial cotidiana:
+            \begin{itemize}
+                \item Explorar casas, habitaciones y pasillos.
+                \item Recordar d{\'o}nde quedaron objetos clave (llaves, herramientas) tras varias acciones.
+                \item Saber qu{\'e} salas comunican entre s{\'\i} para planear una ruta sin perderse.
+            \end{itemize}
+        \end{itemize}
+    \end{column}
+    
+    \begin{column}{0.5\textwidth}
+        \begin{block}{El Desaf{\'\i}o de la Consistencia Espacial}
+            A medida que la exploraci{\'o}n se prolonga, surgen preguntas dif{\'\i}ciles para el modelo:
+            \begin{itemize}
+                \item ¿C{\'o}mo evitar volver a ciegas por pasillos ya recorridos?
+                \item ¿C{\'o}mo asegurar que un objeto sigue estando en una sala previa aunque ya no est{\'e} a la vista?
+                \item ¿C{\'o}mo no contradecir el mapa ya recorrido con cada nuevo paso?
+            \end{itemize}
+        \end{block}
+        \vspace{0.15cm}
+        \footnotesize \textit{Sin una estructura s{\'o}lida de apoyo, la interacci{\'o}n secuencial tiende a desorientarse f{\'a}cilmente.}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{¿Por qu{\'e} surge el problema? La Ceguera Espacial del LLM}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \textbf{Naturaleza del Modelo de Lenguaje}
+        \begin{itemize}
+            \item \textbf{El LLM solo procesa texto lineal:} Est{\'a} entrenado para predecir la siguiente palabra, no para navegar ni construir planos bidimensionales o tridimensionales.
+            \item \textbf{No tiene mapa ni coordenadas:} Carece de una estructura interna donde guardar d{\'o}nde est{\'a} el norte, d{\'o}nde hay una pared o qu{\'e} distancia separa dos recintos.
+        \end{itemize}
+    \end{column}
+    
+    \begin{column}{0.5\textwidth}
+        \begin{alertblock}{Dependencia Exclusiva del Historial}
+            \small
+            El modelo se ve forzado a ``imaginar'' la geograf{\'\i}a del entorno \textbf{{\'u}nicamente leyendo las descripciones de texto} que caben en el historial de la conversaci{\'o}n.
+        \end{alertblock}
+        \vspace{0.2cm}
+        \begin{block}{Consecuencia Directa}
+            Al acumular muchos pasos, los detalles de d{\'o}nde entr{\'o} o d{\'o}nde dej{\'o} algo se mezclan o se olvidan en el texto largo, perdiendo la orientaci{\'o}n.
+        \end{block}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Claridad del Problema: Bucles C{\'\i}clicos y Disonancia Espacial}
+\begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+        \textbf{1. Atrapamiento en Bucles Infinitos}
+        \begin{itemize}
+            \item \textbf{Evidencia MazeEval (2025):} En navegaci{\'o}n de laberintos, 7 de 8 LLMs evaluados colapsan sobre $9 \times 9$, y el \textbf{100\% de sus fallas} se debe a \textbf{volver una y otra vez a celdas ya visitadas} ($\ge 10$ veces). Solo O3 resolvi{\'o} todos los tama{\~n}os.
+            \item El colapso ocurre a pesar de que los modelos tienen acceso a su historial de recorrido.
+            \item \textbf{CogEval (NeurIPS 2023):} En 8 LLMs evaluados solo con texto, aparecen trayectorias inv{\'a}lidas alucinadas y atrapamiento en bucles.
+        \end{itemize}
+    \end{column}
+    
+    \begin{column}{0.5\textwidth}
+        \textbf{2. P{\'e}rdida de Coherencia Espacial y Olvido}
+        \begin{itemize}
+            \item \textbf{Diagn{\'o}stico SpaMEM (2026):} Sin un registro textual de apoyo, los modelos multimodales conservan el orden de los eventos, pero su precisi{\'o}n al \textbf{ubicar d{\'o}nde est{\'a}n las cosas} cae casi a cero (\textit{Space-Time Dissonance}).
+            \item \textbf{Secuestro perceptual:} Lo que el modelo ve en el momento desplaza y sobrescribe el recuerdo de los objetos que ya no est{\'a}n a la vista.
+            \item En un agente de texto esto se traduce en alucinaciones: intentar cruzar puertas inexistentes o buscar objetos en salas donde ya no est{\'a}n.
+        \end{itemize}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{¿Por qu{\'e} falla RAG Vectorial en el Espacio?}
+\begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+        \textbf{Ceguera Topol{\'o}gica de la Similitud Sem{\'a}ntica}
+        \begin{itemize}
+            \item \textbf{RAG no entiende Topolog{\'\i}a:} La similitud coseno mide afinidad de palabras, no distancias, conectividad de grafos ni adyacencias cardinales.
+            \item \textbf{Incapacidad ante Mutaci{\'o}n Espacial:} Si un objeto cambia de sala, los fragmentos antiguos y nuevos compiten con puntajes de similitud parecidos.
+            \item \textbf{Estructura Inerte:} No verifica si una puerta cerrada impide f{\'\i}sicamente el paso hacia el destino.
+        \end{itemize}
+    \end{column}
+    
+    \begin{column}{0.45\textwidth}
+        \begin{exampleblock}{Falla Espacial Concreta en RAG}
+            \small
+            \textbf{Turno $t_2$:} ``Dejas la linterna en el s{\'o}tano.''\\
+            \textbf{Turno $t_9$:} ``Tomas la linterna y subes al {\'a}tico.''\\
+            \vspace{0.15cm}
+            \textit{Consulta:} ``¿D{\'o}nde est{\'a} la linterna?''\\
+            $\rightarrow$ RAG recupera ambos chunks con alta similitud sem{\'a}ntica.\\
+            $\rightarrow$ El LLM delibera sobre premisas espaciales \textbf{contradictorias y anacr{\'o}nicas}.
+        \end{exampleblock}
+    \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Objetivos del Proyecto (PCG 2026-2)}
+\begin{block}{\textbf{Objetivo General}}
+    Formular, implementar y evaluar una arquitectura de memoria espacial externa y desacoplada, construida sobre un \textbf{modelo basado en agentes (ABM, \textit{Agent-Based Model})}, validando en \textit{TextWorld} la preservaci{\'o}n de la consistencia espacial, la reducci{\'o}n de alucinaciones y la eficiencia en consumo de tokens frente a l{\'\i}neas base de memoria acumulada y RAG.
+\end{block}
+\vspace{-0.1cm}
+\begin{center}
+    \footnotesize \textit{\textbf{Delimitaci{\'o}n de alcance:} El enfoque est{\'a} centrado estrictamente en consistencia espacial (topolog{\'\i}a y objetos por turnos); la simulaci{\'o}n continua temporal queda reservada para trabajos futuros.}
+\end{center}
+
+\textbf{Objetivos Espec{\'\i}ficos:}
+\begin{enumerate}
+    \item[\textbf{OE1.}] \textbf{Estado del Arte:} Caracterizar metodolog{\'\i}as de desacoplamiento de estado y taxonom{\'\i}a de representaci{\'o}n espacial en agentes LLM.
+    \item[\textbf{OE2.}] \textbf{M{\'o}dulo Espacial ABM:} Dise{\~n}ar y programar el modelo basado en agentes para registrar topolog{\'\i}a de recintos, conectividad y ubicaci{\'o}n de objetos.
+    \item[\textbf{OE3.}] \textbf{Interacci{\'o}n por Turnos:} Establecer canales estructurados de consulta de estado (\textit{state queries}) y deliberaci{\'o}n basada en el modelo espacial del agente.
+    \item[\textbf{OE4.}] \textbf{Evaluaci{\'o}n Cuantitativa:} Medir emp{\'\i}ricamente resoluci{\'o}n de tareas, prevenci{\'o}n de bucles c{\'\i}clicos, alucinaciones y consumo de tokens en \textit{TextWorld}.
+\end{enumerate}
+\end{frame}

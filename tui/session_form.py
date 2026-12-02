@@ -118,6 +118,7 @@ class SessionForm(ConfigForm):
         self._show("agent-llm", agent != "random")
         self._show("row-classic_history_window", agent == "classic_memory")
         self._show("agent-rag", agent == "rag_memory")
+        self._show("agent-abm", agent == "abm_memory")
 
         # Ramificar subquests requiere al menos 3 pasos; amplitud > 1 obliga subquests
         breadth = self.query_one("#c-quest_breadth", Input)

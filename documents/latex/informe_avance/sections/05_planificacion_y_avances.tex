@@ -1,0 +1,88 @@
+\section{Planificaci{\'o}n del Trabajo y Estado de Avance}
+\label{sec:planificacion}
+
+En estricto cumplimiento con el criterio de evaluaci{\'o}n sobre planificaci{\'o}n del trabajo (10 puntos de la r{\'u}brica), esta secci{\'o}n presenta la descomposici{\'o}n formal del \textit{Product Backlog}, el cronograma de ejecuci{\'o}n por Sprints (\textit{Roadmap}), el balance de avance consolidado a la fecha y la factibilidad del plan para las fases restantes.
+
+\subsection{Estructura del Backlog de Historias de Usuario}
+
+El proyecto se descompone en 12 Historias de Usuario (HU-00 a HU-11), totalizando 65 Puntos de Historia (\textit{Story Points}), estructuradas de forma l{\'o}gica e incremental (v{\'e}ase la Tabla~\ref{tab:backlog}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Desglose detallado del Product Backlog del Proyecto Computacional Guiado.}
+\label{tab:backlog}
+\begin{tabularx}{\textwidth}{p{1.4cm}Xccp{2.6cm}}
+\toprule
+\textbf{C{\'o}digo} & \textbf{Descripci{\'o}n de la Historia de Usuario} & \textbf{Puntos} & \textbf{Sprint} & \textbf{Estado} \\
+\midrule
+\textbf{HU-00} & Investigar metodolog{\'\i}as actuales para definir estrategias de acoplamiento LLM--ABM. & 5 & S1 & \textbf{Completada (100\%)} \\
+\textbf{HU-01} & Configurar \textit{TextWorld} como sandbox estandarizado de pruebas y generar mundos. & 3 & S1 & \textbf{Completada (100\%)} \\
+\textbf{HU-02} & Implementar RAG vectorial como l{\'\i}nea base convencional de comparaci{\'o}n. & 5 & S2 & \textbf{Completada (100\%)} \\
+\textbf{HU-03} & Programar clases y reglas para estructurar la memoria como una simulaci{\'o}n viva. & 8 & S2 & \textbf{Completada (100\%)} \\
+\textbf{HU-04} & Crear el ciclo de actualizaci{\'o}n para que los eventos evolucionen solos en el tiempo. & 5 & S3 & \textbf{Completada (100\%)} \\
+\textbf{HU-05} & Permitir que el agente LLM consulte el ABM sin saturar su ventana de contexto. & 5 & S3 & \textbf{Completada (100\%)} \\
+\midrule
+\textbf{HU-06} & Permitir que el LLM interact{\'u}e y modifique el simulador por turnos cerrados. & 8 & S4 & \textit{En inicio (Oct 12)} \\
+\textbf{HU-07} & Implementar suite de m{\'e}tricas emp{\'\i}ricas de velocidad, latencia y gasto de tokens. & 3 & S5 & \textit{Planificada} \\
+\textbf{HU-08} & Cuantificar reducci{\'o}n de alucinaciones frente a l{\'\i}neas base y recuperaci{\'o}n de contexto. & 5 & S5 & \textit{Planificada} \\
+\textbf{HU-09} & Identificar cuellos de botella e iterar la arquitectura de memoria din{\'a}mica. & 8 & S6 & \textit{Planificada} \\
+\textbf{HU-10} & Empaquetar repositorio de c{\'o}digo funcional con scripts automatizados de r{\'e}plica. & 3 & S7 & \textit{Planificada} \\
+\textbf{HU-11} & Redactar el informe final de investigaci{\'o}n consolidando descubrimientos y dise{\~n}o. & 5 & S7 & \textit{Planificada} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Cronograma de Sprints y Hitos Clave (Roadmap)}
+
+El proyecto se planific{\'o} en 7 Sprints quincenales, abarcando desde el 31 de agosto hasta el 7 de diciembre de 2026 (v{\'e}ase la Figura~\ref{fig:roadmap_gantt}):
+
+\begin{figure}[htbp]
+\centering
+\input{figures/roadmap_gantt.tikz}
+\caption{Cronograma de Sprints del proyecto, se{\~n}alando el hito actual de mitad de semestre al 11 de Octubre de 2026.}
+\label{fig:roadmap_gantt}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Sprint 1 (31 Ago -- 13 Sep): Setup y Estado del Arte (8 pts) [Completado]}
+    \begin{itemize}
+        \item Consolidaci{\'o}n del marco te{\'o}rico (HU-00) y puesta en marcha del entorno \textit{TextWorld} (HU-01).
+    \end{itemize}
+    \item \textbf{Sprint 2 (14 Sep -- 27 Sep): Arquitectura y L{\'\i}nea Base (13 pts) [Completado]}
+    \begin{itemize}
+        \item Construcci{\'o}n de la l{\'\i}nea base RAG vectorial con almac{\'e}n Chroma (\texttt{rag\_memory\_agent.py}) (HU-02) y dise{\~n}o de la l{\'o}gica de entidades y reglas del ABM (HU-03).
+    \end{itemize}
+    \item \textbf{Sprint 3 (28 Sep -- 11 Oct): Percepci{\'o}n y Consulta (10 pts) [Hito Actual - Completado]}
+    \begin{itemize}
+        \item Programaci{\'o}n del reloj temporal y din{\'a}mica aut{\'o}noma de eventos del ABM (HU-04) y habilitaci{\'o}n del canal de consulta sintetizada para el LLM sin inflaci{\'o}n de tokens (HU-05). Adicionalmente, se complet{\'o} el motor desacoplado de pruebas (\texttt{TestRunnerEngine}), el soporte \textit{headless CLI} y el panel de representaci{\'o}n gr{\'a}fica de memoria (\texttt{RepresentationPanel}).
+    \end{itemize}
+    \item \textbf{Sprint 4 (12 Oct -- 25 Oct): Bucle de Acci{\'o}n Bidireccional (8 pts) [Pr{\'o}ximo Hito]}
+    \begin{itemize}
+        \item Foco exclusivo en HU-06: el LLM ejecuta comandos en el entorno y actualiza aut{\'o}nomamente su representaci{\'o}n mental en el simulador por turnos cerrados de forma deliberativa.
+    \end{itemize}
+    \item \textbf{Sprint 5 (26 Oct -- 08 Nov): Medici{\'o}n Emp{\'\i}rica y Alucinaciones (8 pts)}
+    \begin{itemize}
+        \item Medici{\'o}n de perfiles de velocidad, latencia y consumo de tokens (HU-07), junto a la cuantificaci{\'o}n estandarizada de reducci{\'o}n de alucinaciones y consistencia espaciotemporal (HU-08).
+    \end{itemize}
+    \item \textbf{Sprint 6 (09 Nov -- 22 Nov): Optimizaci{\'o}n y Refinamiento (8 pts)}
+    \begin{itemize}
+        \item An{\'a}lisis emp{\'\i}rico de cuellos de botella en la memoria viva, optimizaci{\'o}n de latencia y endurecimiento de esquemas (HU-09).
+    \end{itemize}
+    \item \textbf{Sprint 7 (23 Nov -- 07 Dic): Entregables Finales y Cierre (8 pts)}
+    \begin{itemize}
+        \item Limpieza y empaquetamiento del repositorio p{\'u}blico con scripts \texttt{run\_app.sh} y configuraciones de réplica (HU-10), y redacci{\'o}n formal de la memoria final de titulaci{\'o}n del PCG (HU-11).
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Balance de Avance y An{\'a}lisis de Factibilidad}
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Progreso Cuantitativo:} A la fecha (11 de Octubre de 2026), se han completado con {\'e}xito \textbf{31 de los 65 puntos de historia} ($47.7\%$), cubriendo la totalidad de los cimientos te{\'o}ricos, la infraestructura de experimentaci{\'o}n y los baselines comparativos.
+    \item \textbf{Viabilidad y Mitigaci{\'o}n de Riesgos:}
+    \begin{itemize}
+        \item \textit{Riesgo de retraso en experimentaci{\'o}n:} Mitigado gracias a la implementaci{\'o}n anticipada del motor por consola \textit{headless} (\texttt{main.py --cli --headless}), lo cual permite paralelizar tandas de pruebas en servidores o en segundo plano sin depender de renderizado de interfaz.
+        \item \textit{Riesgo de dependencias externas en modelos:} Se integr{\'o} soporte local para Ollama y modelos compactos optimizados (Qwen-2.5, Llama-3.2), asegurando cero dependencia de costos de API externas o cuotas de rate-limit.
+    \end{itemize}
+\end{itemize}
+Los hitos remanentes est{\'a}n estrictamente acotados y dimensionados de forma factible para garantizar la entrega puntual al 7 de diciembre de 2026.

@@ -29,6 +29,12 @@ def _rate(count: int, total: int) -> float | None:
     return count / total if total else None
 
 
+ABM_METRICS = (
+    "abm_rounds_per_decision", "abm_writes_per_decision", "abm_rejected_write_rate", "abm_queries_per_decision",
+    "abm_budget_exhausted_rate",
+)
+
+
 def trace_metrics(it: dict) -> dict[str, float | None]:
     """Uso del protocolo según las trazas de las decisiones y los sondeos. None si no hay trazas (random) o si
     la métrica no aplica (calce exacto en free_guided, donde el comando va tal cual con parse_status 'free').
@@ -45,6 +51,19 @@ def trace_metrics(it: dict) -> dict[str, float | None]:
             sum(t.get("reasoning_chars", 0) for t in traces) / len(traces) if traces else None
         ),
         "probe_tool_call_rate": _rate(sum(1 for t in probe_traces if t.get("tool_called")), len(probe_traces)),
+    }
+
+
+def abm_metrics(agent: dict, decisions: int) -> dict[str, float | None]:
+    """Cuánto usó el LLM la memoria del ABM, para distinguir "el ABM no sirve" de "no lo usó". None en otros agentes."""
+    if "abm_rounds" not in agent:
+        return dict.fromkeys(ABM_METRICS)
+    return {
+        "abm_rounds_per_decision": _rate(agent["abm_rounds"], decisions),
+        "abm_writes_per_decision": _rate(agent["abm_writes"], decisions),
+        "abm_rejected_write_rate": _rate(agent["abm_rejected_writes"], agent["abm_writes"]),
+        "abm_queries_per_decision": _rate(agent["abm_queries"], decisions),
+        "abm_budget_exhausted_rate": _rate(agent["abm_budget_exhausted"], decisions),
     }
 
 
@@ -92,6 +111,7 @@ def game_metrics(session: dict) -> dict[str, float | None]:
         ),
         "decision_latency_ms": agent["total_latency_ms"] / api_calls if api_calls else None,
         **trace_metrics(it),
+        **abm_metrics(agent, api_calls),
     }
 
 
@@ -102,7 +122,7 @@ METRICS = (
     "repeated_action_rate", "outside_admissible_rate", "env_rejection_rate", "prompt_tokens", "completion_tokens",
     "probe_tokens", "embedding_tokens", "prompt_tokens_per_decision", "completion_tokens_per_decision",
     "probe_tokens_per_question", "embedding_tokens_per_decision", "decision_latency_ms", "tool_call_rate",
-    "exact_match_rate", "truncated_rate", "reasoning_chars_per_decision", "probe_tool_call_rate",
+    "exact_match_rate", "truncated_rate", "reasoning_chars_per_decision", "probe_tool_call_rate", *ABM_METRICS,
 )
 
 

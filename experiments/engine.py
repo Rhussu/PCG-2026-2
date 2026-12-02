@@ -421,6 +421,14 @@ CUMULATIVE_METRIC_KEYS = (
     "embedding_tokens",
     "embedding_latency_ms",
     "probe_embedding_tokens",
+    "abm_rounds",
+    "abm_writes",
+    "abm_rejected_writes",
+    "abm_queries",
+    "abm_budget_exhausted",
+    "abm_ignored_calls",
+    "abm_probe_rounds",
+    "abm_probe_queries",
 )
 
 

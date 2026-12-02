@@ -1,0 +1,84 @@
+\section{Estado del Arte y Modelos de Mundo Externos}
+\label{sec:estado_del_arte}
+
+Para fundamentar s{\'o}lidamente las decisiones arquitect{\'o}nicas del proyecto, se llev{\'o} a cabo una revisi{\'o}n sistem{\'a}tica exhaustiva siguiendo la metodolog{\'\i}a PRISMA, basada en un corpus consolidado de 102 estudios emp{\'\i}ricos y arquitect{\'o}nicos publicados entre 2018 y 2026~\citep{review2026worldmodels}, complementada con literatura clave en entornos textuales y planificaci{\'o}n din{\'a}mica como \textit{ALFWorld}~\citep{shridhar2020alfworld} y \textit{LLM-DP}~\citep{dagan2023dynamic}.
+
+\subsection{Taxonom{\'\i}a de Arquitecturas de Estado Externo}
+El an{\'a}lisis comparativo de la literatura permite categorizar las aproximaciones existentes en cuatro niveles arquitect{\'o}nicos bien diferenciados (v{\'e}ase la Tabla~\ref{tab:taxonomia}):
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Taxonom{\'\i}a de niveles arquitect{\'o}nicos para mantenimiento de estado en agentes LLM.}
+\label{tab:taxonomia}
+\begin{tabularx}{\textwidth}{p{2.8cm}p{3.2cm}Xp{2.8cm}}
+\toprule
+\textbf{Nivel Arquitect{\'o}nico} & \textbf{Mecanismo Representacional} & \textbf{Ventajas y Limitaciones} & \textbf{Trabajos Representativos} \\
+\midrule
+\textbf{Nivel 1: Memoria Externa Textual} &
+Res{\'u}menes en lenguaje natural, reflexiones, historial epis{\'o}dico no estructurado. &
+F{\'a}cil integraci{\'o}n pero propenso a alucinaci{\'o}n recurrente, degradaci{\'o}n de contexto y p{\'e}rdida de consistencia causal/aritm{\'e}tica. &
+\textit{Generative Agents}~\citep{park2023generative}, \textit{PlotMachines}~\citep{rashkin2020plotmachines}. \\
+\addlinespace
+\textbf{Nivel 2: Memoria de Estado Estructurada} &
+Vectores de atributos, tablas relacionales, \textit{belief states}, registros de ranuras (\textit{slots}). &
+Garantiza seguimiento de variables expl{\'\i}citas; sin embargo, carece de reglas de transici{\'o}n f{\'\i}sica y causalidad aut{\'o}noma. &
+Hude{\v{c}}ek et al.~\citep{hudecek2023are}, \textit{Mind2Web}~\citep{deng2024mind2web}. \\
+\addlinespace
+\textbf{Nivel 3: Modelos Simb{\'o}licos de Mundo} &
+Modelos PDDL, grafos de escena 3D (\textit{scene graphs}), grafos de precondiciones y efectos. &
+Planificaci{\'o}n determinista {\'o}ptima si el modelo es completo; fr{\'a}gil ante incertidumbre o estados din{\'a}micos no formalizados a priori. &
+\textit{SayPlan}~\citep{rana2023sayplan}, \textit{ProgPrompt}~\citep{singh2023progprompt}. \\
+\addlinespace
+\textbf{Nivel 4: Simulaciones Ejecutables y Gemelos Digitales (ABM)} &
+Simuladores basados en agentes, motores f{\'\i}sicos, sandboxes interactivos con reloj y l{\'o}gica aut{\'o}noma interna. &
+Capacidad de computar transiciones deterministas, verificar precondiciones f{\'\i}sicas y evolucionar eventos independientemente del LLM. &
+\textit{TextWorld}~\citep{cote2018textworld}, \textit{ALFWorld}~\citep{shridhar2020alfworld}, \textbf{Propuesta PCG}~\citep{zarate2026propuesta}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Evidencia Clave en la Literatura Reciente}
+
+\subsubsection{ALFWorld: Alineaci{\'o}n de Entornos Textuales y F{\'\i}sicos}
+El trabajo de~\citet{shridhar2020alfworld} demostr{\'o} que los agentes pueden razonar de forma puramente abstracta en lenguaje mediante entornos como \textit{TextWorld}~\citep{cote2018textworld} y transferir dichas pol{\'\i}ticas de ejecuci{\'o}n a entornos corporizados y tridimensionales (\textit{ALFRED/AI2-THOR}). Este hallazgo valida s{\'o}lidamente la elecci{\'o}n de \textit{TextWorld} en este proyecto: operar en un sandbox interactivo textual preserva toda la complejidad l{\'o}gica, espacial y causal requerida sin incurrir en la pesada sobrecarga de renderizado visual 3D.
+
+\subsubsection{LLM-DP: Planificaci{\'o}n Din{\'a}mica Neurosimb{\'o}lica}
+~\citet{dagan2023dynamic} presentaron el planificador din{\'a}mico LLM-DP, demostrando que la combinaci{\'o}n de un LLM con un modelo expl{\'\i}cito de creencias (\textit{belief state}) permite desacoplar el razonamiento de alto nivel del crecimiento desmedido de la ventana de contexto. Cuando una acci{\'o}n propuesta por el modelo de lenguaje viola una precondici{\'o}n del entorno, el modelo de estado actualiza las creencias y suministra retroalimentaci{\'o}n correctiva inmediata, evitando la divergencia de la planificaci{\'o}n.
+
+\subsubsection{MazeEval: Colapso Espacial y Necesidad de Memoria Hipocampal Externa}
+El estudio reciente de~\citet{einarsson2025mazeeval} en \textit{MazeEval} evalu{\'o} la toma de decisiones secuenciales en laberintos coordenados sobre siete modelos de frontera (Claude Opus/Sonnet 4, Gemini 2.5 Pro/Flash, GPT-4o, OpenAI O3). El benchmark arroj{\'o} dos hallazgos cruciales para nuestra investigaci{\'o}n:
+\begin{enumerate}[label=\textbf{\alph*)}]
+    \item \textbf{El 100\% de las fallas se debe a bucles c{\'\i}clicos:} Todos los modelos evaluados (a excepci{\'o}n de O3) sufrieron un colapso catastr{\'o}fico al superar la complejidad de $7\times 7$ y $9\times 9$. En el 100\% de los casos, la falla se debi{\'o} a que el modelo qued{\'o} atrapado revisitando la misma celda m{\'a}s de 10 veces, a pesar de tener el historial completo de pasos en su contexto~\citep{einarsson2025mazeeval}.
+    \item \textbf{Carencia de mecanismos de navegaci{\'o}n biol{\'o}gica:} Los autores concluyen que las arquitecturas Transformer carecen de circuitos an{\'a}logos al complejo hipocampal-entorrinal de los mam{\'\i}feros (\textit{place cells} y \textit{grid cells}), los cuales consolidan mapas cognitivos y evitan la exploraci{\'o}n repetitiva. Esto fundamenta la necesidad urgente de acoplar \textbf{m{\'o}dulos de memoria espacial externos expl{\'\i}citos} que asuman el rastreo topol{\'o}gico de forma independiente del procesamiento ling{\"u}{\'\i}stico.
+\end{enumerate}
+
+\subsubsection{SpaMEM: Andamiaje Simb{\'o}lico y Disonancia Espacio-Temporal}
+El benchmark \textit{SpaMEM}~\citep{liao2026spamem} evalu{\'o} la evoluci{\'o}n de creencias espaciales sobre 33.220 pasos de acci{\'o}n en 1.000 entornos procedimentales (\textit{ProcTHOR-10K}), aplicando transformaciones din{\'a}micas expl{\'\i}citas (\texttt{spawn}, \texttt{place}, \texttt{remove}). Sus conclusiones respaldan directamente las hip{\'o}tesis de nuestro dise{\~n}o:
+\begin{enumerate}[label=\textbf{\alph*)}]
+    \item \textbf{Dependencia de Andamiaje Simb{\'o}lico (\textit{Symbolic Scaffolding Dependency}):} Cuando se suministra un historial textual/simb{\'o}lico estructurado (Nivel 2), los modelos mantienen un inventario y estado consistente con $F_1 > 0.90$. Sin embargo, en flujos perceptuales puramente visuales (Nivel 3), el desempe{\~n}o colapsa en un 50\% a 70\% ($F_1 < 0.15$), demostrando que los modelos no poseen memoria visual intr{\'\i}nseca y dependen cr{\'\i}ticamente de representaciones simb{\'o}licas estructuradas para razonar.
+    \item \textbf{Disonancia Espacio-Temporal y Secuestro Perceptual:} Los modelos pueden secuenciar eventos cronol{\'o}gicamente ($t\text{IoU} \approx 0.65$), pero su precisi{\'o}n en coordenadas espaciales es nula ($\text{IoU} < 0.01$). Adem{\'a}s, ante la remoci{\'o}n de objetos, los nuevos est{\'\i}mulos visuales secuestran la atenci{\'o}n y sobreescriben la memoria previa ($r = -0.48$).
+    \item \textbf{Inutilidad de se{\~n}ales puramente sensoriales (RGB-D):} Agregar canales de profundidad genera mejoras marginales o nulas, demostrando que el d{\'e}ficit no es de resoluci{\'o}n perceptual, sino una \textbf{deficiencia estructural en el mantenimiento epis{\'o}dico del estado en el tiempo}.
+\end{enumerate}
+
+\subsubsection{Conclusiones de la Revisi{\'o}n Sistem{\'a}tica de 102 Estudios}
+La s{\'\i}ntesis cuantitativa y cualitativa del estudio de~\citet{review2026worldmodels} arroja conclusiones decisivas para el dise{\~n}o de agentes:
+\begin{enumerate}
+    \item \textbf{Ganancia emp{\'\i}rica en tareas secuenciales:} Se registr{\'o} una mejora relativa mediana de entre $+25\%$ y $+50\%$ en {\'e}xito de tareas al incorporar un estado externo expl{\'\i}cito frente a arquitecturas basadas {\'u}nicamente en contexto.
+    \item \textbf{La necesidad de acoplamiento bidireccional:} Los mayores saltos de rendimiento no provinieron de proveer m{\'a}s texto al prompt (unidireccional), sino de sistemas donde el modelo externo:
+    \begin{itemize}
+        \item Mantiene informaci{\'o}n persistente a lo largo de m{\'u}ltiples pasos sin olvidar variables.
+        \item Computa consecuencias deterministas y valida la viabilidad f{\'\i}sica de las acciones.
+        \item Retorna retroalimentaci{\'o}n estructurada que condiciona el siguiente ciclo de razonamiento del LLM.
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Brecha Identificada y Posicionamiento de la Propuesta}
+Al cruzar la evidencia de~\citet{review2026worldmodels},~\citet{shridhar2020alfworld},~\citet{dagan2023dynamic},~\citet{einarsson2025mazeeval} y~\citet{liao2026spamem}, se identifican tres certezas cient{\'\i}ficas que gu{\'\i}an este proyecto:
+\begin{enumerate}
+    \item El contexto de texto plano es incapaz de evitar bucles espaciales y p{\'e}rdida de estado mutable (100\% fallas en MazeEval).
+    \item Los modelos sobresalen cuando operan sobre \textbf{andamiajes simb{\'o}licos} estructurados y fallan en representaciones sensoriales brutas continuas (SpaMEM).
+    \item Se requiere un motor desacoplado con reloj, reglas y persistencia causal (\textit{world model} Nivel 4) para resolver la disonancia espacio-temporal.
+\end{enumerate}
+
+El presente proyecto se posiciona con solidez en el \textbf{Nivel 4}: un \textbf{Modelo Basado en Agentes (ABM) desacoplado que opera como memoria viva externa}, asumiendo la responsabilidad del mantenimiento de la causalidad f{\'\i}sica, la topolog{\'\i}a y la evoluci{\'o}n aut{\'o}noma de eventos, proveyendo al LLM el andamiaje simb{\'o}lico necesario para una deliberaci{\'o}n estrat{\'e}gica {\'o}ptima y libre de alucinaciones.

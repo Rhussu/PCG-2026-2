@@ -60,7 +60,9 @@ class ABMModel:
         return self._object_id(name) in self.graph
 
     def _label(self, node: str) -> str:
-        return self.graph.nodes[node]["name"]
+        if node in self.graph:
+            return self.graph.nodes[node]["name"]
+        return node.split(":", 1)[1]  # Sala que todavía no existe (al validar una escritura)
 
     def _add_room(self, name: str) -> str:
         node = self._room_id(name)
@@ -92,16 +94,12 @@ class ABMModel:
             raise ABMError(f"Unknown room '{name}'. Rooms are created when you arrive with move_player.")
         return self._room_id(name)
 
-    def _require_object(self, name: str) -> str:
-        self._require_name(name, "object")
-        if not self._has_object(name):
-            raise ABMError(f"Unknown object '{name}'. Register it first with register_object.")
-        return self._object_id(name)
-
     # ---------- Salidas ----------
 
     def _exit_target(self, room: str, direction: str) -> str | None:
-        """Sala a la que lleva una salida conocida, o None si no se conoce su destino."""
+        """Sala a la que lleva una salida conocida, o None si no se conoce su destino o la sala aún no existe."""
+        if room not in self.graph:
+            return None
         for _, target, key in self.graph.out_edges(room, keys=True):
             if key == direction:
                 return target
@@ -115,14 +113,14 @@ class ABMModel:
         if current is not None and current != target:
             raise ABMError(
                 f"{self._label(room)} already leads {direction} to {self._label(current)}, not to "
-                f"{self._label(target)}. If that was a mistake, call remove_exit first."
+                f"{self._label(target)}. If that was a mistake, call set_exit with remove=true first."
             )
         back = OPPOSITE[direction]
         current = self._exit_target(target, back)
         if current is not None and current != room:
             raise ABMError(
                 f"{self._label(target)} already leads {back} to {self._label(current)}, so {direction} of "
-                f"{self._label(room)} cannot be {self._label(target)}. If that was a mistake, call remove_exit first."
+                f"{self._label(room)} cannot be {self._label(target)}. If that was a mistake, call set_exit with remove=true first."
             )
 
     def _connect(self, room: str, direction: str, target: str) -> None:
@@ -132,70 +130,63 @@ class ABMModel:
                 self.graph.add_edge(source, destination, key=way, edge_type=_EXIT)
 
     def move_player(self, room: str, direction: str | None = None) -> str:
-        """El jugador llegó a `room` yendo hacia `direction`. Sin dirección solo fija la posición inicial (R7)."""
+        """El jugador llegó a `room` yendo hacia `direction`. Con la posición ya conocida solo se cambia de sala por
+        una salida (R7); sin posición, la llamada solo la fija: todavía no hay de dónde conectar.
+        """
         self._require_name(room, "room")
         current = self.graph.nodes[_PLAYER]["room"]
         target = self._room_id(room)
+        way = None if direction is None else self._require_direction(direction)
 
-        if direction is None:
-            if current is None:
-                node = self._add_room(room)
-                self.graph.nodes[_PLAYER]["room"] = node
-                return f"You are in {self._label(node)}."
+        if current is None:
+            node = self._add_room(room)
+            self.graph.nodes[_PLAYER]["room"] = node
+            return f"You are in {self._label(node)}."
+        if way is None:
             if current == target:
                 return f"You are in {self._label(current)}. Nothing changed."
             raise ABMError(
                 f"You are in {self._label(current)}. To change rooms, say which direction you went: "
                 f"move_player('{room}', direction)."
             )
-
-        way = self._require_direction(direction)
-        if current is None:
-            raise ABMError("Your position is not known yet. First call move_player with the room and no direction.")
         if current == target:
             raise ABMError(f"You are already in {self._label(current)}. Nothing to update.")
-        if target in self.graph:
-            self._check_connection(current, way, target)
-        else:
-            # Una sala nueva solo puede chocar con la salida de origen
-            known = self._exit_target(current, way)
-            if known is not None:
-                raise ABMError(
-                    f"{self._label(current)} already leads {way} to {self._label(known)}, not to {room}. "
-                    "If that was a mistake, call remove_exit first."
-                )
+        self._check_connection(current, way, target)
         node = self._add_room(room)
         self._connect(current, way, node)
         self.graph.nodes[_PLAYER]["room"] = node
         return f"You are in {self._label(node)}, {way} of {self._label(current)}."
 
-    def register_exit(self, room: str, direction: str, target: str | None = None) -> str:
-        """Una salida vista en `room`, con su destino si se conoce."""
-        node = self._require_room(room)
+    def set_exit(self, room: str, direction: str, target: str | None = None, remove: bool = False) -> str:
+        """Una salida vista en `room`, con su destino si se conoce. Con `remove` corrige un error: la borra."""
+        if str(remove).strip().lower() == "true":
+            return self._remove_exit(room, direction)
+        return self._register_exit(room, direction, target)
+
+    def _register_exit(self, room: str, direction: str, target: str | None) -> str:
+        # Sin posición conocida se acepta una sala nueva: el mapa está vacío y no hay nada que contradecir
+        if self.graph.nodes[_PLAYER]["room"] is None:
+            self._require_name(room, "room")
+            node = self._room_id(room)
+        else:
+            node = self._require_room(room)
         way = self._require_direction(direction)
         if target is None or not normalize_name(target):
             known = self._exit_target(node, way)
             if known is not None:
                 return f"{self._label(node)} already leads {way} to {self._label(known)}. Nothing changed."
+            node = self._add_room(room)
             self.graph.nodes[node]["unexplored"].add(way)
             return f"{self._label(node)} has an unexplored exit {way}."
 
-        destination = self._room_id(target)
-        if destination in self.graph:
-            self._check_connection(node, way, destination)
-        else:
-            known = self._exit_target(node, way)
-            if known is not None:
-                raise ABMError(
-                    f"{self._label(node)} already leads {way} to {self._label(known)}, not to {target}. "
-                    "If that was a mistake, call remove_exit first."
-                )
+        self._check_connection(node, way, self._room_id(target))
+        node = self._add_room(room)
         destination = self._add_room(target)
         self._connect(node, way, destination)
         return f"{self._label(node)} leads {way} to {self._label(destination)}."
 
-    def remove_exit(self, room: str, direction: str) -> str:
-        """Corrige un error: borra la salida y su inversa, o la marca de salida sin explorar."""
+    def _remove_exit(self, room: str, direction: str) -> str:
+        """Borra la salida y su inversa, o la marca de salida sin explorar."""
         node = self._require_room(room)
         way = self._require_direction(direction)
         target = self._exit_target(node, way)
@@ -253,45 +244,42 @@ class ABMModel:
                 self.graph.remove_edge(source, node, key=_CONTAINS)
         self.graph.add_edge(location, node, key=_CONTAINS, edge_type=_CONTAINS)
 
-    def register_object(self, name: str, location: str, kind: str = "item") -> str:
-        """Un objeto visto. Si ya existe en otro lugar se rechaza (R2): cambiarlo de lugar es `move_object`."""
+    def place_object(self, name: str, location: str, kind: str | None = None) -> str:
+        """Un objeto visto o que cambió de lugar. Siempre está en un solo lugar (R2): declarar otro lo mueve, y
+        llevarlo al inventario hace que viaje con el jugador (R3). `kind` se puede corregir.
+        """
         self._require_name(name, "object")
-        value = str(kind).strip().lower()
-        if value not in OBJECT_KINDS:
+        value = None if kind is None else str(kind).strip().lower()
+        if value is not None and value not in OBJECT_KINDS:
             raise ABMError(f"Unknown kind '{kind}'. Use one of: {', '.join(OBJECT_KINDS)}.")
         if normalize_name(name) == INVENTORY:
             raise ABMError(f"'{INVENTORY}' is reserved: it is the place for what you carry.")
 
         node = self._object_id(name)
+        if node in self.graph and normalize_name(location) == normalize_name(name):
+            raise ABMError(f"{self._label(node)} cannot be inside itself.")
         place = self._resolve_location(location)
         if node not in self.graph:
+            value = value or "item"
             self.graph.add_node(node, node_type="object", name=" ".join(str(name).split()), kind=value)
             self._place(node, place)
             return f"{self._label(node)} ({value}) registered: {self._describe_location(place)}."
 
-        current = self._location_of(node)
-        if current != place:
-            raise ABMError(
-                f"{self._label(node)} is already registered: {self._describe_location(current)}. "
-                "An object is in one place only; if it changed place, call move_object."
-            )
-        if self.graph.nodes[node]["kind"] != value:
-            if value == "item" and self._contents(node):
-                raise ABMError(f"{self._label(node)} holds objects, so it cannot be an item. Move them first.")
-            self.graph.nodes[node]["kind"] = value
-            return f"{self._label(node)} is now a {value}."
-        return f"{self._label(node)} was already registered. Nothing changed."
-
-    def move_object(self, name: str, location: str) -> str:
-        """Un objeto conocido cambió de lugar. Al llevarlo al inventario viaja con el jugador (R3)."""
-        node = self._require_object(name)
-        place = self._resolve_location(location)
-        if place == node or self._is_inside(place, node):
+        if self._is_inside(place, node):
             raise ABMError(f"{self._label(node)} cannot be inside itself.")
-        if self._location_of(node) == place:
+        if value == "item" and self.graph.nodes[node]["kind"] != "item" and self._contents(node):
+            raise ABMError(f"{self._label(node)} holds objects, so it cannot be an item. Move them first.")
+
+        changes = []
+        if value is not None and self.graph.nodes[node]["kind"] != value:
+            self.graph.nodes[node]["kind"] = value
+            changes.append(f"is now a {value}")
+        if self._location_of(node) != place:
+            self._place(node, place)
+            changes.append(f"moved: {self._describe_location(place)}")
+        if not changes:
             return f"{self._label(node)} was already there. Nothing changed."
-        self._place(node, place)
-        return f"{self._label(node)} moved: {self._describe_location(place)}."
+        return f"{self._label(node)} {' and '.join(changes)}."
 
     def _is_inside(self, node: str, container: str) -> bool:
         """¿`node` está dentro de `container`, directa o indirectamente?"""
@@ -310,20 +298,26 @@ class ABMModel:
 
     # ---------- Consultas ----------
 
-    def where_is(self, name: str) -> str:
-        """Dónde está un objeto, con su cadena de ubicaciones, o `unknown`."""
+    def lookup(self, name: str | None = None) -> str:
+        """Un objeto: dónde está. Una sala: sus salidas y objetos. Sin nombre: las salidas sin explorar.
+        Si no está en el mapa, `unknown`.
+        """
+        if name is None or not normalize_name(name):
+            return self._unexplored_exits()
         if self._has_object(name):
-            node = self._object_id(name)
-            chain = [self._label(node)]
-            while self.graph.nodes[node]["node_type"] == "object":
-                node = self._location_of(node)
-                chain.append(self._describe_location(node))
-            if node == _PLAYER and self.graph.nodes[_PLAYER]["room"] is not None:
-                chain.append(f"you are in {self._label(self.graph.nodes[_PLAYER]['room'])}")
-            return " -> ".join(chain)
+            return self._where_is(self._object_id(name))
         if self._has_room(name):
-            return f"{self._label(self._room_id(name))} is a room."
+            return self._describe_room(self._room_id(name))
         return "unknown"
+
+    def _where_is(self, node: str) -> str:
+        chain = [self._label(node)]
+        while self.graph.nodes[node]["node_type"] == "object":
+            node = self._location_of(node)
+            chain.append(self._describe_location(node))
+        if node == _PLAYER and self.graph.nodes[_PLAYER]["room"] is not None:
+            chain.append(f"you are in {self._label(self.graph.nodes[_PLAYER]['room'])}")
+        return " -> ".join(chain)
 
     def path_to(self, room: str) -> str:
         """La ruta más corta por salidas conocidas desde la sala actual."""
@@ -368,15 +362,10 @@ class ABMModel:
     def _objects_text(self, node: str) -> str:
         return ", ".join(self._object_text(child) for child in self._contents(node)) or "(none known)"
 
-    def describe_room(self, room: str) -> str:
-        """Las salidas y los objetos de cualquier sala conocida."""
-        if not self._has_room(room):
-            return f"Unknown room '{room}'."
-        node = self._room_id(room)
+    def _describe_room(self, node: str) -> str:
         return f"{self._label(node)}\n  Exits: {self._exits_text(node)}\n  Objects: {self._objects_text(node)}"
 
-    def unexplored_exits(self) -> str:
-        """Todas las salidas sin explorar, por sala."""
+    def _unexplored_exits(self) -> str:
         parts = [
             f"{self._label(room)}: {way}"
             for room in self._nodes_of_type("room")
