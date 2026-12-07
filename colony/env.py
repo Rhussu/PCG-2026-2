@@ -1,11 +1,17 @@
 """`ColonyEnv`: la colonia como entorno de texto con API tipo gym.
 
     obs, infos = env.reset(seed=7, mission="intercept", level=2)
-    obs, reward, done, infos = env.step("go to workshop")
+    obs, reward, done, infos = env.step("go to road to workshop")
 
-Cada acción cuesta ticks y el mundo avanza mientras tanto. El robot solo percibe su sector al terminar la acción
-(en tránsito no ve nada). `infos["perception"]` es lo mismo que dice la observación, en forma estructurada: solo
-lo lee la simulación con reglas oráculo.
+Cada acción cuesta ticks y el mundo avanza mientras tanto. El robot no conoce el mapa: lo descubre al percibir las
+salidas de cada sector. Se mueve un pasillo a la vez (decisión del usuario, 2-dic):
+- Desde un sector, `go to road to X` lo sube al camino hacia un sector vecino X (ENTER_TICKS horas).
+- Desde el camino, `go to X` o `go to <de donde vino>` lo baja en ese extremo: el resto del pasillo (1 h, o 2 h si
+  el pasillo cruza una esclusa). El total por pasillo es su costo (2 h, o 3 h con esclusa).
+- `wait <hours>` espera las horas que se le indiquen (1 a MAX_WAIT) y se corta si llega un robot a su sector.
+
+`infos["perception"]` es lo que dice la observación, en forma estructurada; solo lo leen las memorias que se cargan
+solas (`reads_perception`).
 """
 from __future__ import annotations
 
@@ -14,18 +20,23 @@ import re
 from pathlib import Path
 from typing import Any
 
+import networkx as nx
+
 from colony.missions import PART, RECHARGE_TICKS, Mission, get_mission
 from colony.text import render_observation
 from colony.world import ColonyModel, WorldSpec, format_clock
 
-WAIT_OPTIONS = (1, 2, 3, 4, 6, 8, 12)  # Las que aparecen en la lista; 'wait N' acepta cualquier N entre 1 y 24
 MAX_WAIT = 24
+WAIT_COMMAND = "wait <hours>"  # El único comando de espera de la lista: el agente escribe las horas ("wait 5")
+ENTER_TICKS = 1  # Subir al camino; bajar en un extremo cuesta el resto del pasillo
 GIVE_TICKS = 1
 
-_GO = re.compile(r"^go to (.+)$")
+_GO_ROAD = re.compile(r"^go to (?:the )?road to (?:the )?(.+)$")
+_GO = re.compile(r"^go to (?:the )?(.+)$")
 _WAIT = re.compile(r"^wait (\d+)(?: ?h| hours?)?$")
-_RECHARGE = re.compile(r"^recharge (.+)$")
+_RECHARGE = re.compile(r"^recharge (?:the )?(.+)$")
 _GIVE = re.compile(r"^give (?:the )?(?:spare )?part to (\w+)$")
+_NOTE = re.compile(r"\s*\([^()]*\)$")  # La nota de la lista, "go to road to antenna (1 h, ...)", no es parte del comando
 
 
 class ColonyEnv:
@@ -45,6 +56,9 @@ class ColonyEnv:
         self.decision = 0
         self.truth: list[dict[str, Any]] = []
         self._current_action: str | None = None
+        # Mapa descubierto: sectores visitados y pasillos vistos con su costo (las salidas de cada sector visitado)
+        self.visited: set[str] = set()
+        self.known_edges: dict[frozenset[str], int] = {}
 
     # ------------------------------------------------------------------ API tipo gym
 
@@ -62,13 +76,16 @@ class ColonyEnv:
                              f"(niveles: {', '.join(map(str, self.mission.levels))}).")
         self.spec = self.mission.build(self.seed, self.level)
         self.model = ColonyModel(self.spec, seed=self.seed)
-        self.horizon = int(self.horizon_override or self.mission.horizon)
+        self.horizon = int(self.horizon_override or self.mission.horizon_for(self.level))
         self.objective = self.mission.objective(self.spec, self.horizon)
         self.flags = {}
         self.status = None
         self.decision = 0
         self.truth = []
         self._current_action = None
+        self.visited = set()
+        self.known_edges = {}
+        self._discover(self.model.player.sector)
         self._open_log()
         self._log({"event": "reset", "mission": self.mission_id, "level": self.level, "seed": self.seed,
                    "horizon": self.horizon, "rules": self.spec.rules_dict()})
@@ -83,6 +100,7 @@ class ColonyEnv:
             raise RuntimeError("La partida ya terminó.")
         self.decision += 1
         command = " ".join((command or "").strip().lower().rstrip(".").split())
+        command = _NOTE.sub("", command)
         self._current_action = command
         start_tick = self.model.tick
         feedback, valid = self._execute(command)
@@ -115,35 +133,95 @@ class ColonyEnv:
             self._log_file = None
 
     def oracle_rules(self) -> dict[str, Any]:
-        """Las reglas verdaderas del mundo (copias), sin su estado: lo que recibe la sim con reglas oráculo."""
+        """Las reglas verdaderas del mundo (copias), sin su estado: lo que recibe la sim con reglas oráculo. `focus`
+        son las entidades que nombra el objetivo de la misión (las demás no aparecen en su resumen hasta verlas).
+        """
         assert self.spec is not None
-        return self.spec.rules()
+        rules = self.spec.rules()
+        rules["focus"] = {
+            "robots": ["M2"] if "give" in self.mission.actions else [],
+            "modules": [m.mid for m in self.spec.modules] if "recharge" in self.mission.actions else [],
+        }
+        return rules
+
+    # ------------------------------------------------------------------ mapa descubierto
+
+    def _discover(self, sector: str) -> None:
+        """El robot está en `sector`: lo marca como visitado y aprende sus pasillos."""
+        model = self._require_model()
+        self.visited.add(sector)
+        for neighbor in model.graph.neighbors(sector):
+            self.known_edges[frozenset((sector, neighbor))] = int(model.graph.edges[sector, neighbor]["cost"])
+
+    def nav_graph(self) -> nx.Graph:
+        """El mapa que conoce el robot (pasillos vistos, peso = horas). Lo usan las políticas fijas y la viz."""
+        graph = nx.Graph()
+        graph.add_nodes_from(self.visited)
+        for edge, cost in self.known_edges.items():
+            a, b = tuple(edge)
+            graph.add_edge(a, b, cost=cost)
+        return graph
+
+    def _corridor(self, a: str, b: str) -> tuple[int, bool]:
+        """(horas del pasillo a–b, si cruza una esclusa)."""
+        edge = self._require_model().graph.edges[a, b]
+        return int(edge["cost"]), bool(edge["airlock"])
+
+    def arrive_ticks(self, a: str, b: str) -> int:
+        """Lo que cuesta bajar del camino a–b en cualquiera de sus extremos: el resto del pasillo."""
+        return self._corridor(a, b)[0] - ENTER_TICKS
 
     # ------------------------------------------------------------------ comandos
 
     def admissible_commands(self) -> list[str]:
+        return [command for command, _ in self._command_list()]
+
+    def command_notes(self) -> dict[str, str]:
+        """Nota de cada comando que la tiene (horas, esclusa y si el destino está sin explorar)."""
+        return {command: note for command, note in self._command_list() if note}
+
+    def _command_list(self) -> list[tuple[str, str]]:
         model = self._require_model()
         player = model.player
-        commands = [f"go to {n}" for n in sorted(model.graph.neighbors(player.sector))]
-        commands += [f"wait {n}" for n in WAIT_OPTIONS]
+        commands: list[tuple[str, str]] = []
+
+        def unexplored(sector: str) -> str:
+            return "" if sector in self.visited else ", unexplored"
+
+        if player.road is None:
+            neighbors = sorted(model.graph.neighbors(player.sector),
+                               key=lambda n: (self._corridor(player.sector, n)[0], n))
+            for neighbor in neighbors:
+                cost, airlock = self._corridor(player.sector, neighbor)
+                note = f"{ENTER_TICKS} h onto the road, then {cost - ENTER_TICKS} h to arrive"
+                note += (", airlock" if airlock else "") + unexplored(neighbor)
+                commands.append((f"go to road to {neighbor}", note))
+        else:
+            start, end = player.road
+            ticks = self.arrive_ticks(start, end)
+            for sector in sorted(player.road, key=lambda s: (s != end, s)):
+                commands.append((f"go to {sector}", f"{ticks} h{unexplored(sector)}"))
+        commands.append((WAIT_COMMAND, f"write the hours, from 1 to {MAX_WAIT}; for example 'wait 5'"))
         if "recharge" in self.mission.actions:
-            commands += [f"recharge {m.mid}" for m in model.modules_in(player.sector)]
+            commands += [(f"recharge {m.mid}", "") for m in model.modules_in(player.sector)]
         if "give" in self.mission.actions and PART in player.carrying:
-            commands += [f"give part to {r.rid}" for r in model.robots_in(player.sector)]
+            commands += [(f"give part to {r.rid}", "") for r in model.robots_in(player.sector)]
         return commands
 
     def _execute(self, command: str) -> tuple[str, bool]:
         model = self._require_model()
         player = model.player
+        if match := _GO_ROAD.match(command):
+            target = match.group(1)
+            if player.road is not None or target not in model.graph or not model.graph.has_edge(player.sector, target):
+                return self._invalid(command)
+            return self._enter_road(target), True
+
         if match := _GO.match(command):
             target = match.group(1)
-            if target not in model.graph or not model.graph.has_edge(player.sector, target):
+            if player.road is None or target not in player.road:
                 return self._invalid(command)
-            cost = int(model.graph.edges[player.sector, target]["cost"])
-            player.transit_to = target
-            self._advance(cost)
-            model.move_player(target)
-            return f"You went to the {target} ({cost} h).", True
+            return self._leave_road(target), True
 
         if match := _WAIT.match(command):
             hours = int(match.group(1))
@@ -156,7 +234,7 @@ class ColonyEnv:
             return f"You waited {waited} h.", True
 
         if (match := _RECHARGE.match(command)) and "recharge" in self.mission.actions:
-            module = model.modules.get(match.group(1))
+            module = self._module_named(match.group(1))
             if module is None or module.sector != player.sector:
                 return self._invalid(command)
             if module.state["charge_left"] is not None:
@@ -182,12 +260,43 @@ class ColonyEnv:
 
         return self._invalid(command)
 
+    def _module_named(self, name: str):
+        """Un módulo por su id ('habitat') o su nombre ('habitat oxygen reserve')."""
+        model = self._require_model()
+        name = name.strip().lower()
+        for module in model.modules.values():
+            if name in {module.mid, module.label.lower()}:
+                return module
+        return None
+
+    def _enter_road(self, target: str) -> str:
+        """Sube al camino hacia el sector vecino `target`."""
+        model = self._require_model()
+        start = model.player.sector
+        model.player.transit_to = (start, target)
+        elapsed, _ = self._advance(ENTER_TICKS)
+        model.put_player_on_road(start, target)
+        return f"You left the {start} and are on the road to the {target} ({elapsed} h)."
+
+    def _leave_road(self, target: str) -> str:
+        """Baja del camino en el extremo `target` (adelante o de vuelta) y descubre sus salidas."""
+        model = self._require_model()
+        start, end = model.player.road
+        model.player.transit_to = target
+        elapsed, _ = self._advance(self.arrive_ticks(start, end))
+        model.move_player(target)
+        self._discover(target)
+        verb = "went back to" if target == start else "arrived at"
+        return f"You {verb} the {target} ({elapsed} h)."
+
     @staticmethod
     def _invalid(command: str) -> tuple[str, bool]:
         return f"Nothing happens: '{command}' is not a valid command here (no time passed).", False
 
     def _advance(self, ticks: int, interrupt_on_arrival: bool = False) -> tuple[int, list[str]]:
-        """Avanza el mundo hasta `ticks` ticks. Se corta si la misión termina o, al esperar, si llega un robot."""
+        """Avanza el mundo hasta `ticks` ticks. Se corta si la misión termina o, con `interrupt_on_arrival`, si llega
+        un robot al sector del jugador.
+        """
         model = self._require_model()
         sector = model.player.sector
         for elapsed in range(1, ticks + 1):
@@ -207,15 +316,28 @@ class ColonyEnv:
     # ------------------------------------------------------------------ percepción
 
     def perceive(self) -> dict[str, Any]:
-        """Lo que el robot ve ahora: su sector, salidas, robots y módulos ahí, y lo que lleva."""
+        """Lo que el robot ve ahora. En un sector: el sector, sus salidas, robots y módulos ahí y lo que lleva. En un
+        camino (`sector` None): sus dos extremos y lo que cuesta bajar en cada uno (`road`); ahí no hay salidas,
+        módulos ni robots.
+        """
         model = self._require_model()
         player = model.player
         sector = player.sector
-        return {
+        base = {
             "tick": model.tick,
             "clock": format_clock(model.spec.start_hour, model.tick),
             "daylight": model.daylight,
+            "carrying": list(player.carrying),
+        }
+        if player.road is not None:
+            start, end = player.road
+            return {**base, "sector": None, "exits": [], "robots": [], "modules": [],
+                    "road": {"from": start, "to": end, "ticks": self.arrive_ticks(start, end),
+                             "airlock": self._corridor(start, end)[1]}}
+        return {
+            **base,
             "sector": sector,
+            "road": None,
             "exits": [
                 {"sector": n, "ticks": int(model.graph.edges[sector, n]["cost"]),
                  "airlock": bool(model.graph.edges[sector, n]["airlock"])}
@@ -229,7 +351,6 @@ class ColonyEnv:
                 {"mid": m.mid, "label": m.label, "level": int(round(m.level)), "charge_left": m.state["charge_left"]}
                 for m in model.modules_in(sector)
             ],
-            "carrying": list(player.carrying),
         }
 
     def _observe(self, feedback: str) -> str:
@@ -240,6 +361,7 @@ class ColonyEnv:
         model = self._require_model()
         return {
             "admissible_commands": [] if self.done else self.admissible_commands(),
+            "command_notes": {} if self.done else self.command_notes(),
             "objective": self.objective,
             "perception": self._perception,
             "feedback": feedback,

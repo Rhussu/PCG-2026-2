@@ -1,5 +1,6 @@
 import random
 
+import networkx as nx
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
@@ -40,7 +41,8 @@ def random_walk(env: ColonyEnv, rng: random.Random, steps: int):
     for _ in range(steps):
         if env.done:
             return
-        _, _, _, infos = env.step(rng.choice(env.admissible_commands()))
+        command = rng.choice(env.admissible_commands()).replace("<hours>", str(rng.randint(1, 12)))
+        _, _, _, infos = env.step(command)
         yield infos["perception"]
 
 
@@ -65,6 +67,7 @@ def test_projection_matches_the_truth_for_everything_seen():
 def test_predict_matches_the_future_truth():
     env = ColonyEnv("intercept", 2, 3)
     _, infos = env.reset()
+    env.step("go to road to workshop")
     env.step("go to workshop")
     _, _, _, infos = env.step("wait 12")
     belief = SimBelief(env.oracle_rules())
@@ -166,7 +169,8 @@ def test_probes_only_ask_about_what_was_perceived_and_score_against_the_truth():
     _, infos = env.reset()
     tracker = PerceptionTracker()
     tracker.observe(infos["perception"])
-    for command in ["go to workshop", "wait 8", "go to ice mine", "wait 8"]:
+    for command in ["go to road to workshop", "go to workshop", "wait 8", "go to road to ice mine", "go to ice mine",
+                    "wait 8"]:
         _, _, _, infos = env.step(command)
         tracker.observe(infos["perception"])
     probes = generate_probes(env.model, tracker, random.Random(0))
@@ -176,8 +180,8 @@ def test_probes_only_ask_about_what_was_perceived_and_score_against_the_truth():
         if probe["type"] == "where_is":
             assert score_probe(probe, f"the {probe['expected']}")["correct"]
         elif probe["type"] == "level":
-            assert score_probe(probe, f"{probe['expected'] + 9}%")["correct"]
-            assert not score_probe(probe, str(probe["expected"] + 11))["correct"]
+            assert score_probe(probe, f"{probe['expected'] + 4}%")["correct"]
+            assert not score_probe(probe, str(probe["expected"] + 6))["correct"]
 
 
 def test_without_the_colony_it_fails_loudly():
@@ -197,3 +201,170 @@ def test_sector_answers_are_read_from_short_sentences_but_not_from_ambiguous_one
     assert not score_probe(probe, "ice mine or crater")["correct"]
     assert not score_probe(probe, "unknown")["correct"]
     assert not score_probe(probe, None)["correct"]
+
+
+# ---------------------------------------------------------------------- mapa conocido, cotas y control sin proyección
+
+from agente.sim_memory_agent import SimSnapshotAgent  # noqa: E402
+from sim.belief import SnapshotBelief  # noqa: E402
+
+
+def test_bound_for_a_robot_never_seen_holds_for_its_true_phase():
+    for seed in range(8):
+        env = ColonyEnv("intercept", 2, seed)
+        env.reset()
+        belief = SimBelief(env.oracle_rules())
+        text = belief.next_visit("M2", "charging station")
+        bound = int(text.split("within ")[1].split(" h")[0])
+        robot = env.model.robots["M2"]
+        wait, _ = robot.cycle.next_visit(robot.state, "charging station")
+        assert wait <= bound, (seed, text)
+
+
+def test_never_seen_reserve_gets_what_the_rules_guarantee():
+    env = ColonyEnv("keep_alive", 3, 0)
+    _, infos = env.reset()
+    belief = SimBelief(env.oracle_rules())
+    belief.ingest(infos["perception"])
+    rate = env.model.modules["crater"].supply.consume.rate
+    line = next(l for l in belief.summary().splitlines() if l.startswith("- Crater sample freezer"))
+    assert "never seen" in line and f"drains {rate:g}%/h" in line and "no known route yet" in line
+    assert belief.predict("crater", 2).startswith("Unknown level")
+
+
+def test_margin_uses_the_known_route():
+    env = ColonyEnv("keep_alive", 1, 0)
+    _, infos = env.reset()
+    belief = SimBelief(env.oracle_rules())
+    belief.ingest(infos["perception"])
+    _, _, _, infos = env.step("go to road to greenhouse")
+    belief.ingest(infos["perception"])
+    # En el camino: 1 h para bajar en cualquiera de los dos extremos
+    assert belief.road["from"] == "habitat" and belief.sector is None
+    assert belief.travel_ticks("habitat") == belief.travel_ticks("greenhouse") == 1
+    assert belief.travel_ticks("charging station") == 1 + 3
+    _, _, _, infos = env.step("go to greenhouse")
+    belief.ingest(infos["perception"])
+    assert belief.travel_ticks("habitat") == 2
+    assert belief.margin("habitat") == belief.time_to_empty("habitat") - 2
+    assert "2 h away (margin" in next(l for l in belief.summary().splitlines() if "Habitat oxygen" in l)
+
+
+def test_snapshot_keeps_what_it_saw_without_projecting():
+    env = ColonyEnv("keep_alive", 1, 0)
+    _, infos = env.reset()
+    snap = SnapshotBelief()
+    snap.ingest(infos["perception"])
+    seen_level = infos["perception"]["modules"][0]["level"]
+    for command in ["go to road to greenhouse", "go to greenhouse", "wait 6"]:
+        _, _, _, infos = env.step(command)
+        snap.ingest(infos["perception"])
+    line = next(l for l in snap.summary().splitlines() if "Habitat oxygen" in l)
+    assert f"seen 8 h ago at {seen_level}%" in line and "2 h away" in line
+    assert snap.estimate()["modules"]["habitat"] == seen_level != round(env.model.modules["habitat"].level)
+    assert "drains" not in snap.summary()  # Sin reglas
+
+
+def test_episode_feeds_each_perception_to_the_memory():
+    agent = SimSnapshotAgent(OFFLINE)
+    agent._llm = FakeToolModel(responses=[
+        calls(("execute_action", {"command": "go to road to greenhouse"})),
+        calls(("execute_action", {"command": "go to greenhouse"})),
+        calls(("execute_action", {"command": "wait 3"})),
+    ], received=[], offered=[])
+    env = ColonyEnv("keep_alive", 1, 0)
+    episode = ColonyEpisode(agent, env, max_steps=3)
+    episode.run()
+    # Vio el invernadero al llegar (tick 2) y no lo volvió a ver: esperó ahí mismo, así que lo ve ahora (tick 5)
+    assert agent.belief.module_seen["greenhouse"][0] == env.model.tick == 5
+    assert [e["in_admissible"] for e in episode.transcript if e["role"] == "user"] == [True] * 3
+    assert agent._llm.offered == [{"execute_action"}] * 3
+    assert "COLONY RECORD" in agent._llm.received[0][1].content
+    assert "predict" not in agent._llm.received[0][0].content
+
+
+def test_factory_creates_the_snapshot_control():
+    assert isinstance(create_agent("sim_snapshot", OFFLINE), SimSnapshotAgent)
+    assert "sim_snapshot" not in {a["id"] for a in get_available_agents()}
+
+
+def test_probes_are_marked_discriminative_when_the_last_seen_answer_is_wrong():
+    env = ColonyEnv("keep_alive", 1, 0)
+    _, infos = env.reset()
+    tracker = PerceptionTracker()
+    tracker.observe(infos["perception"])
+    env.step("go to road to greenhouse")
+    env.step("go to greenhouse")
+    env.step("wait 12")
+    probes = generate_probes(env.model, tracker, random.Random(0))
+    habitat = next(p for p in probes if p["entity"] == "habitat")
+    assert habitat["stale_expected"] == infos["perception"]["modules"][0]["level"]
+    assert habitat["discriminative"] == (abs(habitat["stale_expected"] - habitat["expected"]) > 5)
+    scored = [{**score_probe(p, str(p["stale_expected"])), "step": 1} for p in probes]
+    summary = summarize_probes(scored)
+    assert summary["discriminative_mean_score"] in (None, 0.0)
+
+
+def test_time_budget_names_the_reserve_that_runs_out_first():
+    env = ColonyEnv("keep_alive", 3, 0)
+    _, infos = env.reset()
+    belief = SimBelief(env.oracle_rules())
+    belief.ingest(infos["perception"])
+    budget = next(l for l in belief.summary().splitlines() if l.startswith("TIME BUDGET:"))
+    hours = float(budget.split()[2])
+    # Aquí solo se conoce la ruta al hábitat; las reservas nunca vistas entran con su cota (sin contar el viaje)
+    margins = [m for mid in belief.modules if (m := belief.margin(mid)) is not None]
+    bounds = [b for mid in belief.modules if mid not in belief.module_seen and (b := belief._at_most_left(mid))]
+    assert hours == max(0, round(min(margins + bounds)))
+    unseen = min(bounds)
+    if unseen < min(margins):
+        assert "never seen" in budget and "not found the way" in budget
+
+
+def _arrival_lines_match_a_hand_computation(belief: SimBelief) -> None:
+    deadlines = belief._deadlines(belief.simulate(0))
+    lines = [l for l in belief.summary().splitlines() if l.startswith(("- to the ", "- off the road at the "))]
+    assert len(lines) == len(belief.next_places())
+    for line, (dest, ticks) in zip(lines, belief.next_places()):
+        assert f" {dest} " in line and f"({ticks} h in all)" in line
+        dist = belief.distances_from(dest)
+        expected = min(left - ticks - dist.get(belief.modules[mid]["sector"], 0) for mid, left in deadlines.items())
+        if expected < 0:
+            assert "too late" in line
+        else:
+            assert f": {expected:.0f} h left" in line
+
+
+def test_budget_on_arrival_counts_the_trip_and_the_way_back():
+    env = ColonyEnv("keep_alive", 3, 8)
+    _, infos = env.reset()
+    belief = SimBelief(env.oracle_rules())
+    belief.ingest(infos["perception"])
+    for command in ["go to road to greenhouse", "go to greenhouse", "go to road to habitat", "go to habitat",
+                    "go to road to workshop", "go to workshop"]:
+        _, _, _, infos = env.step(command)
+        belief.ingest(infos["perception"])
+    # El mapa de la memoria es el mismo que descubrió el robot
+    assert belief.distances_from("workshop") == nx.single_source_dijkstra_path_length(env.nav_graph(), "workshop",
+                                                                                      weight="cost")
+    # En un sector: cada vecino por su camino (el pasillo completo)
+    assert belief.next_places() == [("habitat", 2), ("ice mine", 3)]
+    _arrival_lines_match_a_hand_computation(belief)
+    # En un camino: sus dos extremos
+    _, _, _, infos = env.step("go to road to ice mine")
+    belief.ingest(infos["perception"])
+    assert belief.next_places() == [("ice mine", 2), ("workshop", 2)]
+    _arrival_lines_match_a_hand_computation(belief)
+
+
+def test_colony_turn_shows_the_mission_once_and_not_inside_observations():
+    from agente.classic_memory_agent import ClassicMemoryAgent
+
+    agent = ClassicMemoryAgent(OFFLINE)
+    agent._llm = FakeToolModel(responses=[calls(("execute_action", {"command": "wait 1"}))] * 3, received=[],
+                               offered=[])
+    env = ColonyEnv("keep_alive", 1, 0)
+    ColonyEpisode(agent, env, max_steps=3).run()
+    human = agent._llm.received[-1][1].content
+    assert human.count(env.objective) == 1 and "MISSION:\n" in human
+    assert "MISSION" not in env.step("wait 1")[0]

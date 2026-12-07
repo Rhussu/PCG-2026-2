@@ -4,12 +4,15 @@ Escalera de niveles (mismo mapa):
 - L0: colonia quieta (control). Robots estacionados, reservas que no se gastan, sin esclusas.
 - L1: esclusas (moverse por una cuesta más) y reservas que se gastan y se recargan con demora.
 - L2: además, robots con rutina y ciclo de sol y noche.
-L3 (tormentas) y L4 (todo interactuando) quedan para después de la demo.
+- L3 (solo keep_alive, "exploración"): más reservas repartidas por la colonia, tasas más dispares y más tiempo. Una
+  vuelta completa dura más de lo que aguanta la reserva más rápida: hay que volver a ella fuera de turno sabiendo
+  cuánto le queda, mientras se explora un mapa que no se conoce.
+Las tormentas y todo interactuando quedan para después.
 """
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from colony.processes import Consume, Cycle, DayNight, Stop, Supply, Timer
@@ -51,6 +54,15 @@ MODULES: list[tuple[str, str, str]] = [
 ]
 DRAIN_RATES = [1.5, 2.0, 3.0]  # % por hora, repartidas al azar entre los módulos (calibradas: ver tests)
 
+# L3 (exploración): calibrado con `main.py colony-calibrate -m keep_alive -l 3`
+EXPLORE_MODULES: list[tuple[str, str, str]] = MODULES + [
+    ("ice mine", "Ice mine drill battery", "ice mine"),
+    ("crater", "Crater sample freezer", "crater"),
+]
+EXPLORE_RATES = [0.5, 1.0, 1.5, 2.5, 4.0]
+EXPLORE_START = (80, 100)
+EXPLORE_HORIZON = 72
+
 
 def _robots(seed: int, level: int, graph) -> list[RobotSpec]:
     rng = seeded_rng(seed, "robots")
@@ -66,11 +78,12 @@ def _robots(seed: int, level: int, graph) -> list[RobotSpec]:
     return robots
 
 
-def _modules(seed: int, draining: bool, levels: list[float]) -> list[ModuleSpec]:
-    rates = list(DRAIN_RATES)
+def _modules(seed: int, draining: bool, levels: list[float], table: list[tuple[str, str, str]] | None = None,
+             drain_rates: list[float] | None = None) -> list[ModuleSpec]:
+    rates = list(DRAIN_RATES if drain_rates is None else drain_rates)
     seeded_rng(seed, "rates").shuffle(rates)
     specs = []
-    for (mid, label, sector), rate, start in zip(MODULES, rates, levels):
+    for (mid, label, sector), rate, start in zip(MODULES if table is None else table, rates, levels):
         supply = Supply(Consume(rate if draining else 0.0), Timer(CHARGE_DELAY) if draining else None)
         specs.append(ModuleSpec(mid, label, sector, supply, float(start)))
     return specs
@@ -91,6 +104,10 @@ def build_intercept(seed: int, level: int) -> WorldSpec:
 def build_keep_alive(seed: int, level: int) -> WorldSpec:
     graph, robots, daynight = _base(seed, level)
     rng = seeded_rng(seed, "modules")
+    if level >= 3:
+        levels = [rng.randint(*EXPLORE_START) for _ in EXPLORE_MODULES]
+        modules = _modules(seed, draining=True, levels=levels, table=EXPLORE_MODULES, drain_rates=EXPLORE_RATES)
+        return WorldSpec(level, graph, robots, modules, player_start="habitat", daynight=daynight)
     if level == 0:
         # Quietos: al menos dos bajo la meta, para que haya que recorrer la colonia
         levels = [rng.randint(30, 70), rng.randint(30, 70), rng.randint(30, 100)]
@@ -148,13 +165,18 @@ class Mission:
     objective: Callable[[WorldSpec, int], str]
     status: Callable[[ColonyModel, int, dict[str, Any]], str | None]
     primitives: tuple[str, ...]  # Las que necesita en su nivel más alto (para el informe)
+    horizons: dict[int, int] = field(default_factory=dict)  # Horizonte propio de algunos niveles
+
+    def horizon_for(self, level: int) -> int:
+        return self.horizons.get(level, self.horizon)
 
 
 MISSIONS: dict[str, Mission] = {m.mid: m for m in [
     Mission("intercept", "Interceptar al rover M2", LEVELS, 48, frozenset({"give"}),
             build_intercept, objective_intercept, status_intercept, ("cycle",)),
-    Mission("keep_alive", "Mantener vivos los módulos", LEVELS, 48, frozenset({"recharge"}),
-            build_keep_alive, objective_keep_alive, status_keep_alive, ("consume", "timer")),
+    Mission("keep_alive", "Mantener vivos los módulos", (*LEVELS, 3), 48, frozenset({"recharge"}),
+            build_keep_alive, objective_keep_alive, status_keep_alive, ("consume", "timer"),
+            horizons={3: EXPLORE_HORIZON}),
 ]}
 
 

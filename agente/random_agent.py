@@ -3,8 +3,11 @@ from __future__ import annotations
 import random
 from typing import Any
 
-from agente.base import BaseAgent
+from agente.base import PLACEHOLDER, BaseAgent
 from agente.config import AgentConfig
+
+
+RANDOM_NUMBER_MAX = 12
 
 
 class RandomAgent(BaseAgent):
@@ -32,7 +35,8 @@ class RandomAgent(BaseAgent):
             raise ValueError("El agente aleatorio necesita admissible_commands en los infos del entorno (EnvInfos).")
         self.current_step += 1
         self.decisions_count += 1
-        return self._rng.choice(valid_commands)
+        # Una plantilla ("wait <hours>") se completa con un número al azar entre 1 y RANDOM_NUMBER_MAX
+        return PLACEHOLDER.sub(lambda _: str(self._rng.randint(1, RANDOM_NUMBER_MAX)), self._rng.choice(valid_commands))
 
     def reset(self) -> None:
         self.current_step = 0

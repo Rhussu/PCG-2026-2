@@ -7,14 +7,14 @@ import random
 from collections.abc import Callable
 from typing import Any
 
-from agente.base import BaseAgent
+from agente.base import BaseAgent, fill_template
 from colony.env import ColonyEnv
 from colony.probes import PerceptionTracker, generate_probes, score_probe
 from experiments.traces import storable_trace
 
 # Lo que ve cualquier agente; la percepción estructurada solo llega a las memorias que la declaran
 # (`reads_perception`), por `agent.perceive()`.
-AGENT_INFO_KEYS = ("admissible_commands", "objective")
+AGENT_INFO_KEYS = ("admissible_commands", "command_notes", "objective")
 
 
 class ColonyEpisode:
@@ -38,6 +38,7 @@ class ColonyEpisode:
         return bool(getattr(self.agent, "reads_perception", False))
 
     def _perceive(self) -> None:
+        """Carga lo que el robot percibe ahora en el rastreador de sondeos y en la memoria que se carga sola."""
         perception = self.infos["perception"]
         self.tracker.observe(perception)
         if self.reads_perception:
@@ -61,8 +62,9 @@ class ColonyEpisode:
             raise RuntimeError("La partida ya terminó.")
         visible = {key: self.infos[key] for key in AGENT_INFO_KEYS}
         action = self.agent.answer(self.observation, visible)
+        commands = self.infos["admissible_commands"]
         entry: dict[str, Any] = {"role": "user", "text": action, "tick": self.env.model.tick,
-                                 "in_admissible": action in self.infos["admissible_commands"]}
+                                 "in_admissible": action in commands or fill_template(action, commands) == action}
         if self.agent.last_trace is not None:
             entry["trace"] = storable_trace(self.agent.last_trace)
         # Lo que la memoria creía al decidir (si sabe decirlo): la visualización lo compara con la verdad

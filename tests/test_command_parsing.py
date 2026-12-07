@@ -55,3 +55,11 @@ def test_no_valid_commands_is_unmatched():
 def test_extract_reasoning():
     assert BaseAgent.extract_reasoning("<think> plan </think>go north") == "plan"
     assert BaseAgent.extract_reasoning("go north") is None
+
+
+def test_a_template_command_takes_the_number_written():
+    commands = ["go to road to greenhouse", "wait <hours>"]
+    assert match("wait 5", commands) == ("wait 5", "exact")
+    assert match("Wait 12 h.", commands) == ("wait 12", "exact")
+    assert match("I'll rest a bit.\nwait 3 hours", commands) == ("wait 3", "fuzzy")
+    assert match("wait five", commands)[1] == "unmatched"

@@ -5,6 +5,26 @@ import re
 from abc import ABC, abstractmethod
 from typing import Any
 
+# Marcador de una plantilla en la lista de comandos ("wait <hours>"): el agente escribe el número ("wait 5")
+PLACEHOLDER = re.compile(r"<[a-z_]+>")
+_HOURS_SUFFIX = r"(?: ?h| hours?)?"
+
+
+def fill_template(text: str, valid_commands: list[str]) -> str | None:
+    """Si `text` es una plantilla de `valid_commands` con números en sus marcadores ("wait 5 h" para "wait <hours>"),
+    retorna el comando con esos números ("wait 5"); si no, None.
+    """
+    text = " ".join((text or "").lower().split())
+    for command in valid_commands:
+        parts = PLACEHOLDER.split(command.lower())
+        if len(parts) < 2:
+            continue
+        match = re.fullmatch(r"(\d+)".join(map(re.escape, parts)) + _HOURS_SUFFIX, text)
+        if match:
+            numbers = [*match.groups(), ""]
+            return "".join(part + number for part, number in zip(parts, numbers))
+    return None
+
 
 class BaseAgent(ABC):
     """Clase base abstracta para todos los agentes decisores en TextWorld."""
@@ -82,7 +102,8 @@ class BaseAgent(ABC):
         ).strip().strip("'\"`").strip()
         if text.endswith("."):
             text = text[:-1].strip()
-        return text
+        # Nota de la lista copiada con el comando ("go to antenna (7 h, unexplored)"): no es parte del comando
+        return re.sub(r"\s*\([^()]*\)$", "", text)
 
     @staticmethod
     def match_command(raw_text: str, valid_commands: list[str]) -> tuple[str, str]:
@@ -103,14 +124,19 @@ class BaseAgent(ABC):
 
         valid_lower_map = {cmd.lower(): cmd for cmd in valid_commands}
 
-        # 1. El texto completo es el comando (ignorando mayúsculas, comillas, prefijo y punto final)
+        # 1. El texto completo es el comando (ignorando mayúsculas, comillas, prefijo y punto final), o una
+        #    plantilla de la lista con su número ("wait 5" para "wait <hours>")
         if len(lines) == 1 and lines[0].lower() in valid_lower_map:
             return valid_lower_map[lines[0].lower()], "exact"
+        if len(lines) == 1 and (filled := fill_template(lines[0], valid_commands)):
+            return filled, "exact"
 
         # 2. El comando está en alguna línea (por si el LLM emitió un saludo o cabecera antes)
         for line in lines:
             if line.lower() in valid_lower_map:
                 return valid_lower_map[line.lower()], "fuzzy"
+            if filled := fill_template(line, valid_commands):
+                return filled, "fuzzy"
 
         candidate = lines[0]
         candidate_lower = candidate.lower()

@@ -138,7 +138,7 @@ class LLMAgentBase(BaseAgent):
         memory_context = self.build_memory_context(observation)
         messages: list[BaseMessage] = [
             SystemMessage(content=self.system_prompt()),
-            HumanMessage(content=build_turn_message(memory_context, observation, mode, infos)),
+            HumanMessage(content=build_turn_message(memory_context, observation, mode, infos, self._mission(infos))),
         ]
 
         t_llm = time.time()
@@ -212,6 +212,12 @@ class LLMAgentBase(BaseAgent):
             **extra_trace,
         }
         return answer
+
+    def _mission(self, infos: dict[str, Any]) -> str | None:
+        """En la colonia la misión va una vez por turno (fuera de las observaciones, que la memoria guarda); en
+        TextWorld no se repite: recordarla es parte de lo que se mide.
+        """
+        return infos.get("objective") if self.config.environment == "colony" else None
 
     def system_prompt(self) -> str:
         """Prompt de sistema de las decisiones; es común a todos los agentes salvo lo que describe su memoria."""

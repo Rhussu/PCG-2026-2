@@ -15,7 +15,10 @@ _INTROS = {
         "You are a maintenance robot working on the ground in a Mars colony. Earth is too far away to control you "
         "remotely and there are no global sensors: you only perceive the sector you are in. "
         "Your goal is to accomplish the MISSION.\n"
-        "Every command takes colony time (hours), and the colony may keep changing while you act or travel."
+        "Every command takes colony time (hours), and the colony may keep changing while you act or travel. "
+        "You discover the colony map as you move, one corridor at a time: in a sector, 'go to road to X' takes "
+        "you onto the road to the neighboring sector X; on a road, 'go to X' takes you off it at either end. "
+        "'wait <hours>' waits the hours you write (for example 'wait 5')."
     ),
 }
 
@@ -69,18 +72,26 @@ def build_system_prompt(mode: str, environment: str = "textworld") -> str:
                                           **_MODE_TEXT[validate_command_mode(mode)])
 
 
-def build_turn_message(memory_context: str, observation: str, mode: str, infos: dict[str, Any]) -> str:
-    """Arma el mensaje del turno: memoria, observación actual y comandos válidos o guía de comandos."""
+def build_turn_message(memory_context: str, observation: str, mode: str, infos: dict[str, Any],
+                       mission: str | None = None) -> str:
+    """Arma el mensaje del turno: memoria, misión (solo en la colonia; en TextWorld recordarla es parte de lo que se
+    mide), observación actual y comandos válidos o guía de comandos.
+    """
     if validate_command_mode(mode) == "admissible":
-        commands_list_str = "\n".join(f"- {cmd}" for cmd in infos["admissible_commands"])
+        notes = infos.get("command_notes") or {}
+        commands_list_str = "\n".join(
+            f"- {cmd} ({notes[cmd]})" if notes.get(cmd) else f"- {cmd}" for cmd in infos["admissible_commands"]
+        )
         commands_section = f"VALID COMMANDS:\n{commands_list_str}"
     else:
         templates_str = "\n".join(f"- {tpl}" for tpl in infos["command_templates"])
         commands_section = (
             f"COMMAND GUIDE:\nVerbs: {', '.join(infos['verbs'])}\nTemplates:\n{templates_str}"
         )
+    mission_section = f"MISSION:\n{mission}\n\n" if mission else ""
     return (
         f"MEMORY:\n{memory_context or EMPTY_MEMORY}\n\n"
+        f"{mission_section}"
         f"CURRENT OBSERVATION:\n{observation}\n\n"
         f"{commands_section}\n\n"
         "What is your next action?"
@@ -148,11 +159,22 @@ def build_probe_message(memory_context: str, observation: str, question: str) ->
 # estrategia. Es la única diferencia de prompt con los demás agentes.
 SIM_DECISION_BLOCK = """
 YOUR MEMORY SYSTEM:
-MEMORY includes COLONY ESTIMATE, a simulation of the colony that knows the colony's true rules: each robot's routine, how fast each reserve drains and how long a recharge takes. It is updated automatically with everything you perceive, and it projects what you saw before to the present. It has no estimate for what you have never seen.
+MEMORY includes COLONY ESTIMATE, a simulation of the colony that knows the colony's true rules: each robot's routine, how fast each reserve drains and how long a recharge takes. It is updated automatically with everything you perceive, and it projects what you saw before to the present. For what you have never seen, it only gives what the rules guarantee. It also shows how many hours away each reserve is by the routes you know, your TIME BUDGET (how long you can spend before you must start towards the reserve that would run out first) and the TIME BUDGET you would have ON ARRIVAL at each sector your next move leads to.
 To ask the simulation about the future, you can call predict and next_visit during up to {memory_rounds} rounds, and you see each result before continuing. They do not use colony time. `execute_action` ends your turn.
 """
 
 SIM_PROBE_BLOCK = """
 YOUR MEMORY SYSTEM:
 MEMORY includes COLONY ESTIMATE, a simulation of the colony projected to the present from what you perceived. To ask it about the future, you can call predict and next_visit during up to {memory_rounds} rounds before `answer_question`.
+"""
+
+# Bloque del control sin proyección (sim_snapshot): la misma memoria automática, sin reglas ni consultas.
+SNAPSHOT_DECISION_BLOCK = """
+YOUR MEMORY SYSTEM:
+MEMORY includes COLONY RECORD: the last time you perceived each robot and reserve (where, what it was doing or its level, and how many hours ago), and how many hours away each reserve is by the routes you know. It is updated automatically with everything you perceive, and it keeps each record as it was until you perceive that robot or reserve again.
+"""
+
+SNAPSHOT_PROBE_BLOCK = """
+YOUR MEMORY SYSTEM:
+MEMORY includes COLONY RECORD: the last time you perceived each robot and reserve, and how many hours ago.
 """

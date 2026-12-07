@@ -8,7 +8,7 @@ from agente.classic_memory_agent import ClassicMemoryAgent
 from agente.config import AgentConfig
 from agente.rag_memory_agent import RAGMemoryAgent
 from agente.random_agent import RandomAgent
-from agente.sim_memory_agent import SimOracleAgent
+from agente.sim_memory_agent import SimOracleAgent, SimSnapshotAgent
 
 AVAILABLE_AGENTS = [
     {
@@ -56,6 +56,14 @@ COLONY_AGENTS = [
         "description": "Simulación interna con las reglas verdaderas de la colonia, alimentada con lo percibido.",
         "icon": "🛰️",
     },
+    {
+        "id": "sim_snapshot",
+        "name": "Agente Memoria Instantánea (sin proyección)",
+        "badge": "SNAP",
+        "badge_color": "#56b6c2",
+        "description": "Lo último percibido de cada robot y reserva, con su antigüedad; sin reglas ni proyección.",
+        "icon": "📸",
+    },
 ]
 
 
@@ -90,6 +98,9 @@ def create_agent(agent_type: str = "random", config: AgentConfig | dict[str, Any
 
     elif agent_type_clean in {"sim_oracle", "oracle"}:
         return SimOracleAgent(config=cfg)
+
+    elif agent_type_clean in {"sim_snapshot", "snapshot"}:
+        return SimSnapshotAgent(config=cfg)
 
     # Sin fallback: un tipo desconocido no debe convertirse silenciosamente en el baseline
     valid_ids = ", ".join(a["id"] for a in AVAILABLE_AGENTS + COLONY_AGENTS)

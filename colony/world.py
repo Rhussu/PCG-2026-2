@@ -182,14 +182,18 @@ class Module(mesa.Agent):
 
 
 class PlayerRobot(mesa.Agent):
-    """El robot que maneja el LLM. No tiene proceso propio: se mueve con las acciones del entorno."""
+    """El robot que maneja el LLM. No tiene proceso propio: se mueve con las acciones del entorno, un pasillo a la
+    vez. Está en un sector (`sector`) o en el camino de un pasillo (`road` = (de dónde entró, hacia dónde)); en la
+    grilla de Mesa queda en el último sector donde estuvo.
+    """
 
     def __init__(self, model: ColonyModel, sector: str, carrying: list[str]) -> None:
         super().__init__(model)
-        self.sector = sector
+        self.sector: str | None = sector
+        self.road: tuple[str, str] | None = None
         self.carrying = list(carrying)
-        # Destino mientras viaja (en tránsito no percibe nada)
-        self.transit_to: str | None = None
+        # A dónde va mientras se mueve: un sector, o un camino (tupla) al subir a él. En tránsito no percibe nada.
+        self.transit_to: str | tuple[str, str] | None = None
 
 
 class ColonyModel(mesa.Model):
@@ -235,8 +239,15 @@ class ColonyModel(mesa.Model):
 
     def move_player(self, sector: str) -> None:
         self.player.sector = sector
+        self.player.road = None
         self.player.transit_to = None
         self.grid.move_agent(self.player, sector)
+
+    def put_player_on_road(self, start: str, end: str) -> None:
+        """El jugador queda en el camino entre `start` (de donde salió) y `end`."""
+        self.player.sector = None
+        self.player.road = (start, end)
+        self.player.transit_to = None
 
     def robots_in(self, sector: str) -> list[NPCRobot]:
         return [r for r in self.robots.values() if r.sector == sector]
@@ -252,12 +263,7 @@ class ColonyModel(mesa.Model):
             "sol": sol,
             "hour": hour,
             "daylight": self.daylight,
-            "player": {
-                "sector": None if self.player.transit_to else self.player.sector,
-                "transit_from": self.player.sector if self.player.transit_to else None,
-                "transit_to": self.player.transit_to,
-                "carrying": list(self.player.carrying),
-            },
+            "player": self._player_snapshot(),
             "robots": {
                 rid: {"sector": v.sector, "activity": v.activity, "ticks_left": v.ticks_left,
                       "phase": r.state["phase"]}
@@ -267,6 +273,22 @@ class ColonyModel(mesa.Model):
                 mid: {"sector": m.sector, "level": round(m.level, 2), "charge_left": m.state["charge_left"]}
                 for mid, m in self.modules.items()
             },
+        }
+
+    def _player_snapshot(self) -> dict[str, Any]:
+        """Dónde está el jugador: en un sector, en un camino (`road`, [de dónde salió, hacia dónde]) o moviéndose
+        (`transit_from` → `transit_to`; cada uno es un sector o un camino).
+        """
+        player = self.player
+        place: str | list[str] | None = list(player.road) if player.road else player.sector
+        moving = player.transit_to is not None
+        target = player.transit_to
+        return {
+            "sector": None if moving or player.road else player.sector,
+            "road": list(player.road) if player.road and not moving else None,
+            "transit_from": place if moving else None,
+            "transit_to": (list(target) if isinstance(target, tuple) else target) if moving else None,
+            "carrying": list(player.carrying),
         }
 
 
