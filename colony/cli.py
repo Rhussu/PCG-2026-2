@@ -24,7 +24,7 @@ from colony.episode import ColonyEpisode
 from colony.missions import MISSIONS
 from colony.probes import summarize_probes
 
-DEFAULTS = {"mission": "intercept", "level": 2, "seed": 0, "max_steps": 60, "probe_every": 0, "horizon": None}
+DEFAULTS = {"mission": "intercept", "level": 2, "seed": 0, "max_steps": 150, "probe_every": 0, "horizon": None}
 RESULTS_DIR = Path("test_results")
 
 
@@ -105,32 +105,59 @@ def session_data(session_id: str, status: str, settings: dict[str, Any], env: Co
     return data
 
 
-def run(argv: list[str]) -> int:
+def play_one(settings: dict[str, Any], agent_type: str, agent_config: dict[str, Any], out_dir: Path,
+             quiet: bool = True, session_id: str | None = None) -> dict[str, Any]:
+    """Juega una partida y deja `session.json` y `truth.jsonl` en `out_dir`. Retorna los datos de la sesión.
+    Guarda antes de cada decisión; si algo falla guarda `error` (o `cancelado` con Ctrl+C) y vuelve a levantar.
+    """
     from agente.config import AgentConfig
     from agente.factory import create_agent
-    from agente.llm_base import LLMCallError
 
-    args = build_parser().parse_args(argv)
-    settings, agent_type, agent_config = load_settings(args)
     config = AgentConfig.from_dict(agent_config)
     agent = create_agent(agent_type, config)
-
-    session_id = new_session_id()
-    out_dir = Path(args.output) if args.output else RESULTS_DIR / f"colony_{session_id}"
+    session_id = session_id or new_session_id()
     out_dir.mkdir(parents=True, exist_ok=True)
     session_path = out_dir / "session.json"
-
     env = ColonyEnv(settings["mission"], settings["level"], settings["seed"], horizon=settings["horizon"],
                     truth_log=out_dir / "truth.jsonl")
     episode = ColonyEpisode(agent, env, settings["max_steps"], probe_every=settings["probe_every"],
                             probe_seed=settings["seed"])
     effective = config.to_dict() if hasattr(agent, "config") else {}
 
-    def save(status: str) -> None:
-        save_json(session_path, session_data(session_id, status, settings, env, episode, agent, effective))
+    def save(status: str) -> dict[str, Any]:
+        data = session_data(session_id, status, settings, env, episode, agent, effective)
+        save_json(session_path, data)
+        return data
 
-    def on_step(step: int) -> None:
+    try:
+        episode.reset()
         save("en_curso")
+        while not episode.done:
+            action = episode.step()
+            save("en_curso")
+            if not quiet:
+                print(f"  paso {episode.steps:>3} · tick {env.model.tick:>3} · {action} → {episode.infos['feedback']}")
+    except KeyboardInterrupt:
+        save("cancelado")
+        raise
+    except Exception:
+        save("error")
+        raise
+    finally:
+        env.close()
+    return save("completado")
+
+
+def run(argv: list[str]) -> int:
+    from agente.config import AgentConfig
+    from agente.llm_base import LLMCallError
+
+    args = build_parser().parse_args(argv)
+    settings, agent_type, agent_config = load_settings(args)
+    config = AgentConfig.from_dict(agent_config)
+    session_id = new_session_id()
+    out_dir = Path(args.output) if args.output else RESULTS_DIR / f"colony_{session_id}"
+    session_path = out_dir / "session.json"
 
     # SIGTERM y SIGHUP cancelan y guardan, igual que Ctrl+C
     def _cancel(signum, frame):
@@ -142,22 +169,13 @@ def run(argv: list[str]) -> int:
     llm = f" · {config.llm_model} ({config.llm_profile})" if agent_type != "random" else ""
     print(f"[colony] {settings['mission']} L{settings['level']} seed {settings['seed']} · agente {agent_type}"
           f"{llm} · {out_dir}")
-    status = "completado"
     try:
-        episode.reset()
-        save("en_curso")
-        while not episode.done:
-            on_step(episode.steps + 1)
-            action = episode.step()
-            if not args.quiet:
-                print(f"  paso {episode.steps:>3} · tick {env.model.tick:>3} · {action} → {episode.infos['feedback']}")
+        data = play_one(settings, agent_type, agent_config, out_dir, quiet=args.quiet, session_id=session_id)
     except KeyboardInterrupt:
-        status = "cancelado"
         print("\n[!] Partida cancelada; se guardó lo jugado.")
+        return 130
     except LLMCallError as exc:
         # Problema del servidor o de la conexión, no del código: mensaje corto en vez del traceback
-        save("error")
-        env.close()
         print(f"\n[ERROR] {exc}", file=sys.stderr)
         if "timed out" in str(exc.__cause__ or exc).lower():
             print("        El modelo no respondió a tiempo. Revisa el servidor con "
@@ -167,17 +185,10 @@ def run(argv: list[str]) -> int:
             print(f"        Revisa la conexión con 'python main.py llm --check {config.llm_profile}'.", file=sys.stderr)
         print(f"        Lo jugado quedó en {session_path}", file=sys.stderr)
         return 1
-    except Exception as exc:
-        save("error")
-        env.close()
-        print(f"\n[ERROR] {exc}", file=sys.stderr)
-        raise
-    save(status)
-    env.close()
 
-    result = episode.result()
-    summary = summarize_probes(episode.probes)
+    result = data["result"]
+    summary = data["probe_summary"]
     print(f"[colony] {result['status']} · {result['steps']} decisiones · {result['ticks']} ticks"
           f" · sondeos {summary['count']} (acierto {summary['mean_score']})")
     print(f"[colony] {session_path}")
-    return 0 if status == "completado" else 130
+    return 0

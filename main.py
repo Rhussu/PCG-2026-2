@@ -192,6 +192,14 @@ def main() -> int:
         from colony.cli import run as run_colony
 
         return run_colony(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "colony-calibrate":
+        from colony.calibration import run as run_calibration
+
+        return run_calibration(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "colony-batch":
+        from colony.batch import run as run_batch
+
+        return run_batch(sys.argv[2:])
 
     parser = argparse.ArgumentParser(
         description="TextWorld Agent Platform - Interfaz Gráfica y Benchmark Headless CLI"
