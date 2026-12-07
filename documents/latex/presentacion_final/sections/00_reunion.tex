@@ -1,0 +1,62 @@
+% 00_reunion.tex — solo para la reunión con el profe (3-dic). Desaparecen con \storyboardfalse.
+% Storyboard v3 (3-dic): el producto es la herramienta; nada de desempeño de agentes. La v2 está en storyboard_v2/.
+
+\begin{frame}[noframenumbering]{Storyboard v3: flujo de la presentación final (10 min + 5 de preguntas)}
+\begin{center}
+\begin{tikzpicture}[
+    acto/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.25cm,
+                 minimum height=2.1cm, align=center, font=\scriptsize, inner sep=3pt},
+    preg/.style={acto, draw=udecgold, fill=udecgold!12},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, udecblue},
+    node distance=0.3cm]
+  \node[acto] (a1) {\textbf{1. El problema}\\[2pt] $\approx$2,5 min\\ diapos 2--4\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Claridad: 5 pts}}};
+  \node[acto, right=of a1] (a2) {\textbf{2. La herramienta y sus decisiones}\\[2pt] $\approx$4 min\\ diapos 5--9\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Defensa: 9 pts}}};
+  \node[acto, right=of a2] (a3) {\textbf{3. Lo que funciona y lo aprendido}\\[2pt] $\approx$1,75 min\\ diapos 10--11\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Resultados: 7 pts}}};
+  \node[acto, right=of a3] (a4) {\textbf{4. Hacia la memoria de título}\\[2pt] $\approx$0,75 min\\ diapo 12\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Proyección: 4 pts}}};
+  \node[preg, right=of a4] (a5) {\textbf{Preguntas}\\[2pt] 5 min\\ respaldo R1--R4\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Comunicación: 5 pts}}};
+  \foreach \i/\j in {a1/a2, a2/a3, a3/a4, a4/a5} \draw[flecha] (\i) -- (\j);
+  \node[font=\scriptsize\itshape, text=udecdark, below=0.12cm of a3, text width=13cm, align=center]
+    {Problema general $\rightarrow$ mundo vivo $\rightarrow$ la herramienta $\rightarrow$ qué funciona y qué aprendí $\rightarrow$ qué sigue};
+\end{tikzpicture}
+\end{center}
+
+\vspace{-0.1cm}
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \begin{block}{Qué cambió respecto del borrador anterior}
+      \footnotesize
+      \begin{itemize}
+        \item \textbf{El producto es la herramienta}: piezas para armar mundos vivos y memorias-simulación con esas mismas piezas.
+        \item \textbf{Fuera}: todo desempeño de agentes (pilotos con LLM, victorias, números de la validación).
+        \item El cambio de plan se cuenta como el camino hacia la memoria de título.
+      \end{itemize}
+    \end{block}
+  \end{column}
+  \begin{column}{0.46\textwidth}
+    \begin{block}{Restricción: la comisión no leerá el informe}
+      \footnotesize
+      \begin{itemize}
+        \item Se abre con el problema general; Marte llega después, como ejemplo.
+        \item Cada término se define la primera vez (LLM, ABM, memoria-simulación).
+        \item Lo que no cabe va al respaldo, para las preguntas.
+      \end{itemize}
+    \end{block}
+  \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[noframenumbering]{Para decidir hoy con el profe}
+\begin{enumerate}
+  \item \textbf{Foco}: ¿se presenta la herramienta (mundo + memoria con las mismas piezas) como el producto del semestre, sin resultados de agentes?
+  \item \textbf{Objetivos} (diapo 7): ¿sirve el borrador reformulado en torno a la herramienta?
+  \item \textbf{El cambio de entorno} (diapo 6): ¿se cuenta como ``primer paso hacia la memoria de título''?
+  \item \textbf{Resultados} (diapo 10): ``lo que funciona hoy'' más los bots de prueba de pasada. ¿Basta para la rúbrica? ¿Los números de los bots van al respaldo o fuera?
+  \item \textbf{Madurez}: TRL 3 hoy; TRL 4 (componente validado y utilizable para probar agentes) en la memoria de título.
+  \item \textbf{Informe} (14-dic): ¿misma estructura que la presentación?
+\end{enumerate}
+\end{frame}

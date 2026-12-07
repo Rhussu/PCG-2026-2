@@ -1,0 +1,81 @@
+% 01_problema.tex — Acto 1: el problema (diapos 2-4)
+
+% ------------------------------------------------------------------ 2
+\begin{frame}{Un robot solo en Marte}
+\storyboard{Acto 1 · El problema}{$\approx$\,45\,s}{Claridad del problema}{%
+  El ejemplo que se usa toda la presentación: un agente que decide sin ver todo, en un mundo que sigue cambiando.}
+
+\begin{columns}[T]
+  \begin{column}{0.53\textwidth}
+    \begin{itemize}\small
+      \item Una colonia operada por robots: sus módulos tienen \textbf{reservas que se gastan} (oxígeno, agua, baterías).
+      \item Nuestro robot es el único que las recarga, y \textbf{viajar entre sectores cuesta horas}.
+      \item \textbf{Solo ve el sector donde está}, y la Tierra está a 3--22 minutos-luz: nadie lo guía a distancia.
+      \item Decide un \textbf{LLM} (un modelo de lenguaje, como el de ChatGPT): lee lo que el robot ve y elige un comando.
+    \end{itemize}
+    \begin{alertblock}{La pregunta de cada turno}
+      \small ¿Cuánto tiempo tengo antes de volver a recargar lo que ya encontré... y lo que todavía no he visto?
+    \end{alertblock}
+  \end{column}
+  \begin{column}{0.44\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=5.4cm,keepaspectratio]{figs/mapa_inicio.png}\par
+    \vspace{0.05cm}
+    {\scriptsize Al empezar: el robot (TÚ) está en el hábitat. Lo atenuado y con ``?'' aún no lo ha visto.\par}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 3
+\begin{frame}{¿Cómo recuerdan hoy los agentes LLM?}
+\storyboard{Acto 1 · El problema}{$\approx$\,45\,s}{Claridad del problema (relevancia) y estado del arte}{%
+  Todas las memorias actuales guardan lo último que se vio; en un mundo que cambia, eso queda obsoleto.}
+
+\vspace{-0.05cm}
+{\footnotesize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Memoria} & \textbf{Qué guarda} & \textbf{Su límite} \\
+\midrule
+\textbf{Historial} & Los últimos turnos, como texto en el prompt & Se llena y olvida. En laberintos, el 100\,\% de las fallas son bucles aun con historial (MazeEval, 2025) \\
+\addlinespace[2pt]
+\textbf{RAG} (recuperación) & Fragmentos del pasado parecidos a la situación actual & Busca por parecido de palabras, no por estado: trae juntos lo viejo y lo nuevo \\
+\addlinespace[2pt]
+\textbf{Grafo de conocimiento} & Hechos: ``el invernadero tiene agua al 79\,\%'' & El mejor hoy en juegos de texto (AriGraph, IJCAI 2025), pero el hecho queda fijo hasta volver a mirar \\
+\bottomrule
+\end{tabularx}
+}
+
+\vspace{0.25cm}
+\begin{columns}[T]
+  \begin{column}{0.55\textwidth}
+    \begin{block}{El problema}
+      \small Las tres guardan \textbf{lo último que vieron}. Si el mundo cambia mientras el agente no mira, lo último que vio \textbf{ya no es verdad}: habría que \textbf{proyectarlo} al presente.
+    \end{block}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+    \begin{exampleblock}{¿Dónde importa?}
+      \footnotesize Agentes que trabajan horas en un mundo que sigue andando: robots de exploración, operación de plantas, logística, mantenimiento.
+    \end{exampleblock}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 4
+\begin{frame}{Objetivos}
+\storyboard{Acto 1 · El problema}{$\approx$\,30\,s}{Claridad del problema (objetivos)}{%
+  BORRADOR para validar con el profe: los objetivos de la propuesta, reformulados al proyecto final.}
+
+\begin{block}{Objetivo general}
+  \small Diseñar, implementar y validar una \textbf{memoria-simulación}, un modelo basado en agentes (\textbf{ABM}) que proyecta lo que el agente no está mirando, junto con un \textbf{entorno dinámico y parcialmente observable} donde medir su aporte a agentes LLM.
+\end{block}
+
+\vspace{0.1cm}
+\textbf{Objetivos específicos}
+\begin{enumerate}\small
+  \item[\textbf{OE1.}] \textbf{Entorno:} construir \textit{Colonia Ares}, con dinámica temporal, percepción parcial y registro de la verdad.
+  \item[\textbf{OE2.}] \textbf{Memoria:} implementar la memoria-simulación (reglas del mundo + solo lo percibido) y un control que recuerda lo último visto.
+  \item[\textbf{OE3.}] \textbf{Validación:} comprobar, con políticas fijas, que el entorno distingue entre tipos de memoria.
+  \item[\textbf{OE4.}] \textbf{Protocolo LLM:} integrar agentes LLM con el mismo prompt y las mismas herramientas, y sondeos contra la verdad.
+\end{enumerate}
+\end{frame}

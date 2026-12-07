@@ -1,0 +1,65 @@
+% 04_cierre.tex — Acto 4: cierre (diapos 12-14)
+
+% ------------------------------------------------------------------ 12
+\begin{frame}{Madurez y trabajo futuro}
+\storyboard{Acto 4 · Cierre}{$\approx$\,50\,s}{Proyección y trabajo futuro (TRL3+)}{%
+  Hoy: prueba de concepto validada (TRL 3). Pasos concretos y medibles hacia TRL 4 en la memoria de título.}
+
+\begin{center}
+\begin{tikzpicture}[
+    trl/.style={draw, rounded corners=3pt, text width=3.75cm, minimum height=1.1cm, align=center,
+                font=\scriptsize, inner sep=3pt},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, udecblue},
+    node distance=0.55cm]
+  \node[trl, draw=gray!70, fill=gray!8] (t2) {\textbf{TRL 2 · al empezar}\\ Concepto: una memoria que simula lo que el agente no ve};
+  \node[trl, draw=udecblue, fill=udecgold!20, line width=0.9pt, right=of t2] (t3) {\textbf{TRL 3 · hoy}\\ Entorno y memoria-simulación\\ validados en laboratorio\\ con políticas fijas};
+  \node[trl, draw=teal!70!black, fill=teal!8, right=of t3] (t4) {\textbf{TRL 4 · memoria de título}\\ Integrada con agentes LLM y validada frente a rivales};
+  \draw[flecha] (t2) -- (t3);
+  \draw[flecha] (t3) -- (t4);
+\end{tikzpicture}
+\end{center}
+
+\vspace{0.05cm}
+{\footnotesize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{8.2cm}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Hacia TRL 4: paso concreto} & \textbf{Qué resuelve} \\
+\midrule
+Decidir de forma robusta: votación entre 3 respuestas, temperatura baja, modelos más grandes & El ruido al decidir (hallazgo 3) \\
+Simulación inferida: el LLM ajusta las reglas y se compara con el oráculo, regla por regla & Hoy las reglas están dadas (techo) \\
+AriGraph con marcas de tiempo como rival & Comparar con el mejor grafo actual \\
+Más dinámica: tormentas que se propagan y misiones combinadas & Hoy una sola misión distingue memorias \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}
+
+% ------------------------------------------------------------------ 13
+\begin{frame}{Conclusiones}
+\storyboard{Acto 4 · Cierre}{$\approx$\,40\,s}{Resultados y aprendizajes (síntesis conectada con el problema)}{%
+  Tres ideas que responden a la pregunta del inicio, más las limitaciones dichas con criterio.}
+
+\vspace{0.1cm}
+\begin{enumerate}
+  \item \textbf{Para medir una memoria que proyecta, hace falta un mundo que cambie cuando no se mira.} Los juegos de texto usados hoy no sirven; \textit{Colonia Ares} sí, y su validación lo muestra.
+  \vspace{0.15cm}
+  \item \textbf{Con un decisor fiable, proyectar vale unos 70 puntos más que recordar lo último visto} (97\,\% frente a 25\,\%), y queda a 3 puntos de saberlo todo.
+  \vspace{0.15cm}
+  \item \textbf{El siguiente cuello de botella es decidir bien, no recordar}: con 15\,\% de errores, la misma memoria cae de 97\,\% a 30\,\%.
+\end{enumerate}
+
+\vspace{0.25cm}
+\begin{alertblock}{Limitaciones}
+  \footnotesize Las reglas de la simulación están dadas (oráculo), no aprendidas · el entorno es pequeño (9 sectores, procesos simples) · una sola misión distingue memorias · la validación usa políticas fijas, no agentes LLM.
+\end{alertblock}
+\end{frame}
+
+% ------------------------------------------------------------------ 14
+\begin{frame}[plain,c]
+\begin{center}
+    {\LARGE \textbf{\color{udecblue} ¡Muchas gracias!}}\\[0.8cm]
+    {\large \textbf{Preguntas}}\\[0.5cm]
+    \small Walter Andrés Zárate Solar\\[0.3cm]
+    Universidad de Concepción -- 2026
+\end{center}
+\end{frame}

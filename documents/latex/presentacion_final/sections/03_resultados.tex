@@ -1,0 +1,61 @@
+% 03_resultados.tex — Acto 3: lo que funciona y lo aprendido (diapos 10-11)
+% Sin desempeño de agentes ni números de la validación (decisión del usuario, 3-dic).
+
+% ------------------------------------------------------------------ 10
+\begin{frame}{Lo que funciona hoy}
+\storyboard{Acto 3 · Resultados}{$\approx$\,50\,s}{Resultados y aprendizajes}{%
+  Resultado = la herramienta funciona: se arma un mundo, corre, la memoria proyecta y todo se puede ver y verificar.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    {\footnotesize
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X c}
+    \toprule
+    \textbf{Capacidad} & \textbf{Estado} \\
+    \midrule
+    Piezas: timer, ciclo, consumo, día y noche & \textcolor{teal!70!black}{\textbf{listo}} \\
+    Un mundo completo con esas piezas (Colonia Ares) & \textcolor{teal!70!black}{\textbf{listo}} \\
+    Memoria-simulación con las mismas piezas & \textcolor{teal!70!black}{\textbf{listo}} \\
+    Verdad registrada hora a hora & \textcolor{teal!70!black}{\textbf{listo}} \\
+    Visualización: en vivo, a mano y repetición & \textcolor{teal!70!black}{\textbf{listo}} \\
+    Mundos desde un archivo de configuración & \textcolor{orange!80!black}{\textbf{en curso}} \\
+    \bottomrule
+    \end{tabularx}
+    }
+
+    \vspace{0.15cm}
+    \begin{exampleblock}{Bots de prueba}
+      \footnotesize Programas simples, sin LLM (quedarse quieto, recorrer siempre lo mismo, recordar lo último visto, proyectar). Sirven para revisar el entorno: si un bot que no recuerda nada gana, el mundo no exige memoria.
+    \end{exampleblock}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \placeholder[5cm]{CAPTURA PENDIENTE: el mismo momento de una partida, lado a lado: lo que dice la memoria-simulación de un sector que el robot no ve y lo que dice la verdad registrada.}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 11
+\begin{frame}{Aprendizajes y conclusión}
+\storyboard{Acto 3 · Resultados}{$\approx$\,55\,s}{Resultados y aprendizajes (conexión con el problema) + limitaciones}{%
+  Tres aprendizajes del camino, una conclusión que responde a la pregunta del inicio y las limitaciones dichas de frente.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Aprendizajes}
+    \begin{enumerate}\footnotesize
+      \item \textbf{TextWorld no sirve para esta pregunta}: en un mundo estático no hay nada que proyectar.
+      \item \textbf{Un entorno puede parecer exigente y ganarse sin memoria.} Las primeras misiones de la colonia se ganaban así; los bots de prueba lo mostraron a tiempo.
+      \item \textbf{Usar las mismas piezas en el mundo y en la memoria} hace fieles las proyecciones y saca el ruido de la herramienta de los experimentos.
+    \end{enumerate}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{block}{Conclusión}
+      \small Para medir una memoria que proyecta, hace falta \textbf{un mundo que cambie cuando no se mira}. Esta herramienta permite construirlo.
+    \end{block}
+    \vspace{0.1cm}
+    \begin{alertblock}{Limitaciones}
+      \footnotesize Hoy la memoria usa las reglas verdaderas · un solo mundo construido · la configuración por archivo está en curso · la memoria aún no se compara con otras.
+    \end{alertblock}
+  \end{column}
+\end{columns}
+\end{frame}

@@ -1,0 +1,184 @@
+% 02_solucion.tex — Acto 2: la herramienta y sus decisiones (diapos 5-9)
+
+% ------------------------------------------------------------------ 5
+\begin{frame}{La idea: una memoria que simula lo que no se ve}
+\storyboard{Acto 2 · La herramienta}{$\approx$\,50\,s}{Defensa de decisiones (teóricas)}{%
+  La memoria no guarda una foto: corre un modelo del mundo y entrega el presente estimado. El LLM decide, el código calcula.}
+
+\begin{center}
+\begin{tikzpicture}[
+    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.6cm,
+                 minimum height=1.05cm, align=center, font=\scriptsize, inner sep=3pt},
+    clave/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=3.15cm},
+    flecha/.style={-{Stealth[length=2mm]}, thick, udecblue},
+    node distance=0.45cm]
+  \node[caja] (ve) {\textbf{Lo que el robot ve}\\ su sector, ahora};
+  \node[clave, right=of ve] (sim) {\textbf{Memoria-simulación (ABM)}\\ reglas del mundo + lo visto y cuándo};
+  \node[caja, right=of sim] (pres) {\textbf{Presente estimado}\\ niveles, posiciones y presupuesto de tiempo};
+  \node[caja, right=of pres] (llm) {\textbf{LLM}\\ elige un comando};
+  \draw[flecha] (ve) -- (sim);
+  \draw[flecha] (sim) -- (pres);
+  \draw[flecha] (pres) -- (llm);
+  \draw[flecha] (llm.south) -- ++(0,-0.3) -| node[pos=0.25, below, font=\scriptsize\itshape, text=udecdark]
+     {la acción cuesta horas; el mundo sigue cambiando; nueva percepción} (ve.south);
+\end{tikzpicture}
+\end{center}
+
+\vspace{-0.15cm}
+\textbf{\small Ejemplo real} {\footnotesize (12 horas de partida, el robot en el taller):}
+\begin{columns}[T]
+  \begin{column}{0.47\textwidth}
+    \begin{tcolorbox}[colback=gray!6,colframe=gray!55,boxrule=0.5pt,arc=1.5pt,left=3pt,right=3pt,top=1pt,bottom=1pt,
+        title={\scriptsize\textbf{Recordar lo último visto} (la foto)},coltitle=black,colbacktitle=gray!18,fontupper=\scriptsize]
+      Invernadero: agua al 79\,\%, \textit{visto hace 10 h}.\\
+      Dron D1: en la estación de carga, \textit{visto hace 5 h}.
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.5\textwidth}
+    \begin{tcolorbox}[colback=udecgold!8,colframe=udecgold,boxrule=0.5pt,arc=1.5pt,left=3pt,right=3pt,top=1pt,bottom=1pt,
+        title={\scriptsize\textbf{Memoria-simulación}},coltitle=black,colbacktitle=udecgold!25,fontupper=\scriptsize]
+      Invernadero: \textbf{ahora 64\,\%}, se vacía en 43 h; estás a 4 h.\\
+      Dron D1: \textbf{ahora en la planta solar}; se va en 1 h.\\
+      \textbf{Tienes 10 h} antes de partir a la mina de hielo, la primera que se vacía.
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+
+\vspace{0.05cm}
+{\scriptsize Las \textbf{reglas} pueden venir de cualquier fuente. Hoy se le dan las verdaderas, para poder trabajar y conocer el techo; la meta es que el agente las escriba a partir de lo que ve.\par}
+\end{frame}
+
+% ------------------------------------------------------------------ 6
+\begin{frame}{Del plan al proyecto: primero, un buen entorno}
+\storyboard{Acto 2 · Las decisiones}{$\approx$\,50\,s}{Defensa de decisiones (alternativas descartadas)}{%
+  Todo esto apunta a la memoria de título. El primer paso fue TextWorld; al construirlo se vio que no servía, y se prefirió dejar los experimentos para construir un buen entorno.}
+
+\begin{center}
+\begin{tikzpicture}[
+    paso/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.75cm,
+                 minimum height=1.9cm, align=center, font=\scriptsize, inner sep=3pt},
+    malo/.style={paso, draw=orange!80!black, fill=orange!8},
+    bueno/.style={paso, draw=udecgold, fill=udecgold!15, line width=0.8pt},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, udecblue},
+    node distance=0.35cm]
+  \node[paso] (p1) {\textbf{La propuesta}\\[2pt] Un ABM como memoria de un LLM, pensado como primer paso de la memoria de título};
+  \node[paso, right=of p1] (p2) {\textbf{Primer paso: TextWorld}\\[2pt] Un juego de texto clásico para evaluar agentes. Se construyó la plataforma de experimentos};
+  \node[malo, right=of p2] (p3) {\textbf{Lo que se vio}\\[2pt] Es \textbf{estático}: si el agente no actúa, nada cambia. Un mapa basta, no hay nada que proyectar};
+  \node[bueno, right=of p3] (p4) {\textbf{La decisión}\\[2pt] Dejar los experimentos y construir un entorno vivo, hecho para esta pregunta};
+  \draw[flecha] (p1) -- (p2);
+  \draw[flecha] (p2) -- (p3);
+  \draw[flecha] (p3) -- (p4);
+\end{tikzpicture}
+\end{center}
+
+\vspace{0.1cm}
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    {\footnotesize
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Alternativa descartada} & \textbf{Por qué} \\
+    \midrule
+    TextWorld, ALFWorld & Mundos estáticos \\
+    Experimentos con agentes este semestre & Sin un buen entorno, medirían el entorno y no la memoria \\
+    \bottomrule
+    \end{tabularx}
+    }
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{block}{Lo que se conserva}
+      \footnotesize Lo hecho en TextWorld (métricas, matriz de experimentos, memorias de historial y RAG) queda en el repositorio para la memoria de título.
+    \end{block}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 7
+\begin{frame}{Objetivos}
+\storyboard{Acto 2 · La herramienta}{$\approx$\,30\,s}{Claridad del problema (objetivos)}{%
+  BORRADOR para validar con el profe: el producto es la herramienta, no el desempeño de un agente.}
+
+\begin{block}{Objetivo general}
+  \small Desarrollar una \textbf{herramienta para construir entornos vivos} (salas, caminos, robots, timers y ciclos), dinámicos y parcialmente observables, y \textbf{memorias-simulación hechas con las mismas piezas}, capaces de proyectar lo que el agente no observa.
+\end{block}
+
+\vspace{0.05cm}
+\textbf{\small Objetivos específicos}
+\begin{enumerate}\small
+  \item[\textbf{OE1.}] \textbf{Piezas}: implementar los procesos del mundo (timer, ciclo, consumo, día y noche) y armar un mundo a partir de una configuración.
+  \item[\textbf{OE2.}] \textbf{Primer mundo}: construir \textit{Colonia Ares} con la herramienta, con percepción parcial, interfaz de texto y registro de la verdad.
+  \item[\textbf{OE3.}] \textbf{Memoria}: construir la memoria-simulación con las mismas piezas, alimentada solo por lo percibido.
+  \item[\textbf{OE4.}] \textbf{Verificación}: comprobar que el mundo funciona y exige memoria (visualización, verdad registrada y bots de prueba).
+\end{enumerate}
+
+\vspace{0.05cm}
+{\scriptsize\itshape Fuera del alcance de este semestre: evaluar si un agente juega bien, si la memoria-simulación supera a otras o si el agente usa las herramientas. Eso es la memoria de título.\par}
+\end{frame}
+
+% ------------------------------------------------------------------ 8
+\begin{frame}{Cómo está hecha la herramienta}
+\storyboard{Acto 2 · Las decisiones}{$\approx$\,60\,s}{Defensa de decisiones (prácticas)}{%
+  La decisión central: el mundo y la memoria se arman con las mismas piezas. Así la proyección es fiel y el ruido no viene de la herramienta.}
+
+\begin{center}
+\begin{tikzpicture}[
+    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.5cm,
+                 minimum height=1cm, align=center, font=\scriptsize, inner sep=3pt},
+    pieza/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=2.9cm, minimum height=2.6cm},
+    pend/.style={caja, dashed, draw=gray!70, fill=gray!6},
+    flecha/.style={-{Stealth[length=2mm]}, thick, udecblue},
+    node distance=0.5cm]
+  \node[pend] (cfg) {\textbf{Archivo de configuración}\\ salas, caminos, robots, procesos\\ {\itshape (en curso)}};
+  \node[pieza, right=of cfg] (pz) {\textbf{Piezas}\\[3pt] Timer\\ Ciclo (rutinas)\\ Consumo\\ Día y noche\\ Salas y caminos};
+  \node[caja, right=1.1cm of pz, yshift=0.75cm] (mundo) {\textbf{Mundo verdadero}\\ (Mesa)};
+  \node[caja, right=1.1cm of pz, yshift=-0.75cm] (mem) {\textbf{Memoria-simulación}\\ reglas + lo percibido};
+  \node[caja, right=of mundo, yshift=-0.75cm] (ag) {\textbf{Agente}\\ lee texto,\\ elige comandos};
+  \draw[flecha] (cfg) -- (pz);
+  \draw[flecha] (pz.east) -- ++(0.4,0) |- (mundo.west);
+  \draw[flecha] (pz.east) -- ++(0.4,0) |- (mem.west);
+  \draw[flecha] (mundo.east) -- node[above, sloped, font=\tiny] {percepción parcial} (ag.north west);
+  \draw[flecha] (mem.east) -- node[below, sloped, font=\tiny] {presente estimado} (ag.south west);
+  \draw[flecha, dashed, gray] (mundo.south) -- node[right, font=\tiny, text=gray!40!black] {solo lo visto} (mem.north);
+\end{tikzpicture}
+\end{center}
+
+\vspace{0.05cm}
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \begin{block}{Mismas piezas para el mundo y la memoria}
+      \footnotesize Las proyecciones son fieles y, en los experimentos, las diferencias reflejan al agente y no el ruido de la herramienta.
+    \end{block}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{itemize}\footnotesize
+      \item \textbf{Mesa}: la biblioteca de ABM más usada en Python.
+      \item La memoria \textbf{nunca lee el mundo verdadero}: solo lo que el robot percibió.
+    \end{itemize}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 9
+\begin{frame}{Colonia Ares: el primer mundo construido}
+\storyboard{Acto 2 · La herramienta}{$\approx$\,50\,s}{Defensa de decisiones (prácticas)}{%
+  Cómo se armó con la herramienta y por qué sirve para probar memorias; sin detalles de cantidades.}
+
+\begin{columns}[T]
+  \begin{column}{0.52\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/interfaz_habitat.png}\par
+    \vspace{0.05cm}
+    {\scriptsize Modo manual: los botones son los mismos comandos que recibiría un LLM.\par}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+    \textbf{\small Por qué sirve}
+    \begin{itemize}\footnotesize
+      \item \textbf{Dinámica}: robots con rutinas, día y noche, reservas que bajan solas. Lo que se vio deja de ser verdad.
+      \item \textbf{Percepción parcial}: el robot ve solo su sector o el camino; el mapa se descubre al recorrerlo.
+      \item \textbf{El tiempo cuesta}: moverse, recargar y esperar gastan horas.
+      \item \textbf{Interfaz de texto}: lo que ve y una lista de comandos, lista para un LLM.
+      \item \textbf{La verdad queda registrada} hora a hora, para comparar contra lo que cree el agente.
+    \end{itemize}
+  \end{column}
+\end{columns}
+\end{frame}

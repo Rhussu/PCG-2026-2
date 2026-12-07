@@ -1,0 +1,102 @@
+% 01_problema.tex — Acto 1: el problema (diapos 2-4)
+
+% ------------------------------------------------------------------ 2
+\begin{frame}{El problema: recordar un mundo que no se detiene}
+\storyboard{Acto 1 · El problema}{$\approx$\,50\,s}{Claridad del problema}{%
+  Problema general, sin el entorno todavía: un agente que no ve todo, en un mundo que sigue cambiando, recuerda fotos que se ponen viejas.}
+
+\begin{columns}[T]
+  \begin{column}{0.52\textwidth}
+    \begin{itemize}\small
+      \item Los agentes basados en \textbf{LLM} (modelos de lenguaje, como el de ChatGPT) ya operan durante horas: robots, plantas, logística, mantenimiento.
+      \item Solo ven una parte del mundo a la vez, y \textbf{el mundo sigue cambiando mientras no miran}.
+      \item Lo que recuerdan es \textbf{lo último que vieron}: una foto. Con el tiempo, la foto deja de ser verdad.
+    \end{itemize}
+    \begin{alertblock}{La pregunta}
+      \small ¿Cómo sabe un agente cómo está \textbf{ahora} lo que vio hace horas?
+    \end{alertblock}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+    \vspace{0.2cm}
+    \begin{tikzpicture}[
+        foto/.style={draw=gray!60, fill=gray!8, rounded corners=2pt, text width=2.3cm, align=center,
+                     font=\scriptsize, minimum height=1.2cm},
+        real/.style={foto, draw=udecblue, fill=udecgold!15}]
+      \draw[-{Stealth[length=2mm]}, thick, udecdark] (0,0) -- (5.6,0) node[right, font=\scriptsize] {t};
+      \node[foto] (f) at (1.2,1.1) {\textbf{Lo que vio}\\ estanque al 79\,\%\\ \textit{hace 10 h}};
+      \node[real] (r) at (4.3,1.1) {\textbf{Lo que hay}\\ estanque al 64\,\%\\ \textit{ahora}};
+      \draw[dashed, gray] (1.2,0.45) -- (1.2,-0.1) node[below, font=\scriptsize] {mira};
+      \draw[dashed, udecblue] (4.3,0.45) -- (4.3,-0.1) node[below, font=\scriptsize] {decide};
+      \node[font=\scriptsize\itshape, text=orange!80!black] at (2.75,-0.75) {mientras tanto, nadie miró};
+    \end{tikzpicture}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 3
+\begin{frame}{Cómo representan el estado los agentes LLM: 4 niveles}
+\storyboard{Acto 1 · El problema}{$\approx$\,50\,s}{Claridad del problema (relevancia) y estado del arte}{%
+  La revisión ordena las memorias en 4 niveles; la propuesta está en el 4 (simular), y casi no hay entornos para probarlo.}
+
+\vspace{-0.1cm}
+{\scriptsize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Nivel} & \textbf{Cómo guarda el mundo} & \textbf{Su límite} \\
+\midrule
+\textbf{1. Memoria textual} & Resúmenes y turnos pasados en lenguaje natural & Se llena y no sabe qué dejó de ser verdad \\
+\addlinespace[2pt]
+\textbf{2. Estado estructurado} & Tablas y variables (``estanque: 79\,\%'') & Guarda valores, no cómo cambian \\
+\addlinespace[2pt]
+\textbf{3. Modelos simbólicos} & Grafos y planificación formal & Rígidos; el hecho queda fijo hasta volver a mirar \\
+\addlinespace[2pt]
+\textbf{4. Simulaciones ejecutables} & Un modelo del mundo que \textbf{corre} y mantiene el estado & Depende de qué tan fiel sea el simulador \\
+\bottomrule
+\end{tabularx}
+}
+
+\vspace{0.25cm}
+\begin{columns}[T]
+  \begin{column}{0.55\textwidth}
+    \begin{block}{Dónde se ubica este trabajo}
+      \small En el \textbf{nivel 4}: una memoria que simula lo que el agente no está mirando, en vez de guardar la foto.
+    \end{block}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+    \begin{exampleblock}{El hueco}
+      \footnotesize Los entornos de prueba habituales son \textbf{estáticos}: si el agente no actúa, nada cambia, y no hay nada que proyectar.
+    \end{exampleblock}
+  \end{column}
+\end{columns}
+
+\vspace{0.05cm}
+{\tiny\itshape Taxonomía construida a partir de la revisión sistemática de 102 estudios provista por el profesor guía.\par}
+\end{frame}
+
+% ------------------------------------------------------------------ 4
+\begin{frame}{Un mundo vivo: cómo lo represento}
+\storyboard{Acto 1 · El problema}{$\approx$\,45\,s}{Claridad del problema}{%
+  Lo que hace vivo a un mundo son timers, ciclos, consumos y eventos como las tormentas: justo lo que modela un ABM. Aquí entra Marte como ejemplo. Ojo: las tormentas aún no están implementadas en Colonia Ares.}
+
+\begin{columns}[T]
+  \begin{column}{0.53\textwidth}
+    {\footnotesize Un \textbf{ABM} (modelo basado en agentes) describe el mundo como entidades con reglas propias, que avanzan solas en el tiempo:\par}
+    \begin{itemize}\footnotesize
+      \item \textbf{Timers}: algo termina en $N$ horas (una recarga, una entrega).
+      \item \textbf{Patrones cíclicos}: rutinas de robots, día y noche.
+      \item \textbf{Consumo}: reservas que bajan a su propio ritmo.
+      \item \textbf{Eventos}: tormentas que se mueven por el mapa y cortan caminos.
+      \item \textbf{Espacio}: salas y caminos que cuesta tiempo recorrer.
+    \end{itemize}
+    \begin{exampleblock}{El ejemplo: una colonia en Marte}
+      \footnotesize Un robot solo, que ve solo su sector, debe evitar que las reservas lleguen a cero. La Tierra está a minutos-luz: nadie lo guía.
+    \end{exampleblock}
+  \end{column}
+  \begin{column}{0.44\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=5.2cm,keepaspectratio]{figs/mapa_inicio.png}\par
+    \vspace{0.05cm}
+    {\scriptsize Al empezar: el robot (TÚ) en el hábitat. Lo atenuado y con ``?'' aún no lo ha visto.\par}
+  \end{column}
+\end{columns}
+\end{frame}

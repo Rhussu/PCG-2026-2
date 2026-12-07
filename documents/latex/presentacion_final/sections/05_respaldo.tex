@@ -1,0 +1,92 @@
+% 05_respaldo.tex — Respaldo para las preguntas (R1-R4)
+% Fuera desde la v3 (3-dic): turno real del agente, números de la validación y pilotos con LLM (están en storyboard_v2/).
+
+% ------------------------------------------------------------------ R1
+\begin{frame}{Respaldo R1 · Lo construido en TextWorld}
+\storyboard{Respaldo}{solo si preguntan}{Defensa de decisiones}{%
+  Para ``¿qué pasó con lo de TextWorld?''. Ese trabajo llevó a la decisión de cambiar, y queda para la memoria de título.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Plataforma de experimentos}
+    \begin{itemize}\footnotesize
+      \item Matriz de experimentos reanudable: desafíos × niveles × semillas × modelos × memorias.
+      \item 6 LLM locales de 3 familias (qwen3, gemma4, mistral).
+      \item Métricas: bucles, acciones inválidas, sondeos contra la verdad, tokens y latencia.
+      \item Estadística con IC 95\,\% por bootstrap y diferencias pareadas.
+      \item Reportes HTML e interfaz de terminal (TUI).
+    \end{itemize}
+    \textbf{\small Memorias}: historial, RAG híbrido (embeddings + BM25), ABM espacial con reglas.
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{block}{Por qué se cambió}
+      \footnotesize En un mundo estático un mapa basta: no hay nada que proyectar, y cualquier comparación entre memorias quedaría en techo o en piso.
+    \end{block}
+    {\scriptsize Estado congelado con la etiqueta \texttt{textworld-final}.\par}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ R2
+\begin{frame}{Respaldo R2 · Estado del arte}
+\storyboard{Respaldo}{solo si preguntan}{Defensa de decisiones (teóricas)}{%
+  Para ``¿qué existe ya?''. Los trabajos detrás de la taxonomía de la diapo 3.}
+
+{\scriptsize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.4cm}}
+\toprule
+\textbf{Trabajo} & \textbf{Qué muestra} & \textbf{Qué tomamos} \\
+\midrule
+Revisión sistemática (102 estudios, PRISMA) & Delegar el estado a un modelo externo mejora el éxito: mediana de +25 a +50\,\% (certeza baja) & La motivación y la taxonomía \\
+MazeEval (2025) & 7 de 8 LLM colapsan pasado 9×9; el 100\,\% de sus fallas son bucles, aun con historial & El historial no basta \\
+SpaMEM (2026) & Sin un registro simbólico, la ubicación de los objetos cae casi a cero & Un andamiaje externo \\
+Generative Agents (2023) & Memoria textual recuperada, con recuerdos embellecidos & Límite de la memoria de texto \\
+MemGPT (2023) & El LLM gestiona una memoria externa con llamadas a funciones & El patrón de herramientas \\
+LLM-DP (2023) & Separar el razonador del estado de creencias evita acumular errores & ``El LLM decide, el código calcula'' \\
+AriGraph (IJCAI 2025) & Un grafo semántico y episódico supera al historial y a RAG en TextWorld & El rival de la memoria de título \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}
+
+% ------------------------------------------------------------------ R3
+\begin{frame}{Respaldo R3 · Arquitectura en detalle}
+\storyboard{Respaldo}{solo si preguntan}{Comunicación y manejo de preguntas}{%
+  Para ``¿cómo está hecho?'' y ``¿se puede repetir?''. Todo corre en un PC.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Componentes (Python)}
+    \begin{itemize}\footnotesize
+      \item \texttt{colony/processes.py}: las piezas (timer, ciclo, consumo, día y noche), cada una con un avance puro en el tiempo.
+      \item \texttt{colony/world.py}: el mundo como modelo de Mesa, armado con las piezas.
+      \item \texttt{colony/env.py}: percepción parcial, comandos de texto, costo en horas y registro de la verdad.
+      \item \texttt{sim/}: la memoria-simulación, con las mismas piezas. Nunca lee el mundo verdadero.
+      \item \texttt{colony/viz.py}: visualización en vivo, manual y repetición.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \textbf{\small Replicar}
+    {\scriptsize
+    \begin{itemize}
+      \item Visualización y modo manual:\\ \texttt{solara run colony/viz.py}
+      \item Una partida sin GPU:\\ \texttt{main.py colony -m keep\_alive -l 3 -a random}
+      \item Tests automáticos: \texttt{pytest}
+    \end{itemize}
+    }
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ R4
+\begin{frame}{Respaldo R4 · ¿Por qué Mesa?}
+\storyboard{Respaldo}{solo si preguntan}{Defensa de decisiones (prácticas)}{%
+  Para ``¿por qué no un motor propio o un motor de juegos?''.}
+
+\begin{itemize}\small
+  \item \textbf{Es el estándar de ABM en Python}: muy usado, documentado y mantenido.
+  \item Trae lo que hace falta: agentes, planificación de pasos, espacio en red y visualización (SolaraViz).
+  \item Todo el proyecto está en Python, igual que las bibliotecas para conectar LLM.
+  \item \textit{Por completar}: alternativas consideradas (NetLogo, motor propio, motor de juegos) y por qué se descartaron.
+\end{itemize}
+\end{frame}

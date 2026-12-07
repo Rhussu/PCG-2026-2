@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **5-nov-2026** (Fase 6 en curso: diseño validado y primera parte del modelo hecha).
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **2-dic-2026** (Colonia Ares: ciclo de calibración cerrado tras 5 iteraciones sin cumplir el criterio; después, demo manual y movimiento paso a paso; ver las secciones "Colonia Ares" al final. Además, storyboard de la presentación final: ver "Presentación final").
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -15,6 +15,8 @@
 | 5 | TUI por terminal y reportes HTML | ✅ Hecha (commits `8fd75c4`..`c8bc9c4` y el del README, **sin push**) |
 | 6 | Agente ABM (HU-04 → HU-08) | 🔄 HU-04 ✅ validado · HU-05/06 🔄 modelo sin puertas ni estados · HU-07 🔄 implementado **sin commit**, ajustando con pilotos |
 | 7 | Documentación (informe y README) | ⬜ |
+| C | Colonia Ares (entorno nuevo, dic-2026) | ⏸️ Ciclo de calibración cerrado tras la iteración 5 (criterio no cumplido). ✅ Demo manual y movimiento paso a paso (2-dic). **Sin commits** (decisión del usuario) |
+| P | Presentación final (16-dic) | 🔄 Plan de cierre del 6-dic (ver "Cierre del semestre — plan"): práctica jue 10, informe lun 14 · Replanteada el 3-dic: el producto es la herramienta, sin desempeño de agentes (ver "Replanteamiento") · Storyboard en Beamer hecho (`documents/latex/presentacion_final/`, 2-dic) · ⏳ reunión con Pinacho el 3-dic para decidir resultados y objetivos · ⏳ compilar en Overleaf · ⏳ capturas del entorno |
 
 ### Para retomar en la próxima sesión (Fase 6)
 - **Siguiente: Fase 6, HU-07**: `ABMMemoryAgent` y sus herramientas están hechos **sin commit**, pero los pilotos muestran dos problemas abiertos (llamadas escritas como texto y escrituras anticipadas). Ver los resultados en "Fase 6". Después, puertas y estados de contenedores (R5, R6).
@@ -302,3 +304,182 @@
 
 - `documents/latex/informe_avance/` alineado con la presentación (backlog oficial, sin Chroma ni `--cli --headless`, estados reales de las HU).
 - README: ya tiene los comandos `tui`, `matrix`, `stats` y `report` y la GUI marcada como obsoleta (Fase 5); falta completarlo (instalación de Ollama y los modelos `pcg-*`, flujo del experimento).
+
+## Colonia Ares — ciclo de calibración (desde el 2-dic-2026)
+
+**Por qué.** Las primeras partidas en la colonia no convencían: con políticas fijas, sin memoria y en 100 semillas, intercept L2 se gana el 100 % acampando en la charging station, y keep_alive L0–L2 el 100 % con un recorrido fijo. Ningún tipo de memoria podía mostrar ventaja. Además, qwen3:8b dejaba vacía un tercio de las decisiones y tardaba de 50 a 150 s por decisión en local; `predict` y `next_visit` respondían "Unknown" a todo lo no visto, y el robot perdía por no saber llegar a la antena (tenía que resolver la ruta él mismo).
+
+**Objetivo (usuario).** El robot explora **sin mapa** y usa la simulación para saber **cuánto tiempo tiene antes de volver a recargar** lo que ya encontró. Se cicla (modificar → calibrar → piloto LLM → analizar → replanificar) hasta que **`sim_oracle` le gane claramente al clásico con LLM en 10 semillas o más**. Plan completo en `C:\Users\Walter\.claude\plans\porfavor-cicla-hasta-conseguir-cozy-wombat-of-*.md`.
+
+**Decisiones del usuario (2-dic):**
+- **Sin mapa**: el mapa se descubre al percibir las salidas; ningún agente recibe el mapa verdadero.
+- **Lo mecánico lo hace una función, igual para todos** (no medir ruido): `go to X` vale para cualquier sector descubierto y el entorno sigue la ruta más corta conocida cobrando el viaje completo; la lista de comandos muestra las horas y marca los destinos sin explorar. Al pasar por un sector se lo percibe (`ON THE WAY`), y un sector bloqueado (por ejemplo una tormenta) corta el viaje ahí (gancho `ColonyEnv.blocked`). Esperas hasta un evento: `wait until <módulo> is full` y `wait until <robot> arrives` (tope de 24 h).
+- **`sim_oracle`** = reglas de dinámica verdaderas más percepción cargada sola y 100 % precisa: el techo. No recibe nada que el robot no vería (las tasas y rutinas son reglas, no estado).
+- **Control nuevo `sim_snapshot`**: la misma memoria automática, sin reglas ni proyección (lo último visto y hace cuánto). Aproxima la memoria-grafo y permite atribuir la ventaja a la proyección.
+- **LLM**: Ollama local, `qwen3.5:4b` con thinking nativo (medido: ~4–6 s por decisión, 100 % con tool call). `--llm ollama --model qwen3.5:4b`.
+- **Sin commits** durante el ciclo y nunca push.
+- **Criterio de término**: con las mismas 10 semillas, victorias de `sim_oracle` − `classic_memory` ≥ 40 puntos con IC 95 % bootstrap de la diferencia pareada > 0 **y supervivencia (ticks hasta la primera caída / horizonte) con IC pareado > 0** (agregada por el usuario el 2-dic, tras la iteración 3, porque las victorias son todo o nada), y ≥ 90 % de decisiones con tool call en cada agente. Guardas con políticas fijas (100 semillas): información completa ≥ 90 %, proyección ≥ 80 %, mejor "último valor visto" ≤ proyección − 30, sin memoria ≤ 20 %, quieto 0 %. Tope: 6 iteraciones.
+
+### Iteración 0 — infraestructura y nivel L3 (2-dic) ✅
+- **Entorno** (`colony/env.py`, `colony/text.py`, `colony/episode.py`): mapa descubierto (`visited`, `known_edges`, `nav_graph()`, `routes()`), navegación por varios tramos con percepción al pasar (`infos["passed"]`), notas de los comandos (`infos["command_notes"]`, que `build_turn_message` muestra entre paréntesis y `_strip_command_text` quita si el LLM las copia), esperas hasta un evento y `blocked(sector)`. El episodio carga lo visto de pasada antes que lo del destino. El prompt de la colonia explica en una frase cómo funciona `go to` (igual para todos).
+- **Memorias** (`sim/belief.py`): `PerceivedMemory` (presente, sector y horas de viaje desde `perception["routes"]`), `SimBelief` con margen ("empty in 31 h; 5 h away (margin …)") y cotas para lo nunca visto (lo que dura una reserva llena, espera máxima por la rutina; un robot estacionado nunca visto sigue "Unknown" porque dónde está es estado), y `SnapshotBelief`. Agentes en `agente/sim_memory_agent.py`: base `SimMemoryAgent`, `SimOracleAgent` y `SimSnapshotAgent` (sin consultas; bloques `SNAPSHOT_*` en `agente/prompts.py`), registrados en la factory como agentes de la colonia.
+- **Sondeos** (`colony/probes.py`): `stale_expected` y `discriminative` (la respuesta "lo último que vi" sería incorrecta); `summarize_probes` agrega `discriminative_mean_score`. Tolerancia de nivel ±10 → ±5.
+- **Calibración** (`colony/calibration.py`, `main.py colony-calibrate -m keep_alive -l 3 --seeds 0-99`): políticas `idle`, `random`, `memoryless`, `tour` (mejor ciclo fijo tras explorar), `snapshot_guess`/`snapshot_learn` (planifican con lo último visto suponiendo 2 %/h o estimando la tasa de dos observaciones), `projection` (planifica con `SimBelief`) y `full` (mapa y estado verdaderos). Comparten un planificador con anticipación (`best_plan`: secuencias de hasta 4 visitas con la mayor holgura mínima; explora si el mejor plan, retrasado la ida y vuelta, aún deja holgura). La primera versión del planificador (umbrales) oscilaba y daba `full` 8 %: se reemplazó.
+- **Lote** (`colony/batch.py`, `main.py colony-batch --agents ... --seeds 0-9 ...`): una carpeta por partida, `batch.json` reanudable (`--resume`) y `summary.json` con métricas por agente y diferencias pareadas (`experiments.stats.describe`). `colony/cli.py` quedó con `play_one(...)`, que reutiliza `main.py colony`.
+- **Nivel L3 de keep_alive ("exploración")** (`colony/missions.py`): 5 reservas (las 3 de antes más `ice mine` y `crater`), tasas 0,5 / 1 / 1,5 / 2,5 / 4 %/h repartidas al azar, niveles iniciales 60–95 %, horizonte 72 h. Se eligió con un barrido de niveles iniciales, tasas y horizonte (60 semillas por punto). Con 1–4 %/h y 50–90 % la proyección quedaba en 36 % (moría lo que nunca alcanzaba a explorar).
+- **Calibración de L3 (100 semillas)**: quieto 0 %, aleatorio 0 %, sin memoria 0 %, recorrido fijo 15 %, snapshot (2 %/h) 1 %, snapshot (tasa estimada) 14 %, **proyección 91 %**, información completa 100 %. Cumple todas las guardas. En L1 el recorrido fijo gana el 100 % (test que documenta por qué hizo falta L3).
+- Tests: 239 (navegación y tránsito, esperas, bloqueo, L3, memorias, cotas, snapshot, sondeos discriminativos y la calibración de L3 con 25 semillas).
+
+### Iteración 1 — piloto LLM en L3 (2-dic) ❌
+- `main.py colony-batch --agents classic_memory,sim_snapshot,sim_oracle --seeds 0-9 -m keep_alive -l 3 --llm ollama --model qwen3.5:4b --max-steps 60 --probe-every 15 -o test_results/colony_batch_it1`.
+- **Resultado** (30/30 partidas, ~1 h; 4–7 s por decisión, tool call 99–100 %, 2 decisiones vacías del oráculo): **0/10 victorias en los tres agentes**. Supervivencia media (ticks/72): clásico 0,39, snapshot 0,42, oráculo 0,42. Sondeos: clásico 0,37 (discriminativos 0,22), snapshot 0,52 (0,00), oráculo 1,00 (1,00).
+- **Autopsia**: casi todas las derrotas son una reserva **nunca vista** (oráculo 9/10, snapshot 9/10, clásico 7/11), casi siempre la de 4 %/h en un sector lejano (ice mine, crater, antena), que muere a las 15–24 h. En muchas semillas los tres agentes mueren en el mismo tick: nadie la alcanzó. El clásico además perdió 4 veces una reserva que conocía (vista hace 25 h): ahí sí falla la memoria.
+- **Fallos del oráculo con la memoria**: (1) en keep_alive el resumen listaba las 4 rutinas de robots, que no importan, y el modelo gastaba sus consultas preguntando por ellos; (2) la cota de lo nunca visto era fija ("even full it lasts at most 25 h") y no decía cuánto le queda ahora; (3) explora mal (s7: en el workshop, con la ice mine de 4 %/h a 3 h y sin ver, se fue a la charging station).
+- **Hipótesis para la iteración 2** (solo la presentación de la memoria del oráculo; el entorno no cambia, así que el clásico y el snapshot de la iteración 1 siguen valiendo para comparar en pares): el resumen muestra lo nunca visto solo si la misión lo nombra (`rules["focus"]`, desde `ColonyEnv.oracle_rules`; lo demás se puede consultar), la cota de lo nunca visto avanza con el reloj ("only you recharge it, so it has at most N h left") y las reservas van ordenadas por tiempo restante.
+
+### Iteración 2 — memoria del oráculo más accionable (2-dic) ❌
+- `main.py colony-batch --agents sim_oracle --seeds 0-9 -m keep_alive -l 3 --llm ollama --model qwen3.5:4b --max-steps 60 --probe-every 15 -o test_results/colony_batch_it2`.
+- **Resultado**: oráculo **0/10** (supervivencia 0,45, antes 0,42; tool call 100 %). Sigue muriendo una reserva nunca vista (9/10).
+- **Diagnóstico**: no es la memoria. Reconstruyendo una decisión real (s0, en la ice mine con 11 h restantes; el agente se fue 8 h a la charging station), qwen3.5:4b elige `recharge ice mine` 7 de 8 veces (sin cambio con `reasoning_effort` alto); qwen3:8b con thinking 3/3 pero tarda 13–53 s. Con ~25 decisiones por partida y ~12 % de error por decisión casi siempre aparece un error caro, y L3 no perdona ninguno. Las rutas a la charging station (nombre que sugiere "recargar") son el 17–26 % de los viajes del oráculo: trampa de nombre, pero no decisiva.
+- **Calibración con ruido**: política nueva `projection_noisy` (15 % de decisiones al azar entre viajes y recargas). En L3: proyección 91 % → con ruido **20 %**. Barrido de niveles iniciales (80–100, 90–100), tasas y horizonte (72, 96): la proyección con ruido queda en 15–43 % y donde sube también sube el recorrido fijo (hasta 65 %). Prototipo con uptime (una reserva vacía queda fuera de servicio y no termina la partida): diferencias chicas (fijo 97 %, proyección 99,5 %, proyección con ruido 95 %). **Conclusión**: con un modelo que se equivoca ~12 % de las veces, el ruido de decisión es mayor que la ventaja de la memoria en keep_alive; ajustar el nivel no lo resuelve sin que gane también el recorrido fijo.
+
+### Iteración 3 — el presupuesto de tiempo como titular y prompt liviano (2-dic) ❌
+- **Hipótesis**: el modelo chico no extrae lo importante de la memoria. (1) La simulación entrega directamente lo que pidió el usuario, "cuánto tiempo tengo antes de volver": `TIME BUDGET: N h. That is how long you can spend before you must start towards the <reserva>, the first to run out (...)`. (2) Prompt más liviano para todos: la misión va una vez por turno en el mensaje (`build_turn_message(..., mission)`, solo en la colonia; en TextWorld sigue sin repetirse) y ya no en cada observación, que la memoria guardaba en cada turno reciente (el clásico la veía 11 veces).
+- `main.py colony-batch --agents sim_oracle --seeds 0-9 ... -o test_results/colony_batch_it3`. Si el oráculo empieza a ganar, se corre el clásico con el mismo prompt (el cambio 2 lo afecta).
+- **Decisiones del usuario tras la iteración 2**: se sigue con `qwen3.5:4b` (no Magi ni qwen3:8b) y la supervivencia pareada entra al criterio junto a las victorias.
+- **Resultado**: oráculo **2/10** victorias (antes 0/10), supervivencia **0,56** (antes 0,45; clásico de la iteración 1: 0,39). Δ frente al clásico de la iteración 1 (otro prompt, solo referencia): victorias +0,20 [0,00; 0,50], supervivencia +0,18 [−0,01; 0,38]. El titular del presupuesto de tiempo ayuda.
+- **Autopsia**: 7 de 8 derrotas siguen siendo una reserva nunca vista. Las tempranas son la de 4 %/h empezando en 65–89 % (dura 16–22 h): hay que encontrarla sin mapa en ese plazo (s8: estaba en el workshop junto a la ice mine y se devolvió; s3: un `wait 12` a destiempo).
+
+### Iteración 4 — más tiempo al inicio para explorar (2-dic) ❌
+- **Hipótesis (entorno)**: con niveles iniciales de 80–100 % (antes 60–95) la reserva rápida dura 20–25 h, lo que da tiempo a encontrarla. `EXPLORE_START = (80, 100)`.
+- **Calibración (100 semillas)**: quieto 0 %, aleatorio 0 %, sin memoria 1 %, recorrido fijo 17 %, snapshot 2 % / 25 %, proyección 97 %, proyección con ruido 29 %, información completa 100 %. Cumple las guardas.
+- El resumen del lote muestra también Δsupervivencia con su IC. Tests nuevos: presupuesto de tiempo y misión una vez por turno (241 en total).
+- Piloto con los tres agentes (el prompt cambió en la iteración 3): `-o test_results/colony_batch_it4`.
+- **Resultado** (30/30, tool call 100 %, 0 decisiones vacías, 5–7 s por decisión): victorias clásico **1/10**, snapshot **0/10**, oráculo **1/10**. Supervivencia: clásico 0,55, snapshot 0,46, oráculo 0,56. Pareado oráculo − clásico: victorias +0,00 [−0,30; +0,30], supervivencia +0,00 [−0,14; +0,14]. Oráculo − snapshot: +0,10 [0,00; 0,30] y +0,10 [0,00; 0,23]. Sondeos: oráculo 0,99 (discriminativos 0,97), snapshot 0,67 (0,07), clásico 0,31 (0,11). Con niveles iniciales más altos el clásico mejoró tanto como el oráculo.
+- **Autopsia** (rejugando cada partida con `SimBelief` para ver lo que mostraba la memoria en cada decisión): 7 de 9 derrotas del oráculo son una reserva nunca vista. **En 5 (s0, s2, s4, s5, s7) el titular TIME BUDGET mentía por omisión**: solo contaba las reservas con ruta conocida, así que decía "67 h" (el hábitat) mientras la antena, sin ruta conocida, tenía como mucho 25 h, y el modelo esperaba o recargaba lo que estaba al 90 %. En las otras (s1, s6, s8) el modelo se alejó sin ver que después del viaje ya no alcanzaba a volver (s8: en el workshop, con la ice mine a 3 h y un presupuesto de 8 h, se fue 5 h a la charging station; desde allá quedaba a 8 h).
+
+### Iteración 5 — presupuesto con lo nunca visto y presupuesto al llegar (2-dic) ❌
+- **Hipótesis (solo la presentación de la memoria del oráculo; el entorno y los otros agentes no cambian, así que el clásico y el snapshot de la iteración 4 siguen valiendo para comparar en pares)**:
+  1. El TIME BUDGET cuenta también las reservas nunca vistas, con la cota de las reglas. Si aún no se conoce la ruta, el viaje no se cuenta y lo dice ("you have not found the way to the antenna yet, so the trip is not counted").
+  2. **TIME BUDGET ON ARRIVAL**: para cada destino de la lista de comandos, el presupuesto que quedaría al llegar. Es una proyección de un paso de la simulación: el viaje, y después el camino desde allá a cada reserva por los pasillos percibidos (`PerceivedMemory.edges` y `distances_from`, el mismo mapa con que navega el robot). Marca "too late: the <reserva> would run out before you could reach it". No elige por el agente: dice qué pasa con cada opción.
+- El bloque `SIM_DECISION_BLOCK` lo describe en una frase, sin consejos de estrategia. Tests: el presupuesto cuenta lo nunca visto y el presupuesto al llegar coincide con el cálculo a mano (242 en total).
+- `main.py colony-batch --agents sim_oracle --seeds 0-9 -m keep_alive -l 3 --llm ollama --model qwen3.5:4b --max-steps 60 --probe-every 15 -o test_results/colony_batch_it5`.
+- **Resultado** (10/10, tool call 100 %, 0 vacías, ~7 s por decisión): oráculo **2/10** victorias, supervivencia **0,56**. Pareado con el clásico de la iteración 4: victorias +0,10 [0,00; 0,30], supervivencia +0,00 [−0,09; +0,09]. Con el snapshot de la iteración 4: +0,20 [0,00; 0,50] y +0,09 [0,00; 0,20]. No cumple el criterio.
+- **Autopsia**: la memoria ahora es correcta y explícita (en s8, en el workshop: "go to ice mine (3 h): 16 h left", la mejor opción; "go to solar plant (7 h): 2 h left"), pero el agente igual eligió mal. **Repitiendo esas mismas decisiones con el mismo prompt** (mismo número de tokens), la opción más probable del modelo es la correcta: s8 decisión 3 → ice mine 8/8 (la partida real fue al greenhouse); decisión 4 → ice mine 3/5 (real: solar plant); decisión 5 → ice mine 4/5 (real: charging station); s4 decisiones 0 y 2 → greenhouse 5/5 y 4/5 (real: charging station). Las decisiones que no se eligieron por ser malas (s0 y s7, decisión 0) repiten la original 4/5. Las derrotas son **una muestra minoritaria mala** (temperatura 0,6) entre 10 y 30 decisiones, y L3 no perdona ninguna. A temperatura 0,1 la variación baja poco: el thinking diverge igual (s8 decisión 3: 3/4; decisión 5: 2/4).
+- Detalle aparte: 4 de ~800 decisiones de las iteraciones 4–5 propusieron un comando inexistente; el emparejamiento aproximado mandó una de ellas a otro destino ("go to ice mine" → "go to crater").
+
+### Cierre del ciclo (2-dic) ⏸️
+- **Decisión del usuario**: cerrar tras la iteración 5 e informar (no se corrió la 6). Opciones que quedaron sin probar para la iteración 6: votación por mayoría k=3 en cada decisión para los tres agentes (~3× el tiempo; Ollama local atiende las solicitudes de a una), temperatura baja para todos, o un entorno que perdone (uptime en vez de perder la partida).
+- **Criterio no cumplido**. Mejor resultado: oráculo 2/10 (iteraciones 3 y 5) frente al clásico 1/10 (iteración 4). Supervivencia ~0,56 en ambos. Contra el snapshot la diferencia sí apunta a favor del oráculo (iteración 5 − snapshot de la 4: victorias +0,20 [0,00; 0,50], supervivencia +0,09 [0,00; 0,20]), pero el clásico ya rinde como el oráculo.
+- **Lo que quedó demostrado**:
+  1. Las misiones L0–L2 no necesitaban memoria (políticas fijas sin memoria ganaban el 100 %); L3 "exploración" sí la necesita: con políticas fijas, la proyección gana el 97 % y lo mejor con lo último visto el 25 %, el recorrido fijo el 17 % y sin memoria el 1 %. **El entorno y la memoria-simulación funcionan: con un decisor fiable la ventaja es de ~70 puntos.**
+  2. La memoria del oráculo entrega lo correcto: sondeos 0,99 (discriminativos 0,97–0,99) frente a 0,31 (0,11) del clásico y 0,67 (0,07) del snapshot.
+  3. Con `qwen3.5:4b` la brecha no aparece porque el decisor tiene ruido: la opción más probable del modelo suele ser la correcta, pero a temperatura 0,6 cada decisión tiene ~10–25 % de probabilidad de salir mal, y en 10–30 decisiones casi siempre aparece una fatal. Con 15 % de decisiones al azar la proyección cae de 97 % a 29 % (`projection_noisy`).
+- **Qué cambió en el código durante el ciclo (sin commit)**: navegación y esperas automáticas, percepción en tránsito, nivel L3, memoria `SimBelief` con cotas, presupuesto de tiempo y presupuesto al llegar, control `sim_snapshot`, sondeos discriminativos, `colony-calibrate` y `colony-batch`. 242 tests.
+- **Resultados** en `test_results/colony_batch_it1` a `it5` (it4 tiene los tres agentes con el entorno final; it5, el oráculo con la memoria final).
+
+## Colonia Ares — demo manual y movimiento paso a paso (2-dic-2026) ✅
+
+**Por qué.** Para mostrarle el entorno al profesor sin correr agentes, con el modo manual de la visualización. Antes se veía todo lo verdadero con formas abstractas (cuadrados, círculos, una estrella), sin distinguir lo que sabe el robot ni registrar los tiempos.
+
+**Decisiones del usuario (2-dic)** — reemplazan la "navegación automática" del ciclo de calibración:
+- **Movimiento paso a paso en todo el entorno** (agentes LLM y políticas incluidos): desde un sector, `go to road to X` sube al camino hacia un vecino; desde el camino, `go to X` o `go to <de donde vino>` baja en ese extremo. Ya no hay viajes de varios tramos.
+- **Tiempo mitad y mitad**: subir al camino 1 h (`ENTER_TICKS`); bajar en cualquier extremo, el resto del pasillo (1 h, o 2 h con esclusa). El total por pasillo no cambia (2 h, o 3 h con esclusa).
+- **Una sola espera**: `wait <hours>` (1–24 h; se corta si llega un robot). Se quitaron `wait 1/2/3…` de la lista y las esperas hasta un evento (`wait until …`).
+- **Mapa de la demo**: la colonia verdadera, con lo que el robot aún no descubrió o no ha visto atenuado y con "?".
+
+**Qué cambió:**
+- **Entorno** (`colony/env.py`, `colony/world.py`, `colony/text.py`): el jugador está en un sector o en un camino (`PlayerRobot.road`); en el camino percibe solo el camino (`perception["road"]`, sin salidas, módulos ni robots) y la observación dice `LOCATION: on the road between …` y `WAYS OFF THE ROAD: …`. El log registra `road` y el tránsito (`transit_from`/`transit_to` pueden ser un sector o un camino). Se quitaron `routes()`, `infos["passed"]`/`ON THE WAY`, `wait until …`, `seen_robots` y el gancho `blocked` (solo servía para cortar viajes largos). La lista muestra `wait <hours>` y `agente/base.py: fill_template` reconoce "wait 5" (también en `in_admissible`); el agente aleatorio completa las horas al azar (1–12). El prompt común de la colonia explica los caminos y `wait <hours>`.
+- **Memorias** (`sim/belief.py`): calculan las horas desde donde está el robot (sector o camino) con los pasillos percibidos (`distances_here`); el presupuesto al llegar es para los destinos del próximo movimiento (`next_places`: los vecinos por su camino, o los dos extremos del camino).
+- **Calibración** (`colony/calibration.py`): las políticas van paso a paso (`step_toward`) y siguen hacia el destino elegido hasta llegar (`heading`/`en_route`). Replanificar en cada sector intermedio las hacía oscilar (una reserva recién recargada deja de verse "cargando" a mitad de camino y vuelve a entrar al plan): en L1 el snapshot caía de 64 % a 43 %.
+- **Calibración nueva (100 semillas)**: L3 idéntica a la anterior en las políticas que planifican (proyección 97 %, snapshot 25 % / 2 %, recorrido fijo 17 %, información completa 100 %, quieto 0 %); sin memoria 1 %, aleatorio 0 %, proyección con 15 % de ruido 30 %. L1 y L2 también iguales (snapshot 57 % / 64 %, recorrido fijo y proyección 100 %); solo cambian las políticas al azar (sin memoria 19 % → 13 %). **Las decisiones por partida casi se duplican** (proyección en L3: 27 → 57), así que `--max-steps` pasó de 60 a 150 (`colony-batch` y `main.py colony`).
+- **Visualización** (`colony/viz.py` + nuevo `colony/viz_map.py`): mapa en SVG con ilustraciones (domo, invernadero, hangar con engranaje, plataforma con rayo, paneles, parábola, "H", cráter, torre de perforación), robots con placa de serie (rovers M1/M2/E1, dron D1) y el jugador como robot amarillo marcado **"TÚ"**; pasillos con sus horas y la esclusa; sectores, reservas y robots que el robot no conoce atenuados con "?" (`knowledge_from`, que cuenta como visitado el último tick de una llegada). Paneles: **Tu robot** (dónde estás, qué ves, qué llevas, cuánto conoce; botones por comando y un campo de horas con "Esperar"; "Lo que lee el agente" con el mensaje exacto del turno; la misión), **Reloj y bitácora** (hora, horas que quedan, franja de tiempo con un tramo por acción coloreado por tipo y la lista de acciones con su duración) y **Reservas** (curvas con la línea "ahora"). Abre en keep_alive L3 manual. El replay de partidas viejas sigue funcionando. `viz.py` agrega la raíz del proyecto al path, porque `solara run colony/viz.py` solo agrega `colony/`.
+- **Barra de carga** (pedido del usuario): en el entorno una reserva no sube mientras carga (queda llena de golpe cuando termina el timer), así que la barra parecía quieta. Mientras carga, la barra se dibuja con franjas verdes animadas que crecen hacia el 100 % según el avance de la carga (`viz_map.charge_progress`) (cuánto falta queda en el tooltip y en "Tu robot"; el texto bajo la barra se quitó a pedido del usuario). Solo es dibujo: el nivel y la dinámica no cambian.
+- **Tests**: 250 (caminos, espera única, percepción en el camino, log del tránsito, plantilla `wait <hours>`, memorias desde un camino y `tests/test_colony_viz.py`).
+- **Pendiente menor**: `recharge X` sigue en la lista mientras la reserva carga (el entorno lo rechaza sin gastar tiempo); `colony-calibrate -m intercept` se cae (las políticas son solo de keep_alive); el panel lateral de Mesa (Play/Step/Reset) no aporta en modo manual.
+
+## Presentación final — storyboard (2-dic-2026) 🔄
+
+**Contexto.** La presentación es el 16-dic a las 10:15, ante la comisión de Guillermo Cabrera (guía: Pinacho): 10 minutos más 5 de preguntas. El informe se entrega el 14-dic (15 páginas como máximo). Restricción de José Fuentes: **la comisión no leerá el informe**, así que la presentación tiene que entenderse sola. Pinacho pidió ver el 3-dic la estructura y el flujo de la presentación. Las rúbricas están en `Downloads/` del usuario (presentación 30 pts: claridad 5, defensa de decisiones 9, resultados 7, proyección TRL3+ 4, comunicación 5).
+
+**Decisiones del usuario (2-dic):**
+- Storyboard en **Beamer** (`documents/latex/presentacion_final/`), con el mismo tema UdeC que el avance. `\storyboardtrue` muestra una franja por diapo (acto, segundos, criterio y mensaje) y dos diapos para la reunión. `\storyboardfalse` deja la presentación final. `\varianteBtrue` muestra la caja de la variante B en la diapo 11.
+- Título: **"Mejora del Contexto Temporoespacial de los LLMs utilizando ABMs"**.
+- El cambio respecto de la propuesta se cuenta como **decisión metodológica** en una diapo ("¿Por qué no TextWorld?"): TextWorld es estático. **(3-dic) Por ahora el usuario no quiere nombrar que los LLM chicos no escribían su ABM**: se quitó de la diapo 6 (hallazgo y fila "El LLM escribe la memoria") y de R3 (el riesgo "El LLM no usa el ABM"). La propuesta original ya hablaba de "entornos dinámicos" y de una "simulación viva", así que el proyecto final vuelve a ella; quien se alejó fue el avance de octubre.
+- **No se presentan experimentos con LLM como resultado principal**: el centro es el entorno, con la memoria-simulación como parte de la solución.
+- **Sin decidir, se conversa con Pinacho el 3-dic**:
+  - A: solo la validación con políticas fijas;
+  - B: además, el hallazgo de los pilotos con LLM;
+  - si sirven los objetivos reformulados;
+  - el TRL de salida (se propone 3);
+  - la estructura del informe.
+- Demo: **capturas** en las diapos; la demo en vivo (`solara run colony/viz.py`) queda para las preguntas.
+
+**Replanteamiento del usuario (3-dic, antes de la reunión con Pinacho)** — reemplaza el flujo de abajo; el `.tex` todavía no se reescribe:
+- **El producto es una herramienta**: piezas (timers, ciclos, consumo, día y noche, salas, caminos, NPCs) para construir un mundo vivo, y una memoria-simulación hecha con **las mismas piezas** que proyecta lo no observado. Colonia Ares es el primer mundo hecho con ella. Construir mundos desde un **archivo de configuración** es la meta y está en curso (hoy el mapa son constantes en `colony/world.py`).
+- **No es objetivo** probar si un agente juega bien, si la memoria-simulación es mejor ni si el agente usa las herramientas. Fuera: hallazgos 1–3 de desempeño, todos los números de la calibración, el piloto LLM (R4) y el turno real (R1) por ahora.
+- **Reglas**: hoy se le pasan las verdaderas (oráculo = techo, para poder trabajar); la meta es que el agente escriba sus reglas a partir de lo que ve o sabe.
+- **Resultados** = la herramienta funciona (lo que se construyó, capturas y demo). Los **bots de prueba** básicos (nombre llano, no "políticas fijas") se nombran como verificación de que el entorno exige memoria, sin ser el centro.
+- **Aprendizajes**: (a) TextWorld es estático; (b) un entorno puede parecer exigente y ganarse sin memoria, hay que revisarlo con bots; (c) usar las mismas piezas en el mundo y en la memoria hace las proyecciones más fieles y quita el ruido de la herramienta, así que los experimentos reflejan al agente.
+- **Apertura**: el problema general primero; después cómo lo representa él (timers, patrones cíclicos, el entorno vivo propio de un ABM). Estado del arte con la **taxonomía de 4 niveles** de la revisión (no paper por paper).
+- **Cambio de plan**: pensado para la memoria de título; TextWorld fue el primer paso (nombrar brevemente lo hecho), no cumplía y se quitaron los experimentos para construir un buen entorno.
+- **Arquitectura en el flujo principal**. Mesa: se nombra por ser estándar en ABM.
+- **LLM**: se nombran como el objetivo futuro del camino (título de la memoria).
+- **Conclusión**: solo "para medir una memoria que proyecta hace falta un mundo que cambie cuando no se mira".
+- **Trabajo futuro**: en la memoria de título, comparar memorias (AriGraph, historial, etc.) con la memoria-simulación en este entorno. TRL: hoy 3; la meta es 4 (validada y utilizable como componente para probar agentes).
+- Se mantienen el título, la diapo "La idea" (5) y la de gracias.
+- **Sin decidir** (el usuario no quiere decidirlo aún): si los números de los bots van a una diapo de respaldo o quedan fuera.
+- ✅ (3-dic) **`.tex` reescrito como base para mostrarle a Pinacho** (no pulido): 2 diapos de reunión, portada, 12 diapos (problema general, taxonomía, mundo vivo, la idea, del plan al proyecto, objetivos, cómo está hecha, Colonia Ares, lo que funciona hoy, aprendizajes y conclusión, hacia la memoria de título, gracias) y respaldo R1–R4 (TextWorld, estado del arte, arquitectura, ¿por qué Mesa?). `storyboard.pdf` actualizado (19 páginas, sin desbordes). La v2 completa quedó en `presentacion_final/storyboard_v2/`. Pendientes: la captura lado a lado memoria vs verdad (diapo 10, hoy un recuadro), completar R4 y ajustar con lo que diga Pinacho.
+
+**Reunión con Pinacho sobre el storyboard v3 (5-dic, según el usuario el 6-dic):**
+- Le parecieron bien el foco en la herramienta, los objetivos (sin mirarlos a fondo), el cambio de entorno contado como primer paso y el flujo. La diapo de resultados no la miró a fondo (el usuario cree que no la entendió).
+- **TRL**: estos trabajos casi nunca llegan a TRL 4 y se quedan entre 2 y 3; que no se preocupe y lo presente tal como es. → Rehacer la diapo de madurez.
+- Recordó que la comisión **no conoce nada del proyecto**: tiene que estar muy bien presentado.
+- El informe no lo revisó; le importa más la presentación. **Jueves 10-dic: presentación de práctica**, con la presentación casi lista.
+
+### Cierre del semestre — plan (6-dic)
+Fechas: práctica con Pinacho **jue 10**, informe **lun 14** (15 págs., sin plantilla obligatoria), presentación **mié 16** (10:15).
+
+Decisiones del usuario (6-dic):
+- **Archivo de configuración**: no está empezado; se hace juntos (se pregunta el diseño antes).
+- **Tormentas**: se implementan.
+- Pendientes menores (viz compartida entre pestañas, `colony-calibrate` con L0 e intercept, `recharge X` en la lista mientras carga): **no arreglar por ahora**, pero tenerlos en cuenta.
+- **Resultados del informe**: bots de prueba con sus números **y** fidelidad de la proyección frente a la verdad, enfocados en mostrar que **es un buen entorno de evaluación** para comparar memorias.
+- **TextWorld en el informe**: algo más que un párrafo (fue gran parte del semestre), sin quitarle relevancia al trabajo final.
+- **Orden**: primero la presentación; el informe se arma después de la práctica del jueves 10.
+- **Demo**: un video en vez de la demo en vivo.
+- **Git**: commitear el trabajo de la colonia (un commit por cambio lógico) y hacer merge a `main` + push **antes del 14-dic**.
+- Poca carga de otros ramos: se puede avanzar fuerte.
+
+| # | Tarea | Para | Estado |
+|---|---|---|---|
+| 1 | Commits del trabajo sin commitear de la colonia (en `feat/entorno-mesa`) | dom 6 | ✅ 4 commits desde `68cf4a4` ( navegación y memoria juntas para que cada commit pase los tests; PDFs sin versionar; sin push) |
+| 2 | Archivo de configuración para construir mundos (juntos) | lun 7–mar 8 | ⬜ |
+| 3 | Tormentas (pieza nueva; decidir si la memoria las proyecta) | mar 8–mié 9 | ⬜ |
+| 4 | Mediciones: bots (`colony-calibrate`) y fidelidad de la proyección vs verdad (script nuevo); sale de aquí la captura de la diapo 10 | mié 9 | ⬜ |
+| 5 | Presentación: diapo de madurez (TRL 2–3, tal como es), pasada de claridad para alguien de afuera, captura diapo 10, R4 Mesa, diapos 8/10 con la configuración y las tormentas ya hechas, video de la demo | mié 9 (noche) | ⬜ |
+| 6 | Práctica con Pinacho y ajustes | jue 10–vie 11 | ⬜ |
+| 7 | Informe (estructura → resultados → resto; TextWorld con su lugar) | vie 11–lun 14 | ⬜ |
+| 8 | Merge a `main` y push | antes del lun 14 | ⬜ |
+| 9 | Ensayo final con cronómetro | mar 15 | ⬜ |
+
+**Flujo anterior** (≈9,5 min): problema (diapos 2–4) → la solución y sus decisiones (5–8) → resultados (9–11: L0–L2 no exigían memoria; en L3 la proyección gana el 97 % y lo último visto el 25 %; con 15 % de ruido, 30 %) → cierre (12–13: TRL y conclusiones). Respaldo R1–R6: turno real del agente, calibración completa, lo hecho en TextWorld, pilotos con LLM, estado del arte, arquitectura.
+
+**Números verificados el 2-dic** con `colony-calibrate -m keep_alive -l {1,2,3} --seeds 0-99`:
+- L1 = L2: quieto 0, aleatorio 1, sin memoria 13, recorrido fijo 100, snapshot 57/64, proyección 100, con ruido 69, información completa 100.
+- L3: 0 / 0 / 1 / 17 / 2–25 / 97 / 30 / 100.
+- Hallazgo: `colony-calibrate -m keep_alive -l 0` se cae (`view.left` es None en `plan_slack`, porque en L0 nada se gasta). No se arregló.
+- El ejemplo de la diapo 5 y de R1 es un turno real: keep_alive L3, semilla 8, tick 12, en el taller, después de recorrer invernadero → planta solar → estación de carga → hábitat.
+
+**Pendiente:**
+- ✅ (3-dic) Compilado en local con **MiKTeX 26.5** (instalado por el usuario, con instalación automática de paquetes). Se corrigieron los desbordes de las diapos 2, 6, 7, 10, 11 y 12; queda uno de 3 pt en la 10, que no se nota. El PDF está en `documents/latex/presentacion_final/storyboard.pdf`.
+  - Para compilar: `pdflatex -interaction=nonstopmode -output-directory=<carpeta temporal> main.tex`, dos veces, desde `presentacion_final/`. El ejecutable está en `%LOCALAPPDATA%\Programs\MiKTeX\miktex\bin\x64\`.
+  - Para revisar las diapos como imagen: `uv run --no-project --with pymupdf`, porque no hay pdftoppm.
+- Aplicar lo que se decida con Pinacho.
+- ✅ (3-dic) Capturas en `presentacion_final/figs/`, sacadas con Edge headless (Playwright, `channel="msedge"`), tema claro, keep_alive L3, semilla 8:
+  - `mapa_inicio.png` (diapo 2): solo el mapa, en la hora 0.
+  - `interfaz_habitat.png` (diapo 7): el mapa y el panel "Tu robot" en la hora 10, de vuelta en el hábitat tras invernadero → planta solar → estación de carga. Es dos horas antes del turno de la diapo 5.
+  - Hallazgo: la visualización comparte un mismo modelo entre todas las conexiones (`page = make_page()` a nivel de módulo). Si dos pestañas la abren, ven y mueven la misma partida, y al recargar no se reinicia: hay que apretar RESET.
+- Ensayar con cronómetro.
+- Escribir después el informe (Fase 7).
+
