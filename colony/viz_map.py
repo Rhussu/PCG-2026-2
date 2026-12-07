@@ -1,0 +1,445 @@
+"""Dibujo de la colonia en SVG para la visualización (sin dependencias de Solara: se prueba solo).
+
+Cada sector es una ilustración (domo, invernadero, hangar, paneles...), cada robot un robotito con su placa de serie y
+el jugador un robot amarillo marcado "TÚ". Lo que el robot todavía no descubrió (sectores y pasillos) o no ha visto
+(reservas y robots) se dibuja atenuado y con "?": el público ve la colonia verdadera y, a la vez, lo que sabe el robot.
+
+`knowledge_from(frames)` reconstruye ese conocimiento a partir de los frames de `truth.jsonl` (sirve igual en vivo y en
+el replay): un sector se descubre al estar en él, junto con sus salidas; una reserva o un robot se ven al estar en su
+sector.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from html import escape
+from typing import Any
+
+from colony.missions import CHARGE_DELAY
+from colony.world import CORRIDORS, SECTORS
+
+WIDTH, HEIGHT = 920, 760
+ROBOT_COLORS = {"M1": "#c0392b", "M2": "#e67e22", "D1": "#2980b9", "E1": "#8e44ad"}
+ROBOT_SLOTS = [(-60, -8), (60, -8), (-60, 28), (60, 28)]
+PLAYER_OFFSET = (0, -66)  # Sobre el sector: a los lados van los robots
+# Dónde va la etiqueta de horas de un pasillo (fracción desde el primer sector de CORRIDORS); por defecto, al medio.
+# El de habitat–charging station es vertical y su medio cae bajo el medidor del hábitat.
+LABEL_AT = {frozenset(("habitat", "charging station")): 0.72}
+ACTION_COLORS = {"move": "#5d8aa8", "recharge": "#27ae60", "wait": "#aab7b8", "give": "#8e44ad", "invalid": "#e74c3c",
+                 "other": "#7f8c8d"}
+
+
+def xy(sector: str) -> tuple[float, float]:
+    """Posición del sector en el SVG (las coordenadas de `SECTORS` son las del mapa de Mesa)."""
+    x, y = SECTORS[sector].pos
+    return 80 + (x + 2.2) * 150, 108 + (1.9 - y) * 140
+
+
+def place_point(place: str | list[str] | None) -> tuple[float, float] | None:
+    """Un lugar del jugador: un sector (su centro) o un camino [a, b] (su punto medio)."""
+    if place is None:
+        return None
+    if isinstance(place, str):
+        return xy(place)
+    (xa, ya), (xb, yb) = xy(place[0]), xy(place[1])
+    return (xa + xb) / 2, (ya + yb) / 2
+
+
+def player_point(player: dict[str, Any]) -> tuple[float, float]:
+    """Dónde dibujar al jugador: junto a su sector, en el medio de su camino o entre los dos lugares si se mueve.
+    Acepta el formato viejo del log (tránsito entre dos sectores, sin `road`).
+    """
+    if player.get("sector"):
+        x, y = xy(player["sector"])
+        return x + PLAYER_OFFSET[0], y + PLAYER_OFFSET[1]
+    if player.get("road"):
+        return place_point(player["road"])
+    a, b = place_point(player.get("transit_from")), place_point(player.get("transit_to"))
+    if a is None or b is None:
+        return a or b or (WIDTH / 2, HEIGHT / 2)
+    return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+
+
+def action_kind(action: str, valid: bool | None = True) -> str:
+    if valid is False:
+        return "invalid"
+    for prefix, kind in (("go to", "move"), ("recharge", "recharge"), ("wait", "wait"), ("give", "give")):
+        if action.startswith(prefix):
+            return kind
+    return "other"
+
+
+# ---------------------------------------------------------------------- lo que sabe el robot
+
+@dataclass
+class Knowledge:
+    visited: set[str] = field(default_factory=set)
+    sectors: set[str] = field(default_factory=set)  # Visitados y vistos como salida
+    edges: set[frozenset[str]] = field(default_factory=set)
+    modules: set[str] = field(default_factory=set)
+    robots: set[str] = field(default_factory=set)
+
+
+def sector_at(frames: list[dict[str, Any]], i: int) -> str | None:
+    """El sector donde está el jugador en el frame `i`: el suyo si está quieto, o el de llegada en el último tick de
+    una llegada (el log registra cada tick durante el movimiento, antes de que el jugador quede en su lugar).
+    """
+    player = frames[i]["player"]
+    if player.get("sector"):
+        return player["sector"]
+    target = player.get("transit_to")
+    if isinstance(target, str):
+        following = frames[i + 1]["player"] if i + 1 < len(frames) else None
+        if following is None or following.get("transit_to") != target:
+            return target
+    return None
+
+
+def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None) -> Knowledge:
+    """Lo que sabe el robot hasta el frame `upto` (por defecto, el último)."""
+    known = Knowledge()
+    last = len(frames) - 1 if upto is None else upto
+    for i in range(last + 1):
+        frame = frames[i]
+        sector = sector_at(frames, i)
+        if not sector:
+            continue
+        known.visited.add(sector)
+        known.modules |= {mid for mid, m in frame["modules"].items() if m["sector"] == sector}
+        known.robots |= {rid for rid, r in frame["robots"].items() if r["sector"] == sector}
+    known.edges = {frozenset(edge) for edge in CORRIDORS if set(edge) & known.visited}
+    known.sectors = set(known.visited).union(*known.edges) if known.edges else set(known.visited)
+    return known
+
+
+# ---------------------------------------------------------------------- ilustraciones (centradas en 0,0)
+
+_STROKE = 'stroke="#4d5d6c" stroke-width="2"'
+
+SECTOR_ICONS: dict[str, str] = {
+    "habitat": f"""
+        <path d="M-27 12 A27 27 0 0 1 27 12 Z" fill="#f4f7fa" {_STROKE}/>
+        <rect x="-31" y="12" width="62" height="8" rx="2" fill="#9aa7b2"/>
+        <circle cx="-13" cy="2" r="4" fill="#85c1e9" {_STROKE}/><circle cx="0" cy="-5" r="4" fill="#85c1e9" {_STROKE}/>
+        <circle cx="13" cy="2" r="4" fill="#85c1e9" {_STROKE}/>
+        <rect x="-5" y="3" width="10" height="9" rx="1" fill="#5d6d7e"/>""",
+    "greenhouse": f"""
+        <path d="M-29 14 A29 29 0 0 1 29 14 Z" fill="#d4f1dc" {_STROKE}/>
+        <path d="M-15 14 V-10 M0 14 V-15 M15 14 V-10 M-26 1 H26" stroke="#4d8f63" stroke-width="1.2" opacity=".7"/>
+        <ellipse cx="-17" cy="7" rx="3" ry="7" fill="#27ae60" transform="rotate(-25 -17 7)"/>
+        <ellipse cx="-9" cy="6" rx="3" ry="8" fill="#1e8449" transform="rotate(15 -9 6)"/>
+        <ellipse cx="6" cy="5" rx="3" ry="9" fill="#27ae60" transform="rotate(-10 6 5)"/>
+        <ellipse cx="16" cy="7" rx="3" ry="7" fill="#1e8449" transform="rotate(25 16 7)"/>
+        <rect x="-33" y="14" width="66" height="6" rx="2" fill="#9aa7b2"/>""",
+    "workshop": f"""
+        <path d="M-28 19 V-2 Q0 -22 28 -2 V19 Z" fill="#e8edf1" {_STROKE}/>
+        <rect x="-10" y="5" width="20" height="14" fill="#7d8b97"/>
+        <path d="M-10 9 H10 M-10 13 H10" stroke="#5d6d7e" stroke-width="1"/>
+        <circle cx="16" cy="-17" r="9" fill="none" stroke="#e67e22" stroke-width="5" stroke-dasharray="3.5 3.2"/>
+        <circle cx="16" cy="-17" r="6.5" fill="#e67e22"/><circle cx="16" cy="-17" r="2.5" fill="#fdf2e9"/>""",
+    "charging station": """
+        <rect x="-29" y="6" width="58" height="13" rx="4" fill="#5d6d7e"/>
+        <rect x="-22" y="9" width="14" height="7" rx="2" fill="#aeb6bf"/><rect x="8" y="9" width="14" height="7" rx="2"
+            fill="#aeb6bf"/>
+        <path d="M5 -27 L-11 -1 L-1 -1 L-7 17 L13 -9 L3 -9 L10 -27 Z" fill="#f4d03f" stroke="#9a7d0a"
+            stroke-width="1.5"/>""",
+    "solar plant": "".join(
+        f'<g transform="translate({dx} {dy})"><line x1="0" y1="2" x2="0" y2="11" stroke="#566573" stroke-width="2"/>'
+        f'<path d="M-9 4 L-4 -10 L10 -10 L5 4 Z" fill="#2e4a7d" stroke="#1b2f52" stroke-width="1.2"/>'
+        f'<path d="M-6.5 -3 H7.5 M0.5 -10 L-1.5 4" stroke="#8fb5e3" stroke-width=".8"/></g>'
+        for dy in (-12, 8) for dx in (-19, 0, 19)),
+    "antenna": f"""
+        <path d="M0 -2 L-11 21 M0 -2 L11 21 M-6 11 H6" fill="none" {_STROKE} stroke-width="2.5"/>
+        <ellipse cx="-3" cy="-10" rx="19" ry="8" transform="rotate(-30 -3 -10)" fill="#ecf0f1" {_STROKE}/>
+        <line x1="-3" y1="-10" x2="9" y2="-25" stroke="#4d5d6c" stroke-width="1.5"/>
+        <circle cx="9" cy="-25" r="2.5" fill="#e74c3c"/>
+        <path d="M16 -30 a8 8 0 0 1 6 9 M21 -36 a14 14 0 0 1 9 15" fill="none" stroke="#e74c3c" stroke-width="1.6"/>""",
+    "landing pad": """
+        <circle r="25" fill="#7f8c8d" stroke="#f4d03f" stroke-width="3.5"/>
+        <circle r="18" fill="none" stroke="#bdc3c7" stroke-width="1" stroke-dasharray="3 3"/>
+        <text y="10" text-anchor="middle" font-size="27" font-weight="800" fill="#fdfefe">H</text>""",
+    "crater": """
+        <ellipse rx="31" ry="19" fill="#c98a5e"/>
+        <ellipse rx="23" ry="13" cy="2" fill="#8e5a3c"/>
+        <ellipse rx="13" ry="6.5" cy="4" fill="#6e4430"/>
+        <path d="M-28 -6 Q0 -22 28 -6" fill="none" stroke="#e0b089" stroke-width="2"/>""",
+    "ice mine": """
+        <path d="M-14 19 L0 -25 L14 19" fill="none" stroke="#4d5d6c" stroke-width="3"/>
+        <path d="M-9 5 H9 M-5 -8 H5" stroke="#4d5d6c" stroke-width="2"/>
+        <line x1="0" y1="-25" x2="0" y2="21" stroke="#34495e" stroke-width="2.5"/>
+        <path d="M20 4 l6 8 l-6 8 l-6 -8 Z" fill="#aee3f5" stroke="#2e86c1" stroke-width="1.2"/>
+        <path d="M-22 8 l5 6 l-5 6 l-5 -6 Z" fill="#d6f2fb" stroke="#2e86c1" stroke-width="1.2"/>""",
+}
+
+# Glifo de cada reserva (junto a su medidor)
+MODULE_GLYPHS: dict[str, str] = {
+    "greenhouse": '<path d="M0 -7 C4 -1 5 2 5 4 A5 5 0 0 1 -5 4 C-5 2 -4 -1 0 -7 Z" fill="#3498db"/>',
+    "habitat": '<text y="4" text-anchor="middle" font-size="10" font-weight="700" fill="#2980b9">O₂</text>',
+    "antenna": ('<rect x="-7" y="-4" width="12" height="8" rx="1.5" fill="none" stroke="#566573" stroke-width="1.5"/>'
+                '<rect x="5" y="-1.5" width="2" height="3" fill="#566573"/><rect x="-5.5" y="-2.5" width="6" height="5"'
+                ' fill="#27ae60"/>'),
+    "ice mine": ('<rect x="-7" y="-4" width="12" height="8" rx="1.5" fill="none" stroke="#566573" stroke-width="1.5"/>'
+                 '<rect x="5" y="-1.5" width="2" height="3" fill="#566573"/><path d="M-3 -3 L-5 1 L-1 1 L-3 4"'
+                 ' fill="none" stroke="#e67e22" stroke-width="1.5"/>'),
+    "crater": '<text y="4.5" text-anchor="middle" font-size="12" fill="#5dade2">❄</text>',
+}
+
+
+def _robot_body(rid: str, kind: str) -> str:
+    color = ROBOT_COLORS.get(rid, "#7f8c8d")
+    plate = (f'<rect x="-9" y="-8" width="15" height="9" rx="1.5" fill="#fdfefe" stroke="#2c3e50" stroke-width=".8"/>'
+             f'<text x="-1.5" y="-1.2" text-anchor="middle" font-size="7.5" font-weight="700" '
+             f'font-family="monospace" fill="#17202a">{rid}</text>')
+    if "drone" in kind:
+        return (f'<path d="M-6 -4 L-15 -11 M6 -4 L15 -11" stroke="#2c3e50" stroke-width="1.8"/>'
+                f'<ellipse cx="-15" cy="-12" rx="8" ry="2" fill="#566573"/>'
+                f'<ellipse cx="15" cy="-12" rx="8" ry="2" fill="#566573"/>'
+                f'<rect x="-11" y="-9" width="22" height="13" rx="4" fill="{color}" stroke="#2c3e50" '
+                f'stroke-width="1.2"/>'
+                f'<path d="M-7 4 L-9 9 M7 4 L9 9" stroke="#2c3e50" stroke-width="1.5"/>'
+                f'<g transform="translate(1 2)">{plate}</g>')
+    mast = ('<line x1="-11" y1="-10" x2="-11" y2="-24" stroke="#2c3e50" stroke-width="1.8"/>'
+            '<rect x="-15" y="-29" width="8" height="5" rx="1" fill="#2c3e50"/>'
+            '<circle cx="-11" cy="-26.5" r="1.4" fill="#5dade2"/>') if "explorer" in kind else ""
+    return (f'{mast}<rect x="-16" y="-10" width="32" height="14" rx="3" fill="{color}" stroke="#2c3e50" '
+            f'stroke-width="1.2"/>'
+            f'<rect x="6" y="-18" width="10" height="8" rx="2" fill="#d6eaf8" stroke="#2c3e50" stroke-width="1"/>'
+            f'<circle cx="-10" cy="7" r="4.5" fill="#2c3e50"/><circle cx="0" cy="7" r="4.5" fill="#2c3e50"/>'
+            f'<circle cx="10" cy="7" r="4.5" fill="#2c3e50"/>'
+            f'<g transform="translate(-2 1)">{plate}</g>')
+
+
+PLAYER_ICON = """
+    <circle r="27" fill="#f7dc6f" fill-opacity=".35" stroke="#f1c40f" stroke-width="2" stroke-dasharray="4 3"/>
+    <rect x="-14" y="10" width="28" height="7" rx="3.5" fill="#2c3e50"/>
+    <path d="M-11 0 h-5 v7 M11 0 h5 v7" stroke="#7d6608" stroke-width="2.2" fill="none"/>
+    <rect x="-11" y="-6" width="22" height="17" rx="3" fill="#f1c40f" stroke="#7d6608" stroke-width="1.5"/>
+    <rect x="-8" y="-18" width="16" height="11" rx="3" fill="#f9e79f" stroke="#7d6608" stroke-width="1.5"/>
+    <rect x="-5.5" y="-15" width="11" height="4.5" rx="2" fill="#1b4f72"/>
+    <line x1="0" y1="-18" x2="0" y2="-24" stroke="#7d6608" stroke-width="1.5"/><circle cy="-25" r="2.2" fill="#e74c3c"/>
+    <g transform="translate(25 -30)"><rect x="-14" y="-9" width="28" height="16" rx="8" fill="#c0392b"
+        stroke="#fdfefe" stroke-width="1.5"/>
+        <text y="3" text-anchor="middle" font-size="10.5" font-weight="800" fill="#fdfefe">TÚ</text></g>"""
+
+
+def _question(x: float, y: float) -> str:
+    return (f'<g transform="translate({x:.1f} {y:.1f})"><circle r="9" fill="#7f8c8d" stroke="#fdfefe" '
+            f'stroke-width="1.5"/><text y="4" text-anchor="middle" font-size="12" font-weight="800" '
+            f'fill="#fdfefe">?</text></g>')
+
+
+def _label(text: str, y: float, size: int = 16, weight: int = 600, color: str = "#2c3e50") -> str:
+    return (f'<text y="{y}" text-anchor="middle" font-size="{size}" font-weight="{weight}" fill="{color}" '
+            f'stroke="#fdfefe" stroke-width="3.5" paint-order="stroke">{escape(text)}</text>')
+
+
+CHARGE_PATTERN = (  # Franjas verdes que avanzan: la parte de la barra que se está cargando
+    '<defs><pattern id="charging" width="8" height="10" patternUnits="userSpaceOnUse" patternTransform="skewX(-30)">'
+    '<rect width="8" height="10" fill="#abebc6"/><rect width="4" height="10" fill="#2ecc71"/>'
+    '<animateTransform attributeName="patternTransform" type="translate" from="0 0" to="8 0" dur="0.8s" '
+    'repeatCount="indefinite" additive="sum"/></pattern></defs>')
+
+
+def charge_progress(module: dict[str, Any]) -> float | None:
+    """Cuánto avanzó la carga de una reserva (0 a 1), o None si no está cargando. En el entorno la reserva queda llena
+    de golpe cuando termina el timer; la barra muestra ese avance para que se vea que está cargando.
+    """
+    charge_left = module.get("charge_left")
+    if charge_left is None:
+        return None
+    return max(0.0, min(1.0, 1 - charge_left / CHARGE_DELAY))
+
+
+def _gauge(mid: str, module: dict[str, Any], label: str, seen: bool) -> str:
+    level = max(0.0, min(float(module["level"]), 100.0))
+    color = "#27ae60" if level >= 50 else "#f39c12" if level >= 20 else "#c0392b"
+    progress = charge_progress(module)
+    charging = progress is not None
+    text = f"{level:.0f}%" + (" ⚡" if charging else "") + ("" if seen else " ?")
+    tooltip = (f"{label}: {level:.0f}%" + (f", cargando (llena en {module['charge_left']} h)" if charging else "")
+               + ("" if seen else " (el robot no la ha visto)"))
+    filled = 64 * level / 100
+    parts = [f'<g opacity="{1 if seen else 0.45}"><title>{escape(tooltip)}</title>',
+             f'<g transform="translate(-44 0)">{MODULE_GLYPHS.get(mid, "")}</g>',
+             '<rect x="-34" y="-5" width="64" height="10" rx="3" fill="#fdfefe" stroke="#5d6d7e"/>']
+    if not charging:
+        parts.append(f'<rect x="-34" y="-5" width="{filled:.1f}" height="10" rx="3" fill="{color}"/>')
+    else:
+        # Toda la barra en franjas que avanzan (se nota aunque esté casi llena) y crece hacia el 100 % con la carga
+        grown = filled + (64 - filled) * progress
+        parts += [f'<rect x="-34" y="-5" width="{grown:.1f}" height="10" rx="3" fill="url(#charging)"/>',
+                  '<rect x="-34" y="-5" width="64" height="10" rx="3" fill="none" stroke="#27ae60" stroke-width="2"/>']
+    parts.append(f'<text x="35" y="5" font-size="13.5" font-weight="700" fill="#2c3e50" stroke="#fdfefe" '
+                 f'stroke-width="3" paint-order="stroke">{escape(text)}</text></g>')
+    return "".join(parts)
+
+
+def _road(a: str, b: str, cost: int | None, airlock: bool, known: bool) -> str:
+    (xa, ya), (xb, yb) = xy(a), xy(b)
+    parts = [f'<g opacity="{1 if known else 0.28}">',
+             f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="#c4ab8f" stroke-width="13" '
+             f'stroke-linecap="round"/>',
+             f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="#fdfefe" stroke-width="1.6" '
+             f'stroke-dasharray="7 7"/>']
+    # Etiqueta del pasillo en su punto medio: sus horas y, si cruza una esclusa, la compuerta
+    at = LABEL_AT.get(frozenset((a, b)), 0.5)
+    mx, my = xa + (xb - xa) * at, ya + (yb - ya) * at
+    text = "" if cost is None else f"{cost} h"
+    if airlock:
+        parts.append(f'<g transform="translate({mx:.1f} {my:.1f})"><title>Pasillo con esclusa</title>'
+                     f'<rect x="-25" y="-11" width="{52 if text else 26}" height="21" rx="10" fill="#fdfefe" '
+                     f'stroke="#c4ab8f"/><rect x="-18" y="-6" width="12" height="11" rx="1.5" fill="#5d6d7e"/>'
+                     f'<path d="M-16 -3 H-8 M-16 0 H-8 M-16 3 H-8" stroke="#d5dbdb" stroke-width="1"/>'
+                     f'<text x="9" y="4.5" text-anchor="middle" font-size="12.5" font-weight="600" '
+                     f'fill="#5d4e3c">{text}</text></g>')
+    elif text:
+        parts.append(f'<g transform="translate({mx:.1f} {my:.1f})"><rect x="-17" y="-10" width="34" height="20" rx="9" '
+                     f'fill="#fdfefe" stroke="#c4ab8f"/><text y="4.5" text-anchor="middle" font-size="12.5" '
+                     f'font-weight="600" fill="#5d4e3c">{text}</text></g>')
+    parts.append("</g>")
+    return "".join(parts)
+
+
+def _robot(rid: str, robot: dict[str, Any], label: str, kind: str, x: float, y: float, seen: bool) -> str:
+    activity = robot.get("activity", "")
+    moving = activity.startswith(("leaving for", "driving to"))
+    lines = ('<path d="M-24 -6 h-7 M-25 0 h-10 M-24 6 h-7" stroke="#7f8c8d" stroke-width="1.6" '
+             'stroke-linecap="round"/>') if moving else ""
+    tooltip = f"{label} ({kind}): {activity}, {robot.get('ticks_left', '?')} h antes de seguir"
+    if not seen:
+        tooltip += " (el robot no lo ha visto)"
+    badge = "" if seen else _question(16, -16)
+    return (f'<g transform="translate({x:.1f} {y:.1f}) scale(1.3)" opacity="{1 if seen else 0.4}">'
+            f'<title>{escape(tooltip)}</title>{lines}{_robot_body(rid, kind)}{badge}</g>')
+
+
+# ---------------------------------------------------------------------- el mapa completo
+
+def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[str], int] | None = None,
+               airlocks: set[frozenset[str]] | None = None, labels: dict[str, dict[str, str]] | None = None,
+               estimate: dict[str, Any] | None = None, title: str = "") -> str:
+    """SVG de la colonia en un frame. `labels` trae el nombre y tipo de cada robot y el nombre de cada reserva;
+    `estimate` (opcional), lo que creía la memoria del agente: sus robots fuera de lugar se dibujan punteados.
+    """
+    costs = costs or {}
+    airlocks = airlocks or set()
+    labels = labels or {}
+    night = frame.get("daylight") is False
+    out = [f'<svg viewBox="0 0 {WIDTH} {HEIGHT}" width="100%" xmlns="http://www.w3.org/2000/svg" '
+           f'font-family="system-ui, -apple-system, Segoe UI, sans-serif" style="max-width:{WIDTH}px;display:block">',
+           CHARGE_PATTERN,
+           f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#f5e6d3"/>',
+           '<ellipse cx="250" cy="300" rx="230" ry="60" fill="#efdcc5"/>'
+           '<ellipse cx="700" cy="560" rx="200" ry="50" fill="#efdcc5"/>'
+           '<ellipse cx="620" cy="190" rx="150" ry="36" fill="#efdcc5"/>']
+    if night:
+        out.append(f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#1c2f6b" opacity=".36"/>')
+
+    for a, b in CORRIDORS:
+        edge = frozenset((a, b))
+        out.append(_road(a, b, costs.get(edge), edge in airlocks, edge in known.edges))
+
+    names = []  # Los nombres de los sectores van al final, encima de robots y jugador
+    for name, sector in SECTORS.items():
+        x, y = xy(name)
+        discovered = name in known.sectors
+        base = ('fill="#d9ecf7" stroke="#8fb3c9"' if sector.pressurized else 'fill="#f0d3bb" stroke="#c4a184"')
+        explored = "" if name in known.visited else (" (visto como salida, sin explorar)" if discovered
+                                                     else " (el robot no lo ha descubierto)")
+        out.append(f'<g transform="translate({x:.1f} {y:.1f})" opacity="{1 if discovered else 0.35}">'
+                   f'<title>{escape(name + ": " + sector.description + explored)}</title>'
+                   f'<circle r="41" {base} stroke-width="2"/>{SECTOR_ICONS.get(name, "")}'
+                   f'{"" if discovered else _question(31, -31)}</g>')
+        names.append(f'<g transform="translate({x:.1f} {y:.1f})" opacity="{1 if discovered else 0.45}">'
+                     f'{_label(name, 60)}</g>')
+
+    for mid, module in frame["modules"].items():
+        x, y = xy(module["sector"])
+        label = labels.get("modules", {}).get(mid, mid)
+        out.append(f'<g transform="translate({x:.1f} {y + 80:.1f})">{_gauge(mid, module, label, mid in known.modules)}</g>')
+
+    slots: dict[str, int] = {}
+
+    def slot(sector: str) -> tuple[float, float]:
+        i = slots.get(sector, 0)
+        slots[sector] = i + 1
+        dx, dy = ROBOT_SLOTS[i % len(ROBOT_SLOTS)]
+        x, y = xy(sector)
+        return x + dx, y + dy
+
+    robot_labels = labels.get("robots", {})
+    for rid, robot in frame["robots"].items():
+        label, kind = robot_labels.get(rid, (rid, ""))
+        x, y = slot(robot["sector"])
+        out.append(_robot(rid, robot, label, kind, x, y, rid in known.robots))
+
+    if estimate:
+        for rid, believed in estimate.get("robots", {}).items():
+            if rid not in frame["robots"] or believed["sector"] == frame["robots"][rid]["sector"]:
+                continue
+            x, y = slot(believed["sector"])
+            color = ROBOT_COLORS.get(rid, "#555")
+            out.append(f'<g transform="translate({x:.1f} {y:.1f})" opacity=".7"><title>La memoria cree que {rid} '
+                       f'está aquí</title><rect x="-17" y="-12" width="34" height="22" rx="5" fill="none" '
+                       f'stroke="{color}" stroke-width="2" stroke-dasharray="4 3"/>'
+                       f'{_label(rid + "?", 4, size=10, weight=700, color=color)}</g>')
+
+    px, py = player_point(frame["player"])
+    out.append(f'<g transform="translate({px:.1f} {py:.1f})"><title>TÚ: el robot de mantenimiento que manejas'
+               f'</title>{PLAYER_ICON}</g>')
+    out += names
+
+    sky = ('<circle cx="34" cy="34" r="13" fill="#f9e79f" stroke="#f1c40f" stroke-width="3"/>' if not night else
+           '<path d="M40 22 A13 13 0 1 0 40 46 A10 10 0 1 1 40 22 Z" fill="#d6dbdf"/>')
+    # Arriba al centro: a la izquierda, sobre el greenhouse, se dibuja al jugador cuando está ahí
+    out.append(f'<g transform="translate(250 0)">{sky}<text x="58" y="32" font-size="19" font-weight="700" '
+               f'fill="#2c3e50" stroke="#fdfefe" '
+               f'stroke-width="3.5" paint-order="stroke">{"Noche" if night else "Día"} · sol {frame["sol"]}, '
+               f'{frame["hour"]:02d}:00</text>'
+               f'<text x="58" y="52" font-size="14" fill="#566573" stroke="#fdfefe" stroke-width="3" '
+               f'paint-order="stroke">{escape(title)}</text></g>')
+    out.append(_legend())
+    out.append("</svg>")
+    return "".join(out)
+
+
+def _legend() -> str:
+    x0, y0 = 652, 662  # Abajo a la derecha: el único rincón sin sectores
+    items = [
+        '<circle cx="8" cy="0" r="7" fill="#d9ecf7" stroke="#8fb3c9" stroke-width="1.5"/>'
+        '<text x="22" y="4" font-size="13" fill="#2c3e50">presurizado</text>',
+        '<circle cx="8" cy="0" r="7" fill="#f0d3bb" stroke="#c4a184" stroke-width="1.5"/>'
+        '<text x="22" y="4" font-size="13" fill="#2c3e50">exterior</text>',
+        '<rect x="1" y="-7" width="14" height="14" rx="2" fill="#5d6d7e"/>'
+        '<text x="22" y="4" font-size="13" fill="#2c3e50">esclusa</text>',
+        f'<g transform="translate(8 0) scale(.8)">{_question(0, 0)}</g>'
+        '<text x="22" y="4" font-size="13" fill="#2c3e50">aún no lo sabe el robot</text>',
+    ]
+    rows = "".join(f'<g transform="translate({12 + i * 122} 19)">{item}</g>' for i, item in enumerate(items[:2]))
+    rows += "".join(f'<g transform="translate(12 {44 + i * 25})">{item}</g>' for i, item in enumerate(items[2:]))
+    return (f'<g transform="translate({x0} {y0})"><rect width="256" height="86" rx="10" fill="#fdfefe" '
+            f'fill-opacity=".85" stroke="#d5c4b1"/>{rows}</g>')
+
+
+def render_timeline(segments: list[tuple[int, int, str]], now: int, horizon: int) -> str:
+    """Franja de tiempo de 0 a `horizon` horas: un segmento por acción (inicio, fin, tipo) y la hora actual."""
+    w, left, right = 400, 12, 388
+    span = right - left
+
+    def x(tick: float) -> float:
+        return left + span * min(max(tick, 0), horizon) / max(horizon, 1)
+
+    out = [f'<svg viewBox="0 0 {w} 52" width="100%" xmlns="http://www.w3.org/2000/svg" '
+           f'font-family="system-ui, sans-serif">',
+           f'<rect width="{w}" height="52" rx="8" fill="#fdfefe"/>',
+           f'<rect x="{left}" y="8" width="{span}" height="18" rx="4" fill="#e5e8e8"/>']
+    for start, end, kind in segments:
+        width = max(x(end) - x(start), 1.5)
+        out.append(f'<rect x="{x(start):.1f}" y="8" width="{width:.1f}" height="18" fill="{ACTION_COLORS[kind]}" '
+                   f'stroke="#fdfefe" stroke-width=".8"/>')
+    for tick in range(0, horizon + 1, 12):
+        out.append(f'<line x1="{x(tick):.1f}" y1="26" x2="{x(tick):.1f}" y2="31" stroke="#7f8c8d"/>'
+                   f'<text x="{x(tick):.1f}" y="45" text-anchor="middle" font-size="12" fill="#566573">{tick} h</text>')
+    out.append(f'<path d="M{x(now):.1f} 4 l-5 -4 h10 Z" fill="#c0392b"/>'
+               f'<line x1="{x(now):.1f}" y1="4" x2="{x(now):.1f}" y2="30" stroke="#c0392b" stroke-width="2"/>')
+    out.append("</svg>")
+    return "".join(out)

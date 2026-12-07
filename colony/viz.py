@@ -1,38 +1,55 @@
-"""Visualización de la Colonia Ares con SolaraViz.
+"""Visualización de la Colonia Ares con SolaraViz: la demo del entorno.
 
-    solara run colony/viz.py                                    # en vivo (la colonia corre sola o a mano)
+    solara run colony/viz.py                                    # en vivo: keep_alive L3, el robot lo manejas tú
     COLONY_RUN=test_results/colony_<id> solara run colony/viz.py  # replay de una partida grabada
 
 Por SSH: `ssh -L 8765:localhost:8765 <usuario>@magi.inf.udec.cl` y abrir http://localhost:8765.
 
-- Replay: avanza tick a tick por `truth.jsonl` y muestra lo que hizo el agente (session.json). Si el agente tenía
-  memoria-simulación, dibuja con contorno punteado dónde creía que estaba cada robot.
-- En vivo: `idle` espera de a una hora, `random` elige acciones al azar y `manual` muestra botones con los comandos.
+Paneles:
+- Mapa (`colony.viz_map`): la colonia verdadera con ilustraciones; tu robot marcado "TÚ"; lo que el robot aún no
+  descubrió o no ha visto, atenuado y con "?". En el replay de un agente con memoria-simulación, dónde creía su memoria
+  que estaba cada robot (punteado).
+- Tu robot: dónde estás, qué ves y qué llevas. En modo manual, los comandos (un pasillo a la vez) y la espera (horas +
+  Esperar). "Lo que lee el agente": el mensaje del turno tal como lo recibe el LLM.
+- Reloj y bitácora: hora, horas que quedan, una franja de tiempo con un tramo por acción y la lista de acciones.
+- Reservas: el nivel de cada reserva en el tiempo.
+En vivo el robot también puede moverse solo: `idle` espera de a una hora y `random` elige comandos al azar.
 """
 from __future__ import annotations
 
 import json
 import os
 import random
+import sys
+from html import escape
 from pathlib import Path
 from typing import Any
 
-import mesa
-import solara
-from matplotlib.figure import Figure
-import mesa.visualization.solara_viz as _mesa_solara_viz
-from mesa.visualization import SolaraViz
-from mesa.visualization.utils import force_update, update_counter
+# `solara run colony/viz.py` solo agrega colony/ al path: la raíz del proyecto hace falta para importar agente y colony
+_ROOT = str(Path(__file__).resolve().parents[1])
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
 
-from colony.env import ColonyEnv
-from colony.missions import MISSIONS
-from colony.world import CORRIDORS, SECTORS
+import mesa  # noqa: E402
+import mesa.visualization.solara_viz as _mesa_solara_viz  # noqa: E402
+import solara  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
+from mesa.visualization import SolaraViz  # noqa: E402
+from mesa.visualization.utils import force_update, update_counter  # noqa: E402
+
+from agente.base import PLACEHOLDER  # noqa: E402
+from agente.prompts import build_turn_message  # noqa: E402
+from colony.env import MAX_WAIT, ColonyEnv  # noqa: E402
+from colony.missions import MISSIONS  # noqa: E402
+from colony.viz_map import (  # noqa: E402
+    ACTION_COLORS, Knowledge, action_kind, knowledge_from, render_map, render_timeline)
+from colony.world import SECTORS  # noqa: E402
 
 _mesa_initial_layout = _mesa_solara_viz.make_initial_grid_layout
 
-ROBOT_COLORS = {"M1": "#c0392b", "M2": "#e67e22", "D1": "#2980b9", "E1": "#8e44ad"}
-OFFSETS = [(-0.28, -0.3), (0.28, -0.3), (-0.28, 0.32), (0.28, 0.32)]
-POLICIES = ("idle", "random", "manual")
+POLICIES = ("manual", "idle", "random")
+MODULE_COLORS = ["#2e86c1", "#28b463", "#d68910", "#c0392b", "#8e44ad"]
+KIND_NAMES = {"move": "moverse", "recharge": "recargar", "wait": "esperar", "give": "entregar", "invalid": "inválida"}
 
 
 def load_run(run_dir: str | Path) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any] | None]:
@@ -47,7 +64,9 @@ def load_run(run_dir: str | Path) -> tuple[dict[str, Any], list[dict[str, Any]],
 
 
 def decisions_from_session(session: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Cada decisión del agente: tick, acción, resultado y (si hay) lo que creía su memoria."""
+    """Cada decisión del agente: tick, acción, resultado, horas que tomó, si fue válida y (si hay) lo que creía su
+    memoria.
+    """
     if not session:
         return []
     transcript = session.get("transcript", [])
@@ -55,9 +74,11 @@ def decisions_from_session(session: dict[str, Any] | None) -> list[dict[str, Any
     for i, entry in enumerate(transcript):
         if entry.get("role") != "user":
             continue
-        result = transcript[i + 1]["text"] if i + 1 < len(transcript) else ""
-        feedback = next((l[len("LAST ACTION: "):] for l in result.splitlines() if l.startswith("LAST ACTION: ")), "")
+        result = transcript[i + 1] if i + 1 < len(transcript) else {}
+        text = result.get("text", "")
+        feedback = next((l[len("LAST ACTION: "):] for l in text.splitlines() if l.startswith("LAST ACTION: ")), "")
         decisions.append({"tick": entry.get("tick", 0), "action": entry["text"], "feedback": feedback,
+                          "ticks": result.get("ticks"), "valid": result.get("valid"),
                           "estimate": entry.get("estimate")})
     return decisions
 
@@ -67,16 +88,19 @@ class ColonyViz(mesa.Model):
     en el replay y una acción en vivo.
     """
 
-    def __init__(self, source: str = "live", run_dir: str = "", mission: str = "intercept", level: str = "2",
-                 seed: int = 0, policy: str = "idle", rng=None) -> None:
+    def __init__(self, source: str = "live", run_dir: str = "", mission: str = "keep_alive", level: str = "3",
+                 seed: int = 0, policy: str = "manual", rng=None) -> None:
         super().__init__(rng=rng)
         self.source = source if source in ("live", "replay") else "live"
         self.error: str | None = None
         self.index = 0
         self.decisions: list[dict[str, Any]] = []
+        self.observations: list[tuple[int, str]] = []
+        self.turn_message: str | None = None
         self.env: ColonyEnv | None = None
-        self.policy = policy if policy in POLICIES else "idle"
+        self.policy = policy if policy in POLICIES else "manual"
         self._rng = random.Random(seed)
+        self.result: dict[str, Any] | None = None
         if self.source == "replay":
             try:
                 header, self.frames, session = load_run(run_dir)
@@ -84,42 +108,106 @@ class ColonyViz(mesa.Model):
                 self.error = f"No se pudo leer la partida en '{run_dir}': {exc}"
                 self.source = "live"
             else:
-                self.title = f"{header['mission']} · L{header['level']} · seed {header['seed']}"
-                self.agent_name = (session or {}).get("agent", {}).get("agent_type", "?")
-                self.objective = (session or {}).get("environment", {}).get("objective", "")
-                self.horizon = header["horizon"]
-                self.decisions = decisions_from_session(session)
-                self.result = (session or {}).get("result")
+                self._load_replay(header, session)
                 return
-        self.env = ColonyEnv(mission, int(level), int(seed))
-        self.env.reset()
+        self._start_live(mission, int(level), int(seed))
+
+    def _load_replay(self, header: dict[str, Any], session: dict[str, Any] | None) -> None:
+        rules = header["rules"]
+        self.title = f"{header['mission']} · nivel {header['level']} · semilla {header['seed']} · replay"
+        self.agent_name = (session or {}).get("agent", {}).get("agent_type", "?")
+        self.objective = (session or {}).get("environment", {}).get("objective", "")
+        self.horizon = header["horizon"]
+        self.decisions = decisions_from_session(session)
+        self.observations = [(e.get("tick", 0), e["text"]) for e in (session or {}).get("transcript", [])
+                             if e.get("role") == "agent"]
+        self.result = (session or {}).get("result")
+        self.costs = {frozenset(key.split("|")): int(cost) for key, cost in rules["costs"].items()}
+        self.airlocks = {frozenset(edge) for edge in rules["airlocks"]}
+        self.labels = {"robots": {rid: (r["label"], r["kind"]) for rid, r in rules["robots"].items()},
+                       "modules": {mid: m["label"] for mid, m in rules["modules"].items()}}
+        self.start_hour = self.frames[0]["hour"]
+
+    def _start_live(self, mission: str, level: int, seed: int) -> None:
+        self.env = ColonyEnv(mission, level, seed)
+        try:
+            obs, infos = self.env.reset()
+        except ValueError as exc:
+            self.error = f"{exc} Se abre keep_alive nivel 3."
+            mission, level = "keep_alive", 3
+            self.env = ColonyEnv(mission, level, seed)
+            obs, infos = self.env.reset()
+        model = self.env.model
         self.frames = self.env.truth
-        self.title = f"{mission} · L{level} · seed {seed}"
-        self.agent_name = self.policy
+        self.title = f"{mission} · nivel {level} · semilla {seed}"
+        self.agent_name = {"manual": "tú (manual)", "idle": "idle", "random": "random"}[self.policy]
         self.objective = self.env.objective
         self.horizon = self.env.horizon
-        self.result = None
+        self.costs = {frozenset(edge): int(model.graph.edges[edge]["cost"]) for edge in model.graph.edges}
+        self.airlocks = {frozenset(edge) for edge in model.graph.edges if model.graph.edges[edge]["airlock"]}
+        self.labels = {"robots": {r.rid: (r.label, r.kind) for r in model.robots.values()},
+                       "modules": {m.mid: m.label for m in model.modules.values()}}
+        self.start_hour = self.env.spec.start_hour
+        self._remember(obs, infos)
+
+    def _remember(self, observation: str, infos: dict[str, Any]) -> None:
+        self.observations.append((self.env.model.tick, observation))
+        commands = {"admissible_commands": infos["admissible_commands"], "command_notes": infos["command_notes"]}
+        self.turn_message = build_turn_message("", observation, "admissible", commands, infos["objective"])
+        if self.env.done:
+            self.result = {"status": self.env.status, "steps": len(self.decisions)}
 
     @property
     def frame(self) -> dict[str, Any]:
+        """El frame que se muestra. En vivo, el último es el estado actual: el log registra el último tick de un
+        movimiento antes de que el jugador quede en su lugar.
+        """
+        if self.env is not None and self.index == len(self.frames) - 1:
+            return {**self.frames[-1], **self.env.model.snapshot()}
         return self.frames[self.index]
 
     @property
     def tick(self) -> int:
         return self.frame["tick"]
 
+    def clock(self, tick: int) -> str:
+        absolute = self.start_hour + tick
+        return f"sol {1 + absolute // 24} · {absolute % 24:02d}:00"
+
+    def knowledge(self) -> Knowledge:
+        return knowledge_from(self.frames, self.index)
+
+    def past_decisions(self) -> list[dict[str, Any]]:
+        return [d for d in self.decisions if d["tick"] <= self.tick]
+
     def current_decision(self) -> dict[str, Any] | None:
         """La última decisión tomada hasta el tick que se está mostrando."""
-        past = [d for d in self.decisions if d["tick"] <= self.tick]
+        past = self.past_decisions()
         return past[-1] if past else None
 
+    def segments(self) -> list[tuple[int, int, str]]:
+        """(inicio, fin, tipo) de cada acción hasta el tick que se muestra, para la franja de tiempo."""
+        past = self.past_decisions()
+        segments = []
+        for i, d in enumerate(past):
+            end = d["tick"] + d["ticks"] if d.get("ticks") is not None else (
+                past[i + 1]["tick"] if i + 1 < len(past) else self.tick)
+            segments.append((d["tick"], min(end, self.tick), action_kind(d["action"], d.get("valid"))))
+        return segments
+
+    def observation_now(self) -> str:
+        past = [text for tick, text in self.observations if tick <= self.tick]
+        return past[-1] if past else ""
+
     def act(self, command: str) -> None:
-        """Ejecuta un comando en vivo y muestra el resultado."""
+        """Ejecuta un comando en vivo."""
         if self.env is None or self.env.done:
             return
         tick = self.env.model.tick
-        _, _, _, infos = self.env.step(command)
-        self.decisions.append({"tick": tick, "action": command, "feedback": infos["feedback"], "estimate": None})
+        obs, _, _, infos = self.env.step(command)
+        self.decisions.append({"tick": tick, "action": command, "feedback": infos["feedback"], "ticks": infos["ticks"],
+                               "valid": infos["valid"], "estimate": None})
+        self._remember(obs, infos)
         self.index = len(self.frames) - 1
         self.running = not self.env.done
 
@@ -134,113 +222,180 @@ class ColonyViz(mesa.Model):
         if self.policy == "idle":
             self.act("wait 1")
         else:
-            self.act(self._rng.choice(self.env.admissible_commands()))
+            command = self._rng.choice(self.env.admissible_commands())
+            self.act(PLACEHOLDER.sub(lambda _: str(self._rng.randint(1, 12)), command))
 
 
-# ---------------------------------------------------------------------- dibujo
+# ---------------------------------------------------------------------- textos de los paneles
 
-def _sector_style(name: str) -> tuple[str, str]:
-    return ("s", "#d6eaf8") if SECTORS[name].pressurized else ("o", "#fbe5d6")
+def _where(model: ColonyViz) -> str:
+    player = model.frame["player"]
+    if player.get("sector"):
+        return f"en el **{player['sector']}**"
+    if player.get("road"):
+        start, end = player["road"]
+        return f"en el camino entre el **{start}** y el **{end}** (viniste del {start})"
+
+    def name(place) -> str:
+        return f"camino {place[0]}–{place[1]}" if isinstance(place, list) else str(place)
+
+    return f"moviéndote: de {name(player.get('transit_from'))} a {name(player.get('transit_to'))}"
 
 
-def draw_colony(model: ColonyViz) -> Figure:
+def _seen_here(model: ColonyViz) -> str:
     frame = model.frame
-    daylight = frame.get("daylight")
-    fig = Figure(figsize=(7.4, 5.4), dpi=100)
-    fig.patch.set_facecolor("#fdfaf3" if daylight in (True, None) else "#d5dbe8")
-    ax = fig.subplots()
-    pos = {name: s.pos for name, s in SECTORS.items()}
-
-    for a, b in CORRIDORS:
-        (xa, ya), (xb, yb) = pos[a], pos[b]
-        airlock = SECTORS[a].pressurized != SECTORS[b].pressurized
-        ax.plot([xa, xb], [ya, yb], color="#9aa0a6", lw=2, ls="--" if airlock else "-", zorder=1)
-
-    for name, (x, y) in pos.items():
-        marker, color = _sector_style(name)
-        ax.scatter([x], [y], s=2600, marker=marker, color=color, edgecolors="#5d6d7e", linewidths=1.2, zorder=2)
-        ax.text(x, y + 0.02, name, ha="center", va="center", fontsize=8, zorder=5, weight="bold")
-
-    for mid, module in frame["modules"].items():
-        x, y = pos[module["sector"]]
-        level = module["level"]
-        color = "#27ae60" if level >= 50 else "#f39c12" if level >= 20 else "#c0392b"
-        ax.barh(y - 0.5, 0.8 * level / 100, left=x - 0.4, height=0.1, color=color, zorder=3)
-        ax.barh(y - 0.5, 0.8, left=x - 0.4, height=0.1, fill=False, edgecolor="#5d6d7e", zorder=3)
-        label = f"{level:.0f}%" + (" ⚡" if module["charge_left"] is not None else "")
-        ax.text(x + 0.45, y - 0.5, label, va="center", fontsize=7, zorder=5)
-
-    slots: dict[str, int] = {}
-
-    def slot(sector: str) -> tuple[float, float]:
-        i = slots.get(sector, 0)
-        slots[sector] = i + 1
-        dx, dy = OFFSETS[i % len(OFFSETS)]
-        x, y = pos[sector]
-        return x + dx, y + dy
-
-    decision = model.current_decision()
-    estimate = (decision or {}).get("estimate")
-    # Con memoria-simulación: los robots que la memoria aún no conoce van atenuados
-    known = set(estimate["robots"]) if estimate else set(frame["robots"])
-    for rid, robot in frame["robots"].items():
-        x, y = slot(robot["sector"])
-        alpha = 1.0 if rid in known else 0.3
-        ax.scatter([x], [y], s=170, color=ROBOT_COLORS.get(rid, "#555"), edgecolors="black", alpha=alpha, zorder=6)
-        ax.text(x, y, rid, ha="center", va="center", fontsize=6, color="white" if alpha == 1.0 else "#555",
-                weight="bold", zorder=7)
-
-    if estimate and decision["tick"] == model.tick:
-        # En el tick de la decisión: dónde creía la memoria que estaba cada robot, si no coincide con la verdad
-        for rid, believed in estimate["robots"].items():
-            if believed["sector"] == frame["robots"][rid]["sector"]:
-                continue
-            x, y = slot(believed["sector"])
-            ax.scatter([x], [y], s=170, facecolors="none", edgecolors=ROBOT_COLORS.get(rid, "#555"),
-                       linestyles="--", linewidths=1.6, zorder=6)
-            ax.text(x, y, f"{rid}?", ha="center", va="center", fontsize=6, zorder=7)
-
-    player = frame["player"]
-    if player["sector"] is not None:
-        px, py = pos[player["sector"]]
-        px, py = px, py + 0.42
-    else:
-        (xa, ya), (xb, yb) = pos[player["transit_from"]], pos[player["transit_to"]]
-        px, py = (xa + xb) / 2, (ya + yb) / 2
-    ax.scatter([px], [py], s=420, marker="*", color="#f1c40f", edgecolors="black", zorder=8)
-
-    light = "" if daylight is None else (" · día" if daylight else " · noche")
-    ax.set_title(f"{model.title} · sol {frame['sol']}, {frame['hour']:02d}:00 · tick {frame['tick']}/{model.horizon}"
-                 f"{light}", fontsize=10)
-    ax.set_xlim(-3.0, 3.6)
-    ax.set_ylim(-2.6, 2.6)
-    ax.set_aspect("equal")
-    ax.axis("off")
-    fig.tight_layout()
-    return fig
+    sector = frame["player"].get("sector")
+    if not sector:
+        return "nada (en camino no se percibe nada más)"
+    labels = model.labels
+    items = [f"{labels['modules'].get(mid, mid)} al {m['level']:.0f} %"
+             + (f" (cargando: llena en {m['charge_left']} h)" if m.get("charge_left") is not None else "")
+             for mid, m in frame["modules"].items() if m["sector"] == sector]
+    items += [f"{labels['robots'].get(rid, (rid, ''))[0]} ({r['activity']})"
+              for rid, r in frame["robots"].items() if r["sector"] == sector]
+    return " · ".join(items) or "ningún módulo ni robot"
 
 
-def draw_levels(model: ColonyViz) -> Figure:
-    fig = Figure(figsize=(5.2, 2.3), dpi=100)
-    ax = fig.subplots()
-    frames = model.frames[: model.index + 1]
-    ticks = [f["tick"] for f in frames]
-    for mid in model.frame["modules"]:
-        ax.plot(ticks, [f["modules"][mid]["level"] for f in frames], label=mid)
-    ax.set_xlim(0, max(model.horizon, 1))
-    ax.set_ylim(0, 105)
-    ax.set_xlabel("tick (h)")
-    ax.set_ylabel("reserva %")
-    ax.legend(fontsize=7, loc="lower left")
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    return fig
+def robot_status(model: ColonyViz) -> str:
+    known = model.knowledge()
+    carrying = model.frame["player"].get("carrying") or []
+    lines = [
+        "#### Tu robot",
+        "Eres el **robot amarillo marcado TÚ**: un robot de mantenimiento que solo percibe el lugar donde está.",
+        "",
+        f"- 📍 **Dónde:** {_where(model)}.",
+        f"- 👀 **Ves aquí:** {_seen_here(model)}.",
+        f"- 🎒 **Llevas:** {', '.join(carrying) if carrying else 'nada'}.",
+        f"- 🗺️ **Conoce** {len(known.sectors)} de {len(SECTORS)} sectores ({len(known.visited)} explorados) y vio "
+        f"{len(known.modules)} de {len(model.frame['modules'])} reservas.",
+    ]
+    if model.result and (model.source == "live" or model.index == len(model.frames) - 1):
+        status = {"won": "✅ ganada", "lost": "❌ perdida"}.get(model.result.get("status"), model.result.get("status"))
+        lines.append(f"\n**Resultado:** {status} ({model.result.get('steps')} decisiones).")
+    return "\n".join(lines)
 
+
+def logbook_html(model: ColonyViz, limit: int = 12) -> str:
+    rows = []
+    for d in reversed(model.past_decisions()[-limit:]):
+        kind = action_kind(d["action"], d.get("valid"))
+        hours = d.get("ticks")
+        span = (f"{model.clock(d['tick'])} → {model.clock(d['tick'] + hours)[-5:]} · {hours} h" if hours is not None
+                else model.clock(d["tick"]))
+        rows.append(f'<div style="border-left:4px solid {ACTION_COLORS[kind]};padding:2px 8px;margin:4px 0">'
+                    f'<b>{escape(span)}</b> · <code>{escape(d["action"])}</code><br>'
+                    f'<span style="opacity:.75">{escape(d["feedback"])}</span></div>')
+    return '<div style="font-size:13px;line-height:1.35">' + ("".join(rows) or "<i>Aún no hay acciones.</i>") + "</div>"
+
+
+def kinds_legend_html() -> str:
+    chips = "".join(f'<span style="display:inline-block;margin-right:10px"><span style="display:inline-block;'
+                    f'width:10px;height:10px;border-radius:2px;background:{ACTION_COLORS[k]};margin-right:4px"></span>'
+                    f'{name}</span>' for k, name in KIND_NAMES.items())
+    return f'<div style="font-size:12px;opacity:.8">{chips}</div>'
+
+
+# ---------------------------------------------------------------------- componentes
 
 @solara.component
 def ColonyMap(model: ColonyViz):
     update_counter.get()
-    solara.FigureMatplotlib(draw_colony(model), format="png")
+    decision = model.current_decision()
+    estimate = (decision or {}).get("estimate") if decision and decision["tick"] == model.tick else None
+    svg = render_map(model.frame, model.knowledge(), model.costs, model.airlocks, model.labels, estimate,
+                     model.title)
+    solara.HTML(tag="div", unsafe_innerHTML=svg, style={"width": "100%"})
+
+
+_EXACT = {"text-transform": "none"}  # Los botones muestran el comando tal como lo escribe el agente
+
+
+@solara.component
+def RobotPanel(model: ColonyViz):
+    update_counter.get()
+    hours, set_hours = solara.use_state(4)
+    if model.error:
+        solara.Warning(model.error)
+    solara.Markdown(robot_status(model))
+    env = model.env
+    if model.source == "live" and model.policy == "manual" and env is not None and not env.done:
+        commands, notes = env.admissible_commands(), env.command_notes()
+
+        def run(command: str) -> None:
+            model.act(command)
+            force_update()
+
+        solara.Markdown("**Moverse** (un pasillo a la vez; pasa el mouse para ver las horas)")
+        with solara.Row(style={"flex-wrap": "wrap", "gap": "6px"}):
+            for command in [c for c in commands if c.startswith("go to")]:
+                with solara.Tooltip(notes.get(command, "")):
+                    solara.Button(command, on_click=lambda c=command: run(c), small=True, outlined=True,
+                                  color="primary", style=_EXACT)
+        actions = [c for c in commands if c.startswith(("recharge", "give"))]
+        if actions:
+            solara.Markdown("**Acciones aquí**")
+            with solara.Row(style={"flex-wrap": "wrap", "gap": "6px"}):
+                for command in actions:
+                    solara.Button(command, on_click=lambda c=command: run(c), small=True, color="success",
+                                  style=_EXACT)
+        solara.Markdown(f"**Esperar** (de 1 a {MAX_WAIT} h; se corta si llega un robot)")
+        with solara.Row(style={"align-items": "center", "gap": "8px"}):
+            solara.InputInt("Horas", value=hours, on_value=lambda v: set_hours(v or 1), dense=True,
+                            style={"max-width": "110px"})
+            solara.Button("Esperar", on_click=lambda: run(f"wait {hours}"), small=True)
+    text = model.turn_message if model.source == "live" else model.observation_now()
+    summary = ("Lo que lee el agente en este turno" if model.source == "live"
+               else "Lo que leyó el agente (su última observación)")
+    with solara.Details(summary=summary):
+        solara.Preformatted(text or "")
+    with solara.Details(summary="La misión (como la lee el agente)"):
+        solara.Markdown(model.objective)
+
+
+@solara.component
+def ClockPanel(model: ColonyViz):
+    update_counter.get()
+    frame = model.frame
+    daylight = frame.get("daylight")
+    light = "" if daylight is None else (" · ☀️ día" if daylight else " · 🌙 noche")
+    left = max(0, model.horizon - frame["tick"])
+    solara.Markdown(f"#### 🕒 Sol {frame['sol']}, {frame['hour']:02d}:00{light}\n"
+                    f"Hora **{frame['tick']}** de **{model.horizon}** · quedan **{left} h** · "
+                    f"{len(model.past_decisions())} decisiones")
+    solara.HTML(tag="div", unsafe_innerHTML=render_timeline(model.segments(), frame["tick"], model.horizon))
+    solara.HTML(tag="div", unsafe_innerHTML=kinds_legend_html())
+    solara.Markdown("**Bitácora** (lo más reciente arriba)")
+    solara.HTML(tag="div", unsafe_innerHTML=logbook_html(model))
+
+
+def draw_levels(model: ColonyViz) -> Figure:
+    fig = Figure(figsize=(7.4, 2.5), dpi=100)
+    ax = fig.subplots()
+    frames = model.frames[: model.index + 1]
+    ticks = [f["tick"] for f in frames]
+    known = model.knowledge()
+    ax.axhspan(0, 20, color="#e74c3c", alpha=0.08)
+    # Lo que creía la memoria en cada decisión (punteado): muestra cuánto se desactualiza lo que no está mirando
+    believed = [d for d in model.decisions if d.get("estimate") and d["tick"] <= model.tick]
+    for i, mid in enumerate(model.frame["modules"]):
+        seen = mid in known.modules
+        label = model.labels["modules"].get(mid, mid) + ("" if seen else " (no vista)")
+        line, = ax.plot(ticks, [f["modules"][mid]["level"] for f in frames], label=label,
+                        color=MODULE_COLORS[i % len(MODULE_COLORS)], alpha=1.0 if seen else 0.35,
+                        lw=2 if seen else 1.2)
+        points = [(d["tick"], d["estimate"]["modules"][mid]) for d in believed if mid in d["estimate"]["modules"]]
+        if points:
+            ax.plot(*zip(*points), ls=":", marker=".", color=line.get_color(), alpha=0.8)
+    ax.axvline(model.tick, color="#566573", ls="--", lw=1)
+    ax.text(model.tick, 103, " ahora", fontsize=8, color="#566573", va="bottom")
+    ax.set_xlim(0, max(model.horizon, 1))
+    ax.set_ylim(0, 112)
+    ax.set_xlabel("horas desde el inicio")
+    ax.set_ylabel("reserva (%)")
+    ax.legend(fontsize=7, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
 
 
 @solara.component
@@ -249,34 +404,13 @@ def LevelsPlot(model: ColonyViz):
     solara.FigureMatplotlib(draw_levels(model), format="png")
 
 
-@solara.component
-def AgentPanel(model: ColonyViz):
-    update_counter.get()
-    if model.error:
-        solara.Error(model.error)
-    lines = [f"**Agente:** {model.agent_name}", f"**Misión:** {model.objective}"]
-    if model.result:
-        lines.append(f"**Resultado:** {model.result.get('status')} en {model.result.get('steps')} decisiones")
-    past = [d for d in model.decisions if d["tick"] <= model.tick][-8:]
-    if past:
-        lines.append("**Últimas decisiones:**")
-        lines += [f"- t{d['tick']}: `{d['action']}` → {d['feedback']}" for d in reversed(past)]
-    solara.Markdown("\n\n".join(lines))
-    if model.source == "live" and model.policy == "manual" and model.env is not None and not model.env.done:
-        with solara.Row(style={"flex-wrap": "wrap"}):
-            for command in model.env.admissible_commands():
-                def run(command=command):
-                    model.act(command)
-                    force_update()
-                solara.Button(command, on_click=run, small=True)
-
-
-# Distribución inicial de la grilla de SolaraViz (12 columnas): mapa a la izquierda; agente y reservas a la
-# derecha. La de Mesa pone cada componente en media pantalla y bajo, y el mapa queda cortado.
+# Distribución inicial de la grilla de SolaraViz (12 columnas): mapa y reservas a la izquierda; tu robot y el reloj a
+# la derecha. La de Mesa pone cada componente en media pantalla y bajo, y el mapa queda cortado.
 LAYOUT = [
-    {"i": 0, "x": 0, "y": 0, "w": 7, "h": 19, "moved": False},
-    {"i": 1, "x": 7, "y": 0, "w": 5, "h": 11, "moved": False},
-    {"i": 2, "x": 7, "y": 11, "w": 5, "h": 8, "moved": False},
+    {"i": 0, "x": 0, "y": 0, "w": 8, "h": 18, "moved": False},
+    {"i": 1, "x": 8, "y": 0, "w": 4, "h": 16, "moved": False},
+    {"i": 2, "x": 8, "y": 16, "w": 4, "h": 16, "moved": False},
+    {"i": 3, "x": 0, "y": 18, "w": 8, "h": 9, "moved": False},
 ]
 _mesa_solara_viz.make_initial_grid_layout = lambda n: LAYOUT[:n] if n <= len(LAYOUT) else _mesa_initial_layout(n)
 
@@ -285,21 +419,18 @@ MODEL_PARAMS = {
     "source": {"type": "Select", "value": "replay" if os.getenv("COLONY_RUN") else "live",
                "values": ["live", "replay"], "label": "Modo"},
     "run_dir": {"type": "InputText", "value": os.getenv("COLONY_RUN", ""), "label": "Carpeta de la partida (replay)"},
-    "mission": {"type": "Select", "value": "intercept", "values": sorted(MISSIONS), "label": "Misión (en vivo)"},
-    "level": {"type": "Select", "value": "2", "values": ["0", "1", "2"], "label": "Nivel (en vivo)"},
+    "mission": {"type": "Select", "value": "keep_alive", "values": sorted(MISSIONS), "label": "Misión (en vivo)"},
+    "level": {"type": "Select", "value": "3", "values": ["0", "1", "2", "3"], "label": "Nivel (en vivo; 3 solo keep_alive)"},
     "seed": {"type": "SliderInt", "value": 0, "min": 0, "max": 99, "step": 1, "label": "Semilla (en vivo)"},
-    "policy": {"type": "Select", "value": "idle", "values": list(POLICIES), "label": "Robot (en vivo)"},
+    "policy": {"type": "Select", "value": "manual", "values": list(POLICIES), "label": "Robot (en vivo)"},
 }
 
 
 def make_page():
-    initial = ColonyViz(
-        source=MODEL_PARAMS["source"]["value"],
-        run_dir=MODEL_PARAMS["run_dir"]["value"],
-    )
+    initial = ColonyViz(**{name: spec["value"] for name, spec in MODEL_PARAMS.items()})
     return SolaraViz(
         initial,
-        components=[(ColonyMap, 0), (AgentPanel, 0), (LevelsPlot, 0)],
+        components=[(ColonyMap, 0), (RobotPanel, 0), (ClockPanel, 0), (LevelsPlot, 0)],
         model_params=MODEL_PARAMS,
         name="Colonia Ares",
         play_interval=400,

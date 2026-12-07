@@ -1,0 +1,104 @@
+"""La demo de la colonia: el mapa en SVG, lo que sabe el robot y el modelo de la visualización (sin servidor)."""
+import json
+
+from colony.env import ColonyEnv
+from colony.viz_map import knowledge_from, player_point, render_map, render_timeline, xy
+
+
+def test_the_robot_knows_where_it_has_been_even_if_it_left_at_once():
+    env = ColonyEnv("keep_alive", 3, 0)
+    env.reset()
+    known = knowledge_from(env.truth)
+    assert known.visited == {"habitat"} and known.modules == {"habitat"}
+    assert known.sectors == {"habitat", "greenhouse", "workshop", "charging station"}
+    # Llega al invernadero y sale enseguida: el log nunca lo registra quieto ahí
+    for command in ["go to road to greenhouse", "go to greenhouse", "go to road to solar plant"]:
+        env.step(command)
+    known = knowledge_from(env.truth)
+    assert {"habitat", "greenhouse"} == known.visited and "greenhouse" in known.modules
+    assert "solar plant" in known.sectors and "antenna" not in known.sectors
+    # Hasta un frame anterior, solo lo de entonces
+    assert knowledge_from(env.truth, upto=0).visited == {"habitat"}
+
+
+def test_the_map_marks_you_the_robots_and_what_the_robot_does_not_know():
+    env = ColonyEnv("keep_alive", 3, 0)
+    env.reset()
+    labels = {"robots": {r.rid: (r.label, r.kind) for r in env.model.robots.values()},
+              "modules": {m.mid: m.label for m in env.model.modules.values()}}
+    svg = render_map(env.model.snapshot(), knowledge_from(env.truth), labels=labels, title="demo")
+    assert svg.startswith("<svg") and svg.endswith("</svg>")
+    assert ">TÚ<" in svg and all(f">{rid}<" in svg for rid in env.model.robots)
+    assert "el robot no lo ha descubierto" in svg and "el robot no la ha visto" in svg
+    assert ">?<" in svg and "demo" in svg
+
+
+def test_the_player_is_drawn_at_its_sector_on_its_road_or_between_places():
+    sector = player_point({"sector": "habitat"})
+    assert sector[1] < xy("habitat")[1]  # Sobre el sector
+    (xa, ya), (xb, yb) = xy("habitat"), xy("greenhouse")
+    assert player_point({"sector": None, "road": ["habitat", "greenhouse"]}) == ((xa + xb) / 2, (ya + yb) / 2)
+    # Formato viejo del log: tránsito entre dos sectores
+    old = player_point({"sector": None, "transit_from": "habitat", "transit_to": "greenhouse"})
+    assert old == ((xa + xb) / 2, (ya + yb) / 2)
+
+
+def test_the_timeline_has_one_bar_per_action():
+    svg = render_timeline([(0, 1, "move"), (1, 3, "recharge"), (3, 3, "invalid")], now=3, horizon=72)
+    assert svg.count('fill="#5d8aa8"') == 1 and svg.count('fill="#27ae60"') == 1 and ">72 h<" in svg
+
+
+def test_live_demo_shows_the_current_state_and_logs_each_action():
+    from colony.viz import ColonyViz, robot_status
+
+    model = ColonyViz()  # Por defecto: keep_alive L3, manual
+    assert model.env.mission_id == "keep_alive" and model.env.level == 3 and model.policy == "manual"
+    model.act("go to road to greenhouse")
+    # El último tick del log es de durante el movimiento; lo que se muestra es dónde quedó el robot
+    assert model.frame["player"]["road"] == ["habitat", "greenhouse"]
+    assert "en el camino entre el **habitat** y el **greenhouse**" in robot_status(model)
+    model.act("go to greenhouse")
+    model.act("wait 5")
+    model.act("fly away")
+    assert model.env.model.tick == 7
+    assert model.segments() == [(0, 1, "move"), (1, 2, "move"), (2, 7, "wait"), (7, 7, "invalid")]
+    assert "VALID COMMANDS:" in model.turn_message and "wait <hours>" in model.turn_message
+
+
+def test_replay_reads_a_saved_game(tmp_path):
+    from colony.viz import ColonyViz
+
+    env = ColonyEnv("keep_alive", 3, 1, truth_log=tmp_path / "truth.jsonl")
+    obs, _ = env.reset()
+    transcript = [{"role": "agent", "text": obs, "tick": 0}]
+    for command in ["go to road to workshop", "go to workshop", "wait 3"]:
+        tick = env.model.tick
+        obs, _, _, infos = env.step(command)
+        transcript += [{"role": "user", "text": command, "tick": tick},
+                       {"role": "agent", "text": obs, "tick": env.model.tick, "valid": infos["valid"],
+                        "ticks": infos["ticks"]}]
+    env.close()
+    (tmp_path / "session.json").write_text(json.dumps({"transcript": transcript, "agent": {"agent_type": "random"}}),
+                                           encoding="utf-8")
+    model = ColonyViz(source="replay", run_dir=str(tmp_path))
+    assert model.error is None and len(model.decisions) == 3
+    model.index = len(model.frames) - 1
+    assert model.segments() == [(0, 1, "move"), (1, 2, "move"), (2, 5, "wait")]
+    assert model.knowledge().visited == {"habitat", "workshop"}
+    assert "LOCATION: workshop" in model.observation_now()
+
+
+def test_a_charging_reserve_shows_its_bar_filling():
+    from colony.missions import CHARGE_DELAY
+    from colony.viz_map import _gauge, charge_progress
+
+    assert charge_progress({"level": 50, "charge_left": None}) is None
+    assert charge_progress({"level": 50, "charge_left": CHARGE_DELAY}) == 0.0
+    assert charge_progress({"level": 50, "charge_left": 1}) == 1 - 1 / CHARGE_DELAY
+    idle = _gauge("greenhouse", {"level": 40, "charge_left": None}, "Greenhouse", seen=True)
+    charging = _gauge("greenhouse", {"level": 40, "charge_left": 1}, "Greenhouse", seen=True)
+    assert "url(#charging)" not in idle and "url(#charging)" in charging
+    assert ">cargando" not in charging  # Sin texto bajo la barra; el detalle queda en el tooltip
+    assert "llena en 1 h" in charging.split("</title>")[0]
+    # La barra en carga es más larga que el nivel: avanza hacia el 100 % con el tiempo de carga
+    assert f'width="{64 * 0.4:.1f}"' in idle and f'width="{64 * 0.4 + 64 * 0.6 * (2 / 3):.1f}"' in charging
