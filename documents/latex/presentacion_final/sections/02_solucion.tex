@@ -43,9 +43,6 @@
     \end{tcolorbox}
   \end{column}
 \end{columns}
-
-\vspace{0.05cm}
-{\scriptsize Las \textbf{reglas} pueden venir de cualquier fuente. Hoy se le dan las verdaderas, para poder trabajar y conocer el techo; la meta es que el agente las escriba a partir de lo que ve.\par}
 \end{frame}
 
 % ------------------------------------------------------------------ 6
@@ -63,7 +60,7 @@
     node distance=0.35cm]
   \node[paso] (p1) {\textbf{La propuesta}\\[2pt] Un ABM como memoria de un LLM, pensado como primer paso de la memoria de título};
   \node[paso, right=of p1] (p2) {\textbf{Primer paso: TextWorld}\\[2pt] Un juego de texto clásico para evaluar agentes. Se construyó la plataforma de experimentos};
-  \node[malo, right=of p2] (p3) {\textbf{Lo que se vio}\\[2pt] Es \textbf{estático}: si el agente no actúa, nada cambia. Un mapa basta, no hay nada que proyectar};
+  \node[malo, right=of p2] (p3) {\textbf{Lo que se vio}\\[2pt] Es \textbf{estático}: solo cambia lo que el agente toca. Un mapa basta, no hay nada que proyectar};
   \node[bueno, right=of p3] (p4) {\textbf{La decisión}\\[2pt] Dejar los experimentos y construir un entorno vivo, hecho para esta pregunta};
   \draw[flecha] (p1) -- (p2);
   \draw[flecha] (p2) -- (p3);
@@ -71,44 +68,39 @@
 \end{tikzpicture}
 \end{center}
 
-\vspace{0.1cm}
-\begin{columns}[T]
-  \begin{column}{0.5\textwidth}
-    {\footnotesize
-    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}X}
-    \toprule
-    \textbf{Alternativa descartada} & \textbf{Por qué} \\
-    \midrule
-    TextWorld, ALFWorld & Mundos estáticos \\
-    Experimentos con agentes este semestre & Sin un buen entorno, medirían el entorno y no la memoria \\
-    \bottomrule
-    \end{tabularx}
-    }
-  \end{column}
-  \begin{column}{0.47\textwidth}
-    \begin{block}{Lo que se conserva}
-      \footnotesize Lo hecho en TextWorld (métricas, matriz de experimentos, memorias de historial y RAG) queda en el repositorio para la memoria de título.
-    \end{block}
-  \end{column}
-\end{columns}
+\vspace{0.2cm}
+\begin{center}
+\begin{minipage}{0.8\textwidth}
+  {\footnotesize
+  \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}X}
+  \toprule
+  \textbf{Alternativa descartada} & \textbf{Por qué} \\
+  \midrule
+  TextWorld, ALFWorld & Mundos estáticos: solo cambia lo que el agente toca \\
+  Experimentos con agentes este semestre & Sin un buen entorno, medirían el entorno y no la memoria \\
+  \bottomrule
+  \end{tabularx}
+  }
+\end{minipage}
+\end{center}
 \end{frame}
 
 % ------------------------------------------------------------------ 7
 \begin{frame}{Objetivos}
 \storyboard{Acto 2 · La herramienta}{$\approx$\,30\,s}{Claridad del problema (objetivos)}{%
-  BORRADOR para validar con el profe: el producto es la herramienta, no el desempeño de un agente.}
+  El producto es la herramienta, no el desempeño de un agente. Los objetivos, al día con lo hecho; el techo de cada nivel lo da un algoritmo con información completa.}
 
 \begin{block}{Objetivo general}
-  \small Desarrollar una \textbf{herramienta para construir entornos vivos} (salas, caminos, robots, timers y ciclos), dinámicos y parcialmente observables, y \textbf{memorias-simulación hechas con las mismas piezas}, capaces de proyectar lo que el agente no observa.
+  \small Desarrollar una \textbf{herramienta para construir entornos vivos}, dinámicos y parcialmente observables, y \textbf{memorias-simulación hechas con las mismas piezas}, capaces de proyectar lo que el agente no observa.
 \end{block}
 
 \vspace{0.05cm}
 \textbf{\small Objetivos específicos}
 \begin{enumerate}\small
-  \item[\textbf{OE1.}] \textbf{Piezas}: implementar los procesos del mundo (timer, ciclo, consumo, día y noche) y armar un mundo a partir de una configuración.
-  \item[\textbf{OE2.}] \textbf{Primer mundo}: construir \textit{Colonia Ares} con la herramienta, con percepción parcial, interfaz de texto y registro de la verdad.
+  \item[\textbf{OE1.}] \textbf{Piezas}: implementar los procesos del mundo (timer, ciclo, consumo, día y noche, tormentas) y armar mundos desde un archivo de configuración.
+  \item[\textbf{OE2.}] \textbf{Primer mundo}: construir \textit{Colonia Ares}, con niveles que suman lo que hay que seguir (reservas, robots, noche, tormentas), percepción parcial, interfaz de texto, un manual con las reglas y registro de la verdad.
   \item[\textbf{OE3.}] \textbf{Memoria}: construir la memoria-simulación con las mismas piezas, alimentada solo por lo percibido.
-  \item[\textbf{OE4.}] \textbf{Verificación}: comprobar que el mundo funciona y exige memoria (visualización, verdad registrada y bots de prueba).
+  \item[\textbf{OE4.}] \textbf{Techo}: implementar un algoritmo con información completa, que ve el estado verdadero y planifica con él, como referencia del mejor resultado posible en cada nivel.
 \end{enumerate}
 
 \vspace{0.05cm}
@@ -122,23 +114,23 @@
 
 \begin{center}
 \begin{tikzpicture}[
-    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.5cm,
-                 minimum height=1cm, align=center, font=\scriptsize, inner sep=3pt},
-    pieza/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=2.9cm, minimum height=2.6cm},
-    pend/.style={caja, dashed, draw=gray!70, fill=gray!6},
+    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.6cm,
+                 minimum height=1.05cm, align=center, font=\scriptsize, inner sep=3pt},
+    pieza/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=2.3cm, minimum height=2.75cm},
     flecha/.style={-{Stealth[length=2mm]}, thick, udecblue},
-    node distance=0.5cm]
-  \node[pend] (cfg) {\textbf{Archivo de configuración}\\ salas, caminos, robots, procesos\\ {\itshape (en curso)}};
-  \node[pieza, right=of cfg] (pz) {\textbf{Piezas}\\[3pt] Timer\\ Ciclo (rutinas)\\ Consumo\\ Día y noche\\ Salas y caminos};
-  \node[caja, right=1.1cm of pz, yshift=0.75cm] (mundo) {\textbf{Mundo verdadero}\\ (Mesa)};
-  \node[caja, right=1.1cm of pz, yshift=-0.75cm] (mem) {\textbf{Memoria-simulación}\\ reglas + lo percibido};
-  \node[caja, right=of mundo, yshift=-0.75cm] (ag) {\textbf{Agente}\\ lee texto,\\ elige comandos};
+    etiq/.style={font=\tiny, text=udecdark, fill=white, inner sep=1pt}]
+  \node[caja, minimum height=2.75cm] (cfg) at (0,0) {\textbf{Archivo del mundo}\\ (YAML)\\[3pt] mapa, robots, reservas y niveles};
+  \node[pieza] (pz) at (3.4,0) {\textbf{Piezas}\\[3pt] Timer\\ Ciclo\\ Consumo\\ Día y noche\\ Tormentas\\ Salas y pasillos};
+  \node[caja] (mundo) at (7.2,0.85) {\textbf{Mundo verdadero}\\ (Mesa)};
+  \node[caja, draw=udecgold, fill=udecgold!15, line width=0.8pt] (mem) at (7.2,-0.85) {\textbf{Memoria-simulación}\\ reglas + lo percibido};
+  \node[caja, minimum height=2.75cm, text width=2.2cm] (ag) at (11.4,0) {\textbf{Agente}\\[3pt] lee texto,\\ elige comandos};
   \draw[flecha] (cfg) -- (pz);
-  \draw[flecha] (pz.east) -- ++(0.4,0) |- (mundo.west);
-  \draw[flecha] (pz.east) -- ++(0.4,0) |- (mem.west);
-  \draw[flecha] (mundo.east) -- node[above, sloped, font=\tiny] {percepción parcial} (ag.north west);
-  \draw[flecha] (mem.east) -- node[below, sloped, font=\tiny] {presente estimado} (ag.south west);
-  \draw[flecha, dashed, gray] (mundo.south) -- node[right, font=\tiny, text=gray!40!black] {solo lo visto} (mem.north);
+  \draw[flecha] (pz.east |- mundo.west) -- node[etiq, above] {arma} (mundo.west);
+  \draw[flecha] (pz.east |- mem.west) -- node[etiq, below] {arma} (mem.west);
+  \draw[flecha] ([yshift=4pt]mundo.east) -- node[etiq, above] {percepción parcial} ([yshift=4pt]ag.west |- mundo.east);
+  \draw[flecha] ([yshift=-4pt]ag.west |- mundo.east) -- node[etiq, below] {comandos} ([yshift=-4pt]mundo.east);
+  \draw[flecha] (mem.east) -- node[etiq, below] {presente estimado} (ag.west |- mem.east);
+  \draw[flecha, dashed, gray] (mundo.south) -- node[etiq, right, text=gray!40!black] {solo lo visto} (mem.north);
 \end{tikzpicture}
 \end{center}
 
@@ -168,7 +160,7 @@
     \centering
     \includegraphics[width=\linewidth]{figs/interfaz_habitat.png}\par
     \vspace{0.05cm}
-    {\scriptsize Modo manual: los botones son los mismos comandos que recibiría un LLM.\par}
+    {\scriptsize Modo manual: cada botón es un comando del LLM (el exacto, al pasar el mouse). Las reservas muestran lo último visto y hace cuánto.\par}
   \end{column}
   \begin{column}{0.45\textwidth}
     \textbf{\small Por qué sirve}

@@ -530,3 +530,44 @@ Decisiones del usuario (6-dic):
 - 4: reservas: recorrido fijo 14,6, snapshot 23,0 / 18,9, proyección 1,1 · 79 %, completa 0,8 · 82 %; entregas: proyección 75 % · 45,9, completa 100 % · 14,8.
 - **Compromiso en 3 y 4**: la política de proyección cuida las reservas pero entrega como el recorrido fijo, porque a un robot que nunca vio solo lo puede esperar con la cota de su rutina (larga). Con desvíos largos y tempranos entrega el 97 % en 23,5 h, pero deja 7 h de reservas en 0. Se dejó la variante que cuida las reservas; **decisión pendiente del usuario**.
 - **Guardas propuestas** (tests): 1K como antes, ahora en horas-reserva en 0 y en % sin ninguna; 1I (proyección ≤ snapshot − 8 h hasta entregar; recorrido fijo ≥ proyección + 8); 2K (snapshot ≥ proyección + 10 h en 0); 4 rebajada (completa ≥ 75 % sin ninguna, proyección ≥ 65 %), porque ahora es combinada. **Pendiente: que el usuario las confirme.**
+
+### Presentación final — notas del usuario para actualizarla (10-dic, a trabajar en otra sesión)
+Sobre la versión actual (`documents/latex/presentacion_final/`):
+- Diapo 3: cambiar el huevo.
+- Diapo 4: mejor definición del ABM y del ejemplo.
+- Diapo 5: revisar el último párrafo, sobre que se le dan las reglas verdaderas (oráculo).
+- Diapo 6: quitar lo de que se conservará TextWorld (irrelevante).
+- Diapo 7: replantearla.
+- Diapo 8: mejorar el diagrama; detalle en el segundo punto.
+- Diapo 10: actualizar (niveles nuevos, sin ganar ni perder); redefinir lo de los bots de prueba; posible video de la demo.
+- Diapo 11: redefinir los aprendizajes.
+- Diapo 12: actualizar.
+
+**Hecho (10-dic, sin commit)** — TeX Live instalado en el portátil (`pdflatex` y `pdftoppm` en el PATH); compilar con `-output-directory` al scratchpad. Las dos versiones (storyboard y final, 17 págs.) sin desbordes.
+- 3: "El hueco" reescrito: los entornos habituales son estáticos porque **solo cambia aquello con lo que el agente interactúa** (lo mismo en la diapo 6).
+- 4: definición del ABM (entidades con estado y reglas; el mundo cambia aunque nadie mire), mini ejemplo del estanque y el ejemplo de Marte con noche, tormentas y entrega; el ejemplo pasó a la columna del mapa.
+- 5: se quitó el párrafo de las reglas verdaderas. 6: se quitó "Lo que se conserva".
+- 7: objetivos al día (YAML, tormentas, niveles, manual); OE4 = **techo**: algoritmo con información completa (el usuario lo pidió "perfecto"; se escribió así porque `full` no es óptimo en 3 y 4; confirmado).
+- 8: diagrama nuevo (archivo del mundo → piezas → mundo y memoria; ciclo percepción/comandos con el agente); el segundo punto queda igual (decisión del usuario).
+- 10: escalera de niveles + "cómo se mide" (sin ganar ni perder; techo = información completa) + **gráfico generado** (`figs/reserva_2K_s8_antena.csv`, pgfplots): Level 2K, semilla 8, el robot mira la antena en la hora 7 y no vuelve; verdad, memoria-simulación y lo último visto (74 %). Sin bots (decisión del usuario: solo el algoritmo). El script que genera el CSV está en el scratchpad de la sesión (no en el repo).
+- 11: aprendizajes nuevos: (1) un entorno puede parecer exigente y resolverse sin memoria, y lo que aporta el LLM no es calcular sino interpretar y ajustar lo que cree; (2) un entorno conocido no garantiza servir (TextWorld); (3) ganar o perder esconde diferencias (propuesta de Claude, el usuario no tenía un tercero). Limitaciones sin "configuración en curso".
+- 12: TRL "entre 2 y 3" hoy y **meta TRL 3** en la memoria de título (10-dic: el usuario no cree alcanzar TRL 4; reemplaza la meta TRL 4 del 9-dic); pasos: comparar memorias desde el mismo manual (¿le bastan las reglas al LLM o necesita la simulación?), reglas escritas por el agente, otros mundos.
+- **Pendiente**: video de la demo (aparte, tras la diapo 10, con Playwright desde la vista En vivo); recapturar `mapa_inicio.png` e `interfaz_habitat.png` tras el ajuste visual; el "ejemplo real" de la diapo 5 es del L3 antiguo; respaldo R3 y R4 (ya no aplica: el respaldo se quitó). OE4 y el tercer aprendizaje: confirmados por el usuario.
+
+### Interfaz visual y manual (10-dic, sin commit)
+**Decisión del usuario:** por defecto el mundo **no trae manual** (ni mapa, ni rutinas, ni reservas, ni tormentas): el agente lo descubre todo; el manual queda como opción del archivo para reconsiderarlo. La UI debe mostrar qué ha explorado el agente y qué no. Pidió además rehacer la estética de la vista En vivo siguiendo una imagen de referencia (no llegó en el primer intento) y, al final, las capturas y el video de la presentación.
+- `worlds/ares.yaml`: `manual: false`, con el bloque completo comentado para volver a activarlo. Variante con manual para tests: `tests/fixtures/ares_manual.yaml` (`extends` de Ares).
+- `colony/calibration.py`: `_sweep` solo apunta a sectores con camino conocido (sin el mapa, `tour` y `snapshot` se quedaban esperando y no entregaban nunca en 1I/2I).
+- Calibración sin manual (100 semillas): 1K proyección 0,7 · 97 % (antes 0,0 · 100 %), full 0,0; 2K proyección 0,7 · 96 %; 1I tour 74 % · 28,8 h, snapshot 75 % · 28,6, proyección 100 % · 12,9, full 9,9; 2I tour 75 % · 28,0, proyección 14,2; 3: proyección 1,4 · 80 % y 77 % · 43,3 h, full 0,1 · 96 % y 100 % · 15,8; 4: proyección 2,7 · 68 %, full 0,7 · 83 %. Las guardas de los tests se cumplen.
+- Tests: los del manual y dos de la memoria (cota de viaje a una reserva nunca vista) usan la variante con manual; los demás esperan "unexplored" y sin `read_manual`. Huella regenerada. 280 tests (22 omitidos sin TextWorld).
+- Ojo con la presentación: el gráfico de la diapo 10 (`figs/reserva_2K_s8_antena.csv`) se generó con el manual de antes (mapa conocido); la diapo 12 habla de "memorias que parten del mismo manual" (sigue siendo posible como opción).
+- **Vista En vivo rehecha** (solo En vivo; el Replay no cambia), con la estética de la referencia del usuario (papel cuadriculado, tarjetas blancas, caminos de asfalto, píldoras): `render_live_map` y `LiveKnowledge` en `colony/viz_map.py`; `LiveMap`, `LivePanel`, `LiveClock`, `LiveLevels` y `command_label` en `colony/viz.py`. Decisiones del usuario: **niebla de guerra** (solo lo visitado, sus vecinos como silueta con "?" y los pasillos vistos; explorado = asfalto, sin explorar = punteado); **lo que sabe el robot** (reservas y robots con lo último visto y "visto hace N h"; nunca el valor verdadero de lo que no ve; el gráfico muestra solo lo observado); **botones en español** ("Camino a X (1 + 2 h)", "Bajar en X", "Recargar X", "Recoger/Entregar repuesto") con el comando exacto en el tooltip. Lo que sabe sale de las percepciones que recibe el agente en cada decisión.
+- Capturas nuevas (Level 3, semilla 0): `figs/mapa_inicio.png` (recortada al hábitat y sus salidas) y `figs/interfaz_habitat.png` (tras greenhouse → solar plant → charging station → habitat, de noche); pies de las diapos 4 y 9 actualizados. **Video**: `documents/latex/presentacion_final/video/demo_envivo.webm` (50 s, 1600×1040, Level 3, el mouse pasa por cada botón para mostrar el comando). Sin ffmpeg en el portátil: WebM (para MP4, `sudo apt install ffmpeg` y convertir). Los scripts de Playwright (capturas y video) están en el scratchpad de la sesión.
+- 282 tests (22 omitidos sin TextWorld).
+
+### Presentación: cierre y respaldo (10-dic, segunda pasada)
+- **Encuadre (decisión del usuario):** el aporte de este semestre es el **entorno**; la memoria-simulación es solo una prueba de que se puede construir una memoria así (si se le dan las mismas reglas es para ver si se puede armar un mundo igual), no algo que se mida. Por eso "usa las reglas verdaderas" **no es una limitación** y se quitó.
+- 11: limitaciones = "Todavía no se mide ninguna memoria en el entorno · hay un solo mundo".
+- 12: cuadro "hoy" = "Entorno implementado y probado; una memoria-simulación de prueba muestra que se puede construir". Tabla limitación → paso: medir en Ares una memoria de cada tipo de la diapo 3 (textual, recuperación, simbólica y simulación); armar desde el archivo mundos cada vez más difíciles (más sectores, más cosas que seguir, cambios más rápidos) y ver en qué punto falla cada memoria. Sin manual ni nombres técnicos (AriGraph, RAG: de palabra si preguntan).
+- **Sin diapos de respaldo** (decisión del usuario): se borró `sections/05_respaldo.tex`. La versión final queda en 13 págs. y se dejó compilada en `documents/Presentacion_Final_PCG.pdf`.
+- Los scripts del scratchpad (gráfico de la diapo 10, capturas y video) se perdieron al apagarse el PC; habría que rehacerlos para regenerar esas figuras.

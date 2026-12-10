@@ -64,7 +64,7 @@
   \end{column}
   \begin{column}{0.42\textwidth}
     \begin{exampleblock}{El hueco}
-      \footnotesize Los entornos de prueba habituales son \textbf{estáticos}: si el agente no actúa, nada cambia, y no hay nada que proyectar.
+      \footnotesize Los entornos de prueba habituales (TextWorld, ALFWorld) son \textbf{estáticos}: solo cambia aquello con lo que el agente interactúa. Lo que no mira sigue igual, así que no hay nada que proyectar.
     \end{exampleblock}
   \end{column}
 \end{columns}
@@ -76,27 +76,30 @@
 % ------------------------------------------------------------------ 4
 \begin{frame}{Un mundo vivo: cómo lo represento}
 \storyboard{Acto 1 · El problema}{$\approx$\,45\,s}{Claridad del problema}{%
-  Lo que hace vivo a un mundo son timers, ciclos, consumos y eventos como las tormentas: justo lo que modela un ABM. Aquí entra Marte como ejemplo. Ojo: las tormentas aún no están implementadas en Colonia Ares.}
+  Un ABM simula el mundo como entidades con estado y reglas que avanzan con el reloj: cambia aunque nadie mire. Las piezas son timers, ciclos, consumo, eventos y espacio. Aquí entra Marte como ejemplo.}
 
 \begin{columns}[T]
   \begin{column}{0.53\textwidth}
-    {\footnotesize Un \textbf{ABM} (modelo basado en agentes) describe el mundo como entidades con reglas propias, que avanzan solas en el tiempo:\par}
+    {\footnotesize Un \textbf{ABM} (modelo basado en agentes) simula un sistema como un conjunto de \textbf{entidades}, cada una con su \textbf{estado} y sus \textbf{reglas}. El reloj avanza, cada entidad aplica sus reglas y el mundo cambia \textbf{aunque nadie lo mire}.\par}
+    \vspace{0.05cm}
+    {\scriptsize\itshape Ej.: el estanque del invernadero tiene un nivel (80\,\%) y una regla (pierde 1,5\,\% por hora; de noche, menos).\par}
+    \vspace{0.05cm}
+    {\footnotesize Las piezas con que se arma:\par}
     \begin{itemize}\footnotesize
-      \item \textbf{Timers}: algo termina en $N$ horas (una recarga, una entrega).
-      \item \textbf{Patrones cíclicos}: rutinas de robots, día y noche.
+      \item \textbf{Timers}: algo termina en $N$ horas (una recarga).
+      \item \textbf{Ciclos}: rutinas de robots, día y noche.
       \item \textbf{Consumo}: reservas que bajan a su propio ritmo.
-      \item \textbf{Eventos}: tormentas que se mueven por el mapa y cortan caminos.
-      \item \textbf{Espacio}: salas y caminos que cuesta tiempo recorrer.
+      \item \textbf{Eventos}: tormentas que recorren el mapa y cierran caminos.
+      \item \textbf{Espacio}: salas y pasillos que cuesta tiempo recorrer.
     \end{itemize}
-    \begin{exampleblock}{El ejemplo: una colonia en Marte}
-      \footnotesize Un robot solo, que ve solo su sector, debe evitar que las reservas lleguen a cero. La Tierra está a minutos-luz: nadie lo guía.
-    \end{exampleblock}
   \end{column}
   \begin{column}{0.44\textwidth}
+    \begin{exampleblock}{El ejemplo: una colonia en Marte}
+      \scriptsize Un robot recorre la colonia y solo ve el lugar donde está. Mientras, las reservas bajan, otros robots siguen sus rutinas, cae la noche y pasan tormentas. Su trabajo: que ninguna reserva llegue a cero y llevar un repuesto de un robot a otro. La Tierra está a minutos-luz: nadie lo guía.
+    \end{exampleblock}
     \centering
-    \includegraphics[width=\linewidth,height=5.2cm,keepaspectratio]{figs/mapa_inicio.png}\par
-    \vspace{0.05cm}
-    {\scriptsize Al empezar: el robot (TÚ) en el hábitat. Lo atenuado y con ``?'' aún no lo ha visto.\par}
+    \includegraphics[width=\linewidth,height=3.1cm,keepaspectratio]{figs/mapa_inicio.png}\par
+    {\scriptsize Al empezar solo conoce el hábitat y sus salidas (con ``?'').\par}
   \end{column}
 \end{columns}
 \end{frame}

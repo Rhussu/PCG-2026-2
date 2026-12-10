@@ -4,32 +4,53 @@
 % ------------------------------------------------------------------ 10
 \begin{frame}{Lo que funciona hoy}
 \storyboard{Acto 3 · Resultados}{$\approx$\,50\,s}{Resultados y aprendizajes}{%
-  Resultado = la herramienta funciona: se arma un mundo, corre, la memoria proyecta y todo se puede ver y verificar.}
+  Resultado = la herramienta funciona: Colonia Ares corre en 6 niveles, se mide sin ganar ni perder y la memoria-simulación sigue lo que el robot no ve. Después de esta diapo, el video de la demo.}
 
 \begin{columns}[T]
-  \begin{column}{0.5\textwidth}
-    {\footnotesize
-    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X c}
+  \begin{column}{0.47\textwidth}
+    \textbf{\small Niveles: qué tiene que seguir la memoria}\par
+    \vspace{0.05cm}
+    {\scriptsize
+    \begin{tabularx}{\linewidth}{>{\bfseries}l>{\raggedright\arraybackslash}X}
     \toprule
-    \textbf{Capacidad} & \textbf{Estado} \\
-    \midrule
-    Piezas: timer, ciclo, consumo, día y noche & \textcolor{teal!70!black}{\textbf{listo}} \\
-    Un mundo completo con esas piezas (Colonia Ares) & \textcolor{teal!70!black}{\textbf{listo}} \\
-    Memoria-simulación con las mismas piezas & \textcolor{teal!70!black}{\textbf{listo}} \\
-    Verdad registrada hora a hora & \textcolor{teal!70!black}{\textbf{listo}} \\
-    Visualización: en vivo, a mano y repetición & \textcolor{teal!70!black}{\textbf{listo}} \\
-    Mundos desde un archivo de configuración & \textcolor{orange!80!black}{\textbf{en curso}} \\
+    1K & Reservas que bajan, cada una a su ritmo \\
+    1I & Robots con rutina: llevar un repuesto de uno a otro \\
+    2K, 2I & Lo mismo, de día y de noche (cambian el gasto y las rutinas) \\
+    3 & Reservas y entrega a la vez \\
+    4 & El 3 con tormentas que cierran caminos \\
     \bottomrule
     \end{tabularx}
     }
 
-    \vspace{0.15cm}
-    \begin{exampleblock}{Bots de prueba}
-      \footnotesize Programas simples, sin LLM (quedarse quieto, recorrer siempre lo mismo, recordar lo último visto, proyectar). Sirven para revisar el entorno: si un bot que no recuerda nada gana, el mundo no exige memoria.
-    \end{exampleblock}
+    \vspace{0.12cm}
+    \begin{block}{Cómo se mide}
+      \scriptsize No se gana ni se pierde: el mundo corre hasta el plazo y se mide en \textbf{horas-reserva en 0} y \textbf{horas hasta entregar}. El techo de cada nivel lo da el algoritmo con información completa.
+    \end{block}
   \end{column}
-  \begin{column}{0.47\textwidth}
-    \placeholder[5cm]{CAPTURA PENDIENTE: el mismo momento de una partida, lado a lado: lo que dice la memoria-simulación de un sector que el robot no ve y lo que dice la verdad registrada.}
+  \begin{column}{0.5\textwidth}
+    \centering
+    \begin{tikzpicture}
+    \begin{axis}[
+        width=\linewidth, height=4.6cm,
+        xmin=0, xmax=72, ymin=0, ymax=100,
+        xtick={0,12,24,36,48,60,72}, ytick={0,25,50,75,100},
+        xlabel={hora de la partida}, ylabel={batería de la antena (\%)},
+        label style={font=\scriptsize}, tick label style={font=\tiny},
+        legend style={font=\tiny, at={(0.03,0.04)}, anchor=south west, cells={anchor=west}},
+        unbounded coords=jump, clip=false]
+      \foreach \n in {12,36,60} {
+        \edef\noche{\noexpand\fill[udecblue!10] (axis cs:\n,0) rectangle (axis cs:\n+12,100);}\noche }
+      \node[font=\tiny, text=udecblue!70] at (axis cs:18,94) {noche};
+      \addplot[very thick, udecblue] table[col sep=comma, x=t, y=verdad] {figs/reserva_2K_s8_antena.csv};
+      \addlegendentry{verdad}
+      \addplot[thick, udecgold!90!black, densely dashed] table[col sep=comma, x=t, y=sim] {figs/reserva_2K_s8_antena.csv};
+      \addlegendentry{memoria-simulación}
+      \addplot[thick, gray] table[col sep=comma, x=t, y=foto] {figs/reserva_2K_s8_antena.csv};
+      \addlegendentry{lo último visto}
+      \draw[-{Stealth[length=1.5mm]}, udecdark] (axis cs:7,52) node[below, font=\tiny] {la mira} -- (axis cs:7,70);
+    \end{axis}
+    \end{tikzpicture}\par
+    {\scriptsize Level 2K: el robot mira la antena en la hora 7 y no vuelve. La memoria-simulación sigue la verdad, más rápido de noche, hasta 0; lo último visto se queda en 74\,\%.\par}
   \end{column}
 \end{columns}
 \end{frame}
@@ -37,15 +58,15 @@
 % ------------------------------------------------------------------ 11
 \begin{frame}{Aprendizajes y conclusión}
 \storyboard{Acto 3 · Resultados}{$\approx$\,55\,s}{Resultados y aprendizajes (conexión con el problema) + limitaciones}{%
-  Tres aprendizajes del camino, una conclusión que responde a la pregunta del inicio y las limitaciones dichas de frente.}
+  Tres aprendizajes del camino (el entorno debe exigir lo que aporta el LLM; TextWorld; medir en vez de ganar), una conclusión que responde a la pregunta del inicio y las limitaciones dichas de frente.}
 
 \begin{columns}[T]
   \begin{column}{0.5\textwidth}
     \textbf{\small Aprendizajes}
     \begin{enumerate}\footnotesize
-      \item \textbf{TextWorld no sirve para esta pregunta}: en un mundo estático no hay nada que proyectar.
-      \item \textbf{Un entorno puede parecer exigente y ganarse sin memoria.} Las primeras misiones de la colonia se ganaban así; los bots de prueba lo mostraron a tiempo.
-      \item \textbf{Usar las mismas piezas en el mundo y en la memoria} hace fieles las proyecciones y saca el ruido de la herramienta de los experimentos.
+      \item \textbf{Un entorno puede parecer exigente y resolverse sin memoria}; hay que medirlo antes de usar un LLM. Y lo que aporta un LLM no es calcular la decisión (eso lo hace un algoritmo), sino \textbf{interpretar lo que ve y ajustar lo que cree}: el entorno tiene que exigir eso.
+      \item \textbf{Un entorno conocido no garantiza que sirva para la pregunta.} TextWorld es estático: solo cambia lo que el agente toca, así que no había nada que proyectar.
+      \item \textbf{Ganar o perder esconde las diferencias.} Medir horas-reserva en 0 y horas hasta entregar da una escala continua para comparar memorias.
     \end{enumerate}
   \end{column}
   \begin{column}{0.47\textwidth}
@@ -54,7 +75,7 @@
     \end{block}
     \vspace{0.1cm}
     \begin{alertblock}{Limitaciones}
-      \footnotesize Hoy la memoria usa las reglas verdaderas · un solo mundo construido · la configuración por archivo está en curso · la memoria aún no se compara con otras.
+      \footnotesize Todavía no se mide ninguna memoria en el entorno · hay un solo mundo.
     \end{alertblock}
   \end{column}
 \end{columns}
