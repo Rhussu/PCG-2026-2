@@ -153,7 +153,7 @@ def test_episode_probes_the_memory_against_the_truth():
         responses.append(calls(("execute_action", {"command": "wait 6"})))
         responses += [calls(("answer_question", {"answer": "unknown"}))] * 6
     agent = agent_with(*responses)
-    env = ColonyEnv("intercept", 2, 7)
+    env = ColonyEnv("keep_alive", 2, 7)  # intercept no tiene reservas: aquí hay sondeos de robots y de niveles
     episode = ColonyEpisode(agent, env, max_steps=3, probe_every=1, probe_seed=7)
     episode.run()
     assert episode.probes, "debería haber sondeos sobre lo percibido"

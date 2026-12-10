@@ -4,6 +4,9 @@
     COLONY_WORLD=worlds/mi_colonia.yaml solara run colony/viz.py  # en vivo, un mundo escrito en un archivo
     COLONY_RUN=test_results/colony_<id> solara run colony/viz.py  # replay de una partida grabada
 
+Arriba, junto al botón de tema, se cambia entre la vista en vivo y la de replay; cada una tiene su partida y sus
+parámetros (la partida en vivo sigue donde estaba al volver). COLONY_RUN abre directo en el replay.
+
 Por SSH: `ssh -L 8765:localhost:8765 <usuario>@magi.inf.udec.cl` y abrir http://localhost:8765.
 
 Paneles:
@@ -14,13 +17,13 @@ Paneles:
   Esperar). "Lo que lee el agente": el mensaje del turno tal como lo recibe el LLM.
 - Reloj y bitácora: hora, horas que quedan, una franja de tiempo con un tramo por acción y la lista de acciones.
 - Reservas: el nivel de cada reserva en el tiempo.
-En vivo el robot también puede moverse solo: `idle` espera de a una hora y `random` elige comandos al azar.
+La vista en vivo es para que la juegue una persona (sin bots ni play/step): en la barra lateral se elige misión, nivel,
+mundo y semilla, y se empieza una partida nueva. La vista de replay reproduce partidas grabadas de los agentes.
 """
 from __future__ import annotations
 
 import json
 import os
-import random
 import sys
 from html import escape
 from pathlib import Path
@@ -34,11 +37,11 @@ if _ROOT not in sys.path:
 import mesa  # noqa: E402
 import mesa.visualization.solara_viz as _mesa_solara_viz  # noqa: E402
 import solara  # noqa: E402
+import solara.lab  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from mesa.visualization import SolaraViz  # noqa: E402
 from mesa.visualization.utils import force_update, update_counter  # noqa: E402
 
-from agente.base import PLACEHOLDER  # noqa: E402
 from agente.prompts import build_turn_message  # noqa: E402
 from colony.env import MAX_WAIT, ColonyEnv  # noqa: E402
 from colony.missions import MISSIONS  # noqa: E402
@@ -48,7 +51,6 @@ from colony.viz_map import Layout as MapLayout  # noqa: E402  (no `Layout`: Sola
 
 _mesa_initial_layout = _mesa_solara_viz.make_initial_grid_layout
 
-POLICIES = ("manual", "idle", "random")
 MODULE_COLORS = ["#2e86c1", "#28b463", "#d68910", "#c0392b", "#8e44ad"]
 KIND_NAMES = {"move": "moverse", "recharge": "recargar", "wait": "esperar", "give": "entregar", "invalid": "inválida"}
 
@@ -85,13 +87,15 @@ def decisions_from_session(session: dict[str, Any] | None) -> list[dict[str, Any
 
 
 class ColonyViz(mesa.Model):
-    """Modelo que mira la colonia: reproduce una partida grabada o juega una en vivo. Un paso de la viz es un tick
-    en el replay y una acción en vivo.
+    """Modelo que mira la colonia: reproduce una partida grabada (un paso de la viz es un tick) o deja jugar una en
+    vivo a una persona (cada botón es una acción).
     """
 
     def __init__(self, source: str = "live", run_dir: str = "", mission: str = "keep_alive", level: str = "3",
-                 seed: int = 0, policy: str = "manual", world: str = "", rng=None) -> None:
+                 seed: int = 0, world: str = "", rng=None) -> None:
         super().__init__(rng=rng)
+        # Con qué se creó: la barra lateral los muestra al volver a esta vista
+        self.args = {"run_dir": run_dir, "mission": mission, "level": str(level), "world": world, "seed": seed}
         self.source = source if source in ("live", "replay") else "live"
         self.error: str | None = None
         self.index = 0
@@ -99,14 +103,14 @@ class ColonyViz(mesa.Model):
         self.observations: list[tuple[int, str]] = []
         self.turn_message: str | None = None
         self.env: ColonyEnv | None = None
-        self.policy = policy if policy in POLICIES else "manual"
-        self._rng = random.Random(seed)
         self.result: dict[str, Any] | None = None
         if self.source == "replay":
             try:
                 header, self.frames, session = load_run(run_dir)
             except (OSError, StopIteration, json.JSONDecodeError) as exc:
-                self.error = f"No se pudo leer la partida en '{run_dir}': {exc}"
+                self.error = (f"No se pudo leer la partida en '{run_dir}': {exc}" if run_dir.strip() else
+                              "Escribe la carpeta de una partida (test_results/colony_<id>) en la barra lateral y "
+                              "aprieta RESET. Mientras, se muestra una partida en vivo.")
                 self.source = "live"
             else:
                 self._load_replay(header, session)
@@ -145,7 +149,7 @@ class ColonyViz(mesa.Model):
         name = f"{self.env.spec.name} · " if world and self.env.spec.name else ""
         self.title = f"{name}{mission} · nivel {level} · semilla {seed}"
         self.layout = MapLayout.from_spec(self.env.spec)
-        self.agent_name = {"manual": "tú (manual)", "idle": "idle", "random": "random"}[self.policy]
+        self.agent_name = "tú (manual)"
         self.objective = self.env.objective
         self.horizon = self.env.horizon
         self.costs = {frozenset(edge): int(model.graph.edges[edge]["cost"]) for edge in model.graph.edges}
@@ -223,18 +227,11 @@ class ColonyViz(mesa.Model):
         self.running = not self.env.done
 
     def step(self) -> None:
+        """Avanza un tick del replay (en vivo la partida solo avanza con las acciones de quien juega)."""
         if self.source == "replay":
             if self.index < len(self.frames) - 1:
                 self.index += 1
             self.running = self.index < len(self.frames) - 1
-            return
-        if self.env is None or self.env.done or self.policy == "manual":
-            return
-        if self.policy == "idle":
-            self.act("wait 1")
-        else:
-            command = self._rng.choice(self.env.admissible_commands())
-            self.act(PLACEHOLDER.sub(lambda _: str(self._rng.randint(1, 12)), command))
 
 
 # ---------------------------------------------------------------------- textos de los paneles
@@ -280,8 +277,8 @@ def robot_status(model: ColonyViz) -> str:
         f"- 📍 **Dónde:** {_where(model)}.",
         f"- 👀 **Ves aquí:** {_seen_here(model)}.",
         f"- 🎒 **Llevas:** {', '.join(carrying) if carrying else 'nada'}.",
-        f"- 🗺️ **Conoce** {len(known.sectors)} de {len(model.layout.sectors)} sectores ({len(known.visited)} explorados) y vio "
-        f"{len(known.modules)} de {len(model.frame['modules'])} reservas.",
+        f"- 🗺️ **Conoce** {len(known.sectors)} de {len(model.layout.sectors)} sectores ({len(known.visited)} explorados)"
+        + (f" y vio {len(known.modules)} de {len(model.frame['modules'])} reservas." if model.frame["modules"] else "."),
     ]
     if model.result and (model.source == "live" or model.index == len(model.frames) - 1):
         status = {"won": "✅ ganada", "lost": "❌ perdida"}.get(model.result.get("status"), model.result.get("status"))
@@ -332,7 +329,7 @@ def RobotPanel(model: ColonyViz):
         solara.Warning(model.error)
     solara.Markdown(robot_status(model))
     env = model.env
-    if model.source == "live" and model.policy == "manual" and env is not None and not env.done:
+    if model.source == "live" and env is not None and not env.done:
         commands, notes = env.admissible_commands(), env.command_notes()
 
         def run(command: str) -> None:
@@ -415,6 +412,9 @@ def draw_levels(model: ColonyViz) -> Figure:
 @solara.component
 def LevelsPlot(model: ColonyViz):
     update_counter.get()
+    if not model.frame["modules"]:
+        solara.Markdown("*Esta misión no tiene reservas.*")
+        return
     solara.FigureMatplotlib(draw_levels(model), format="png")
 
 
@@ -429,29 +429,87 @@ LAYOUT = [
 _mesa_solara_viz.make_initial_grid_layout = lambda n: LAYOUT[:n] if n <= len(LAYOUT) else _mesa_initial_layout(n)
 
 
-MODEL_PARAMS = {
-    "source": {"type": "Select", "value": "replay" if os.getenv("COLONY_RUN") else "live",
-               "values": ["live", "replay"], "label": "Modo"},
-    "run_dir": {"type": "InputText", "value": os.getenv("COLONY_RUN", ""), "label": "Carpeta de la partida (replay)"},
-    "mission": {"type": "Select", "value": "keep_alive", "values": sorted(MISSIONS), "label": "Misión (en vivo)"},
-    "level": {"type": "Select", "value": "3", "values": ["0", "1", "2", "3", "4"],
-              "label": "Nivel (en vivo; 3 y 4 solo keep_alive)"},
-    "world": {"type": "InputText", "value": os.getenv("COLONY_WORLD", ""),
-              "label": "Archivo de mundo (en vivo; vacío = Colonia Ares)"},
-    "seed": {"type": "SliderInt", "value": 0, "min": 0, "max": 99, "step": 1, "label": "Semilla (en vivo)"},
-    "policy": {"type": "Select", "value": "manual", "values": list(POLICIES), "label": "Robot (en vivo)"},
+LEVELS = ["0", "1", "2", "3", "4"]
+REPLAY_PARAMS = {
+    "source": "replay",
+    "run_dir": {"type": "InputText", "value": os.getenv("COLONY_RUN", ""), "label": "Carpeta de la partida"},
 }
+VIEWS = {"live": "En vivo", "replay": "Replay"}
+COMPONENTS = [(ColonyMap, 0), (RobotPanel, 0), (ClockPanel, 0), (LevelsPlot, 0)]
 
 
-def make_page():
-    initial = ColonyViz(**{name: spec["value"] for name, spec in MODEL_PARAMS.items()})
-    return SolaraViz(
-        initial,
-        components=[(ColonyMap, 0), (RobotPanel, 0), (ClockPanel, 0), (LevelsPlot, 0)],
-        model_params=MODEL_PARAMS,
-        name=(initial.env.spec.name if initial.env is not None and initial.env.spec.name else "Colonia Ares"),
-        play_interval=400,
-    )
+def current_params(params: dict[str, Any], model: ColonyViz) -> dict[str, Any]:
+    """Los parámetros de una vista con los valores de su partida actual (no los iniciales)."""
+    return {name: {**spec, "value": model.args.get(name, spec["value"])} if isinstance(spec, dict) else spec
+            for name, spec in params.items()}
 
 
-page = make_page()
+def _title(model: ColonyViz) -> str:
+    return model.env.spec.name if model.env is not None and model.env.spec.name else "Colonia Ares"
+
+
+# Un modelo por vista: al cambiar de vista y volver, la partida sigue donde estaba
+view = solara.reactive("replay" if os.getenv("COLONY_RUN") else "live")
+models = {"live": solara.reactive(ColonyViz(world=os.getenv("COLONY_WORLD", ""))),
+          "replay": solara.reactive(ColonyViz(source="replay", run_dir=os.getenv("COLONY_RUN", "")))}
+
+
+@solara.component
+def NewGameForm():
+    """Partida nueva en vivo: misión, nivel, mundo y semilla (parte con los de la partida actual)."""
+    current = models["live"].value.args
+    mission, set_mission = solara.use_state(current["mission"])
+    level, set_level = solara.use_state(current["level"])
+    world, set_world = solara.use_state(current["world"])
+    seed, set_seed = solara.use_state(int(current["seed"]))
+
+    def start() -> None:
+        models["live"].set(ColonyViz(mission=mission, level=level, seed=seed, world=world))
+
+    with solara.Card("Partida nueva"):
+        solara.Select("Misión", value=mission, values=sorted(MISSIONS), on_value=set_mission)
+        solara.Select("Nivel (3 y 4 solo keep_alive)", value=level, values=LEVELS, on_value=set_level)
+        solara.InputText("Archivo de mundo (vacío = Colonia Ares)", value=world, on_value=set_world)
+        solara.SliderInt("Semilla", value=seed, min=0, max=99, on_value=set_seed)
+        solara.Button("Empezar partida", on_click=start, color="primary", block=True)
+
+
+@solara.component
+def LiveView():
+    """Para jugar a mano: sin los controles de simulación de SolaraViz (play, step, intervalos)."""
+    model = models["live"].value
+    with solara.AppBar():
+        solara.AppBarTitle(f"{_title(model)} · En vivo")
+        solara.lab.ThemeToggle()
+    with solara.Sidebar():
+        NewGameForm()
+    _mesa_solara_viz.ComponentsView(COMPONENTS, model)
+
+
+@solara.component
+def ReplayView():
+    model = models["replay"]
+    SolaraViz(model, components=COMPONENTS, model_params=current_params(REPLAY_PARAMS, model.value),
+              name=f"{_title(model.value)} · Replay", play_interval=400)
+
+
+@solara.component
+def Layout(children=[]):  # noqa: B006  (firma que espera Solara)
+    """El diseño de la página, montado de nuevo en cada vista (`key`). Solara lleva la barra lateral a este diseño y
+    ahí compara los controles por posición: sin la `key`, los controles de una vista quedarían vivos en la otra
+    (RESET en el replay creaba una partida en vivo).
+    """
+    solara.AppLayout(children=children).key(view.value)
+
+
+@solara.component
+def Page():
+    with solara.AppBar():
+        # Los botones llevan la etiqueta (ToggleButtonsSingle arma un botón por valor)
+        by_label = {label: key for key, label in VIEWS.items()}
+        solara.ToggleButtonsSingle(value=VIEWS[view.value], values=list(by_label), dense=True,
+                                   on_value=lambda label: view.set(by_label[label]), style={"margin-left": "12px"})
+    LiveView() if view.value == "live" else ReplayView()
+
+
+page = Page

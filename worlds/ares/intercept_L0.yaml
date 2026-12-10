@@ -1,15 +1,12 @@
-# Interceptar al rover M2, nivel 0: colonia quieta (control). Robots estacionados, reservas que no se gastan, sin
-# esclusas ni día y noche.
+# Interceptar al rover M2, nivel 0: colonia quieta (control). Robots estacionados, sin esclusas ni día y noche.
+# Sin reservas: en intercept no se gastan ni se recargan (la única acción propia es `give`), así que solo distraían.
 extends: base.yaml
 level: 0
 airlocks: false
 robot_mode: parked
 
 reserve_rules:
-  use: [greenhouse, habitat, antenna]
-  start: {random: [60, 100]}
-  drain: 0
-  charge_hours: null
+  use: []
 
 player:
   carrying: [spare part]

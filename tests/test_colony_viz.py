@@ -51,8 +51,8 @@ def test_the_timeline_has_one_bar_per_action():
 def test_live_demo_shows_the_current_state_and_logs_each_action():
     from colony.viz import ColonyViz, robot_status
 
-    model = ColonyViz()  # Por defecto: keep_alive L3, manual
-    assert model.env.mission_id == "keep_alive" and model.env.level == 3 and model.policy == "manual"
+    model = ColonyViz()  # Por defecto: keep_alive L3, la juega una persona
+    assert model.env.mission_id == "keep_alive" and model.env.level == 3 and model.agent_name == "tú (manual)"
     model.act("go to road to greenhouse")
     # El último tick del log es de durante el movimiento; lo que se muestra es dónde quedó el robot
     assert model.frame["player"]["road"] == ["habitat", "greenhouse"]
