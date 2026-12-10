@@ -1,5 +1,0 @@
-# Interceptar al rover M2, nivel 2: además, los robots siguen su rutina y hay día y noche.
-extends: intercept_L1.yaml
-level: 2
-robot_mode: routine
-daynight: {sol_length: 24, sunrise: 6, sunset: 18}

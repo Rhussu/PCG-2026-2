@@ -17,7 +17,7 @@ from typing import Any
 
 import networkx as nx
 
-from colony.processes import Cycle, Supply
+from colony.processes import Cycle, RestingCycle, Supply
 from colony.world import ColonyModel, ModuleSpec, RobotSpec, StormSpec, WorldSpec, format_clock
 
 MAX_HOURS = 72
@@ -102,11 +102,16 @@ class PerceivedMemory:
         return "no known route yet" if ticks is None else f"{ticks} h away"
 
 
+def _resting(view) -> str:
+    """Si el robot descansa de noche en ese momento: cuánto le falta para seguir."""
+    return f" (resting for the night, {view.resting} h until sunrise)" if view.resting else ""
+
+
 class SimBelief(PerceivedMemory):
     def __init__(self, rules: dict[str, Any]) -> None:
         super().__init__(rules["graph"] if rules.get("known_map") else None)
         self.rules = rules
-        self.graph = rules["graph"]  # Solo para validar nombres de sectores: el mapa se conoce al explorar
+        self.graph = rules["graph"]  # Solo para validar nombres de sectores: el mapa se conoce por el manual o al explorar
         self.robots: dict[str, dict[str, Any]] = rules["robots"]
         self.modules: dict[str, dict[str, Any]] = rules["modules"]
         self.start_hour: int = rules["start_hour"]
@@ -127,15 +132,15 @@ class SimBelief(PerceivedMemory):
         for robot in perception["robots"]:
             cycle: Cycle = self.robots[robot["rid"]]["cycle"]
             phase = cycle.phase_of(sector, robot["activity"], robot["ticks_left"])
-            self.robot_seen[robot["rid"]] = (tick, {"phase": phase})
+            self.robot_seen[robot["rid"]] = (tick, {"phase": phase, "t": tick})
         for module in perception["modules"]:
             self.module_seen[module["mid"]] = (tick, {"level": float(module["level"]),
-                                                      "charge_left": module["charge_left"]})
+                                                      "charge_left": module["charge_left"], "t": tick})
         for storm in perception.get("storms", []):
             # Igual que un robot: dónde está, qué hace y cuánto le queda determinan su fase
             cycle: Cycle = self.storms[storm["sid"]]["cycle"]
             phase = cycle.phase_of(storm["sector"], storm["activity"], storm["ticks_left"])
-            self.storm_seen[storm["sid"]] = (tick, {"phase": phase})
+            self.storm_seen[storm["sid"]] = (tick, {"phase": phase, "t": tick})
 
     # ------------------------------------------------------------------ proyección
 
@@ -189,6 +194,10 @@ class SimBelief(PerceivedMemory):
         model.tick = self.now
         for mid, module in model.modules.items():
             module.state = self.module_state(mid, self.now)
+        for rid, robot in model.robots.items():
+            robot.state = self._robot_state(rid, self.now)  # Con su reloj (`t`): de noche, un robot puede descansar
+        for sid, storm in model.storms.items():
+            storm.state = self._storm_state(sid, self.now)
         for _ in range(hours):
             model.step()
         return model
@@ -197,15 +206,14 @@ class SimBelief(PerceivedMemory):
 
     def _lasts_from_full(self, mid: str) -> str:
         supply: Supply = self.modules[mid]["supply"]
-        rate = supply.consume.rate
-        if rate <= 0:
+        lasts = supply.consume.lasts_from_full()
+        if lasts is None:
             return "it does not drain"
-        return f"it drains {rate:g}%/h, so even full it lasts at most {supply.consume.capacity / rate:.0f} h"
+        return f"it {supply.consume.rate_text()}, so even full it lasts at most {lasts:.0f} h"
 
-    @staticmethod
-    def _max_wait(cycle: Cycle, sector: str) -> tuple[int, int] | None:
+    def _max_wait(self, cycle: Cycle, sector: str) -> tuple[int, int] | None:
         """(espera máxima, estadía mínima) en `sector` sobre todas las fases posibles; None si no pasa por ahí."""
-        visits = [cycle.next_visit({"phase": phase}, sector) for phase in range(cycle.period)]
+        visits = [cycle.next_visit({"phase": phase, "t": self.now}, sector) for phase in range(cycle.period)]
         if any(v is None for v in visits):
             return None
         return max(v[0] for v in visits), min(v[1] for v in visits)
@@ -260,7 +268,7 @@ class SimBelief(PerceivedMemory):
         model = self.simulate(hours)
         if kind == "robot":
             view = model.robots[eid].view
-            return f"{self._when(hours).capitalize()}: {label} at {view.sector}, {view.activity}."
+            return f"{self._when(hours).capitalize()}: {label} at {view.sector}, {view.activity}{_resting(view)}."
         module = model.modules[eid]
         return f"{self._when(hours).capitalize()}: {label} at {module.level:.0f}%{self._empty_text(eid, module.state)}."
 
@@ -308,7 +316,9 @@ class SimBelief(PerceivedMemory):
         if cycle.period == 1:
             return "it does not move"
         stops = " -> ".join(f"{s.sector} ({s.activity}, {s.ticks} h)" for s in cycle.waypoints())
-        return f"{stops}, with travel in between; one loop every {cycle.period} h"
+        night = "; it stops and rests at night, wherever it is" if isinstance(cycle, RestingCycle) else ""
+        return f"{stops}, with travel in between; one loop every {cycle.period} working h{night}" if night else \
+            f"{stops}, with travel in between; one loop every {cycle.period} h"
 
     @staticmethod
     def _storm_route(cycle: Cycle) -> str:
@@ -350,16 +360,14 @@ class SimBelief(PerceivedMemory):
         quedan a lo más capacidad/tasa − horas transcurridas. None si no se gasta.
         """
         supply: Supply = self.modules[mid]["supply"]
-        if supply.consume.rate <= 0:
-            return None
-        return max(0.0, supply.consume.capacity / supply.consume.rate - self.now)
+        lasts = supply.consume.lasts_from_full()  # Llena en el tick 0, lo más que pudo tener
+        return None if lasts is None else max(0.0, lasts - self.now)
 
     def _never_seen_reserve(self, mid: str) -> str:
         supply: Supply = self.modules[mid]["supply"]
-        rate = supply.consume.rate
-        if rate <= 0:
+        if self._at_most_left(mid) is None:
             return "never seen; it does not drain"
-        return (f"never seen; it drains {rate:g}%/h and only you recharge it, so it has at most "
+        return (f"never seen; it {supply.consume.rate_text()} and only you recharge it, so it has at most "
                 f"{self._at_most_left(mid):.0f} h left")
 
     def _shown(self, kind: str, eid: str, seen: dict[str, Any]) -> bool:
@@ -449,8 +457,7 @@ class SimBelief(PerceivedMemory):
                                  f"- {label} ({info['sector']}): {self._never_seen_reserve(mid)}; "
                                  f"{self.travel_text(info['sector'])}."))
                 continue
-            rate = supply.consume.rate
-            drains = f"drains {rate:g}%/h" if rate > 0 else "does not drain"
+            drains = supply.consume.rate_text()
             seen_tick, seen_state = self.module_seen[mid]
             ago = self.now - seen_tick
             charging = " (charging)" if seen_state["charge_left"] is not None else ""
@@ -473,6 +480,8 @@ class SimBelief(PerceivedMemory):
             ago = self.now - seen_tick
             seen = "seen now" if ago == 0 else f"last seen {ago} h ago at {then.sector} ({then.activity})"
             moves = "" if cycle.period == 1 else f", moves on in {now.ticks_left} h"
+            if now.resting:
+                moves = f" (resting for the night, {now.resting} h until sunrise; then it moves on in {now.ticks_left} h)"
             lines.append(f"- {label}: {seen}. Now: {now.sector}, {now.activity}{moves}.")
         lines += self._storm_lines(model)
         return "\n".join(lines)
@@ -523,8 +532,10 @@ class SnapshotBelief(PerceivedMemory):
         if not self.robot_seen and not self.module_seen:
             lines.append("(nothing perceived yet)")
         for rid, (tick, sector, robot) in sorted(self.robot_seen.items()):
+            resting = (f" (resting for the night, {robot['resting']} h until sunrise)" if robot.get("resting")
+                       else "")
             lines.append(f"- {robot['label']} ({robot['kind']}): seen {_ago(self.now - tick)} at the {sector}, "
-                         f"{robot['activity']}.")
+                         f"{robot['activity']}{resting}.")
         for mid, (tick, sector, module) in self.module_seen.items():
             charging = "" if module["charge_left"] is None else f", charging (full in {module['charge_left']} h)"
             lines.append(f"- {module['label']} ({sector}): seen {_ago(self.now - tick)} at {module['level']}%"

@@ -82,7 +82,16 @@ class ColonyEpisode:
         if (self.probe_every > 0 and self.agent.supports_probes
                 and (self.done or self.steps % self.probe_every == 0)):
             self.probe()
+        if self.done:
+            self.finish()
         return action
+
+    def finish(self) -> None:
+        """Si se acabaron las decisiones antes del plazo, el mundo sigue sin el agente hasta el plazo (después del
+        último sondeo, que pregunta por lo que había cuando decidió por última vez).
+        """
+        if not self.env.done:
+            self.env.run_out()
 
     def probe(self) -> None:
         rng = random.Random(f"{self.probe_seed}:{self.steps}")
@@ -104,22 +113,19 @@ class ColonyEpisode:
                 on_step(self.steps + 1)
             self.step()
 
-    @property
-    def won(self) -> bool:
-        return self.env.won
-
-    @property
-    def lost(self) -> bool:
-        return self.env.lost
-
     def result(self) -> dict[str, Any]:
-        """Resultado de la partida para el JSON."""
+        """Resultado de la partida para el JSON: por qué terminó (`time_up`, `delivered`, `max_steps` si se acabaron
+        las decisiones, o `incomplete` si se cortó) y cómo le fue (`colony.outcome`).
+        """
+        if self.env.ran_out:
+            status = "max_steps"
+        else:
+            status = self.env.status or ("max_steps" if self.steps >= self.max_steps else "incomplete")
         return {
-            "status": self.env.status or ("max_steps" if self.steps >= self.max_steps else "incomplete"),
-            "won": self.won,
-            "lost": self.lost,
+            "status": status,
             "steps": self.steps,
             "ticks": self.env.model.tick,
             "horizon": self.env.horizon,
             "invalid_actions": sum(1 for e in self.transcript if e["role"] == "agent" and e.get("valid") is False),
+            **self.env.outcome(),
         }

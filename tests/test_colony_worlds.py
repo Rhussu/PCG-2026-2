@@ -1,8 +1,8 @@
 """Mundos desde archivos de configuración (`worlds/`).
 
-La huella (`tests/fixtures/ares_fingerprints.json`) se generó con el código de antes de pasar Colonia Ares a archivos
-(constantes en `colony/world.py` y `colony/missions.py`): los archivos deben construir exactamente los mismos mundos y
-partidas en cada misión, nivel y semilla.
+La huella (`tests/fixtures/ares_fingerprints.json`) guarda un hash de cada nivel de Colonia Ares en varias semillas
+(reglas, objetivo y una partida al azar completa): avisa si un cambio altera los mundos o las partidas sin querer. Si
+el cambio es a propósito, se regenera con `python -c "from tests.test_colony_worlds import regenerate; regenerate()"`.
 """
 import hashlib
 import json
@@ -12,13 +12,12 @@ from pathlib import Path
 from colony.env import ColonyEnv
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ares_fingerprints.json"
-ARES_LEVELS = [("intercept", 0), ("intercept", 1), ("intercept", 2),
-               ("keep_alive", 0), ("keep_alive", 1), ("keep_alive", 2), ("keep_alive", 3)]
-SEEDS = range(50)
+ARES_LEVELS = ["1K", "1I", "2K", "2I", "3", "4"]
+SEEDS = range(30)
 
-# Solo las claves que existían al generar la huella: agregar claves nuevas (por ejemplo, tormentas) no la rompe.
-RULE_KEYS = ("level", "robots", "modules", "daynight", "airlocks", "costs")
-FRAME_KEYS = ("tick", "sol", "hour", "daylight", "player", "robots", "modules", "decision", "action")
+# Las claves que se comparan (agregar otras claves al log no rompe la huella).
+RULE_KEYS = ("level", "robots", "modules", "daynight", "airlocks", "costs", "mission", "storms")
+FRAME_KEYS = ("tick", "sol", "hour", "daylight", "player", "robots", "modules", "storms", "item", "decision", "action")
 
 
 def fingerprint(env: ColonyEnv, seed: int, steps: int = 60) -> str:
@@ -45,13 +44,17 @@ def fingerprint(env: ColonyEnv, seed: int, steps: int = 60) -> str:
 
 
 def all_fingerprints() -> dict[str, str]:
-    return {f"{mission}_L{level}_s{seed}": fingerprint(ColonyEnv(mission, level), seed)
-            for mission, level in ARES_LEVELS for seed in SEEDS}
+    return {f"Level_{level}_s{seed}": fingerprint(ColonyEnv(level), seed) for level in ARES_LEVELS for seed in SEEDS}
 
 
-def test_ares_from_files_matches_the_original_worlds():
+def regenerate() -> None:
+    FIXTURE.write_text(json.dumps(all_fingerprints(), indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def test_ares_worlds_do_not_change_by_accident():
     expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
     actual = all_fingerprints()
+    assert set(expected) == set(actual)
     different = sorted(k for k in expected if actual.get(k) != expected[k])
     assert not different, f"{len(different)} mundos cambiaron, por ejemplo: {different[:5]}"
 
@@ -60,7 +63,8 @@ def test_ares_from_files_matches_the_original_worlds():
 
 import pytest  # noqa: E402
 
-from colony.config import WorldConfigError, ares_levels, build_world, load_world, merge  # noqa: E402
+from colony.config import (ARES_WORLD, WorldConfigError, build_world, load_world, merge,  # noqa: E402
+                           world_levels)
 from colony.probes import answered_sector  # noqa: E402
 from colony.viz_map import Layout, knowledge_from, render_map  # noqa: E402
 
@@ -81,7 +85,7 @@ reserves:
   base: {label: Base air, sector: base}
 reserve_rules: {start: 50, drain: 2.0, charge_hours: 2}
 player: {start: base}
-mission: {type: keep_alive, goal: survive, horizon: 20}
+mission: {type: keep_alive, horizon: 20}
 """
 
 
@@ -107,13 +111,16 @@ def test_a_minimal_world_plays_and_extends_works(tmp_path):
                                                     "wait <hours>"]
     while not env.done:
         env.step("wait 12")
-    assert env.won  # 50 % a 2 %/h dura 25 h, más que el plazo de 20 h
+    assert env.status == "time_up" and env.outcome()["reserve_hours_at_zero"] == 0  # 50 % a 2 %/h dura 25 h > 20 h
     child = write(tmp_path, "extends: world.yaml\nreserve_rules: {start: 30}\n", "child.yaml")
     env = ColonyEnv(world=child, seed=1)
     env.reset()
     while not env.done:
         env.step("wait 12")
-    assert env.lost and env.model.tick == 15  # Con 30 % se acaba a las 15 h; lo demás viene del padre
+    # Con 30 % se vacía a las 15 h y queda en 0 hasta el plazo (horas 15 a 20); lo demás viene del padre
+    outcome = env.outcome()
+    assert env.model.tick == 20 and outcome["reserve_hours_at_zero"] == 6 and outcome["most_forgotten"] == "base"
+    assert outcome["reserves"]["base"] == {"min_level": 0.0, "hours_at_zero": 6, "times_emptied": 1}
 
 
 def test_errors_name_what_is_wrong(tmp_path):
@@ -123,7 +130,8 @@ def test_errors_name_what_is_wrong(tmp_path):
         "robots: {B1: {routine: [{sector: moon, hours: 1}]}}": "robots.B1.routine[0]",
         "reserve_rules: {start: 50, drain: {shuffle: [1, 2]}, charge_hours: 2}": "un valor por reserva usada",
         "reserve_rules: {start: {random: [9, 1]}, drain: 1, charge_hours: 2}": "dos enteros",
-        "mission: {type: intercept, target: Z9, horizon: 5}": "mission.target",
+        "mission: {type: deliver, from: B1, to: Z9, horizon: 5}": "mission.to",
+        "mission: {type: deliver, from: B1, to: B1, horizon: 5}": "robots distintos",
         "mission: {type: chase, horizon: 5}": "mission.type",
         "player: {start: moon}": "player.start",
     }
@@ -145,11 +153,30 @@ def test_random_values_follow_the_seed():
     assert first.graph.edges["dome", "power field"]["cost"] == 3  # esclusa
 
 
-def test_ares_levels_come_from_the_files():
-    assert ares_levels("intercept") == [0, 1, 2]
-    assert ares_levels("keep_alive")[:4] == [0, 1, 2, 3]
-    with pytest.raises(ValueError, match="no tiene nivel 9"):
-        ColonyEnv("keep_alive", 9).reset()
+def test_ares_levels_live_in_one_file_and_turn_parts_of_the_world_on():
+    assert world_levels() == ["1K", "1I", "2K", "2I", "3", "4"]
+    specs = {level: build_world(load_world(ARES_WORLD, level), seed=0) for level in world_levels()}
+    assert not specs["1K"].robots and len(specs["1K"].modules) == 5 and specs["1K"].mission["type"] == "keep_alive"
+    assert len(specs["1I"].robots) == 4 and not specs["1I"].modules and specs["1I"].mission["type"] == "deliver"
+    assert specs["1K"].daynight is None and specs["2K"].daynight is not None and specs["2I"].daynight is not None
+    assert not specs["3"].storms and specs["4"].storms
+    assert all(any(e["airlock"] and e["cost"] == 3 for _, _, e in spec.graph.edges(data=True))
+               for spec in specs.values())  # Las esclusas son parte del mapa en todos los niveles
+    assert load_world(ARES_WORLD, "2K")["level_title"] and ColonyEnv("2K").level_name == "Level 2K"
+    with pytest.raises(WorldConfigError, match="no hay nivel '9'"):
+        ColonyEnv("9")
+    with pytest.raises(WorldConfigError, match="elige un nivel"):
+        load_world(ARES_WORLD)
+
+
+def test_levels_can_extend_each_other_and_cycles_are_caught(tmp_path):
+    world = MINIMAL + "levels:\n  A: {mission: {horizon: 30}}\n  B: {extends: A, reserve_rules: {start: 70}}\n"
+    path = write(tmp_path, world)
+    config = load_world(path, "B")
+    assert config["mission"]["horizon"] == 30 and config["reserve_rules"]["start"] == 70 and config["level"] == "B"
+    cycle = write(tmp_path, MINIMAL + "levels:\n  A: {extends: B}\n  B: {extends: A}\n", "cycle.yaml")
+    with pytest.raises(WorldConfigError, match="ciclo"):
+        load_world(cycle, "A")
 
 
 def test_any_world_is_drawn_and_replayed_with_its_own_layout():

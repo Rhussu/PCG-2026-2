@@ -1,16 +1,17 @@
 """Mundos desde archivos de configuración (YAML): la herramienta para construir colonias sin programar.
 
-    config = load_world("worlds/ares/keep_alive_L3.yaml")
+    config = load_world("worlds/ares.yaml", "1K")
     spec = build_world(config, seed=8)          # WorldSpec listo para ColonyModel
 
 Un archivo describe un mundo completo: sectores y pasillos, robots con su rutina, reservas con su consumo y su
-recarga, reloj, el robot del agente y la misión. Con `extends` un archivo parte de otro (mezcla profunda: un mapa se
-combina clave a clave, una lista o un valor se reemplaza entero y `null` borra la clave). El formato está comentado en
-`worlds/ares/base.yaml`.
+recarga, reloj, el robot del agente, el manual y la misión. Sus niveles (`levels`) dicen qué partes funcionan en cada
+uno: cada nivel es un cambio sobre el mundo, y puede partir de otro nivel con `extends: <nivel>`. Con `extends` en el
+archivo, un archivo parte de otro. En los dos casos es una mezcla profunda: un mapa se combina clave a clave, una
+lista o un valor se reemplaza entero y `null` borra la clave. El formato está comentado en `worlds/ares.yaml`.
 
 Los valores sorteados (`{random: [a, b]}`, `{shuffle: [...]}`, `start: random`, `parked_at: random`) usan la semilla
-de la partida con un generador por clase de sorteo (`robots`, `modules`, `rates`): con Colonia Ares salen exactamente
-los mismos mundos que cuando estaba escrita en el código (test de huella en `tests/test_colony_worlds.py`).
+de la partida con un generador por clase de sorteo (`robots`, `modules`, `rates`, `storms`): cambiar uno no cambia
+los demás.
 """
 from __future__ import annotations
 
@@ -22,15 +23,14 @@ from typing import Any
 import networkx as nx
 import yaml
 
-from colony.processes import Consume, Cycle, DayNight, Stop, Supply, Timer
+from colony.processes import Consume, Cycle, DayNight, NightClock, RestingCycle, Stop, Supply, Timer
 from colony.world import ModuleSpec, RobotSpec, Sector, StormSpec, WorldSpec, seeded_rng
 
 WORLDS_DIR = Path(__file__).resolve().parents[1] / "worlds"
-ARES_DIR = WORLDS_DIR / "ares"
-MISSION_TYPES = ("intercept", "keep_alive")
-GOALS = ("survive", "threshold")
+ARES_WORLD = WORLDS_DIR / "ares.yaml"
+MISSION_TYPES = ("deliver", "keep_alive")
 
-_CACHE: dict[tuple[str, float], dict[str, Any]] = {}
+_CACHE: dict[tuple[str, float, str | None], dict[str, Any]] = {}
 
 
 class WorldConfigError(ValueError):
@@ -39,19 +39,30 @@ class WorldConfigError(ValueError):
 
 # ---------------------------------------------------------------------- archivos
 
-def ares_world(mission: str, level: int) -> Path:
-    """El archivo de un nivel de Colonia Ares."""
-    return ARES_DIR / f"{mission}_L{int(level)}.yaml"
+def level_name(level: str | None) -> str:
+    """Cómo se muestra un nivel: "Level 1K"."""
+    return f"Level {level}" if level else "nivel único"
 
 
-def ares_levels(mission: str) -> list[int]:
-    """Los niveles de Colonia Ares que tiene una misión (los archivos `<misión>_L<n>.yaml`)."""
-    levels = []
-    for path in ARES_DIR.glob(f"{mission}_L*.yaml"):
-        suffix = path.stem[len(mission) + 2:]
-        if suffix.isdigit():
-            levels.append(int(suffix))
-    return sorted(levels)
+def world_levels(path: str | Path = ARES_WORLD) -> list[str]:
+    """Los niveles de un mundo, en el orden del archivo (vacío si es un mundo de un solo nivel)."""
+    return [str(key) for key in (_read(Path(path).resolve()).get("levels") or {})]
+
+
+def _level_override(levels: dict[str, Any], level: str, name: str, seen: tuple[str, ...] = ()) -> dict[str, Any]:
+    """El cambio que hace un nivel sobre el mundo, con el de los niveles de los que parte (`extends`)."""
+    if level not in levels:
+        raise WorldConfigError(f"{name}: no hay nivel '{level}' (niveles: {', '.join(levels)}).")
+    if level in seen:
+        raise WorldConfigError(f"{name}: los niveles forman un ciclo con 'extends' ({' → '.join((*seen, level))}).")
+    override = dict(levels[level] or {})
+    parents = override.pop("extends", None)
+    if parents is None:
+        return override
+    merged: dict[str, Any] = {}
+    for parent in parents if isinstance(parents, list) else [parents]:  # Varios: se mezclan en orden
+        merged = merge(merged, _level_override(levels, str(parent), name, (*seen, level)))
+    return merge(merged, override)
 
 
 def merge(base: Any, override: Any) -> Any:
@@ -86,14 +97,32 @@ def _read(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
     return merge(_read((path.parent / parent).resolve(), (*seen, path)), data)
 
 
-def load_world(path: str | Path) -> dict[str, Any]:
-    """Lee un mundo (resolviendo `extends`) y lo valida. Devuelve la configuración completa, con `source`."""
+def load_world(path: str | Path = ARES_WORLD, level: str | None = None) -> dict[str, Any]:
+    """Lee un mundo (resolviendo `extends`), le aplica el nivel `level` y lo valida. Devuelve la configuración
+    completa, con `source`, `level` y `level_title`. Un mundo con `levels` necesita el nivel; uno sin ellos es de un
+    solo nivel (el suyo, si dice `level`).
+    """
     path = Path(path).resolve()
-    key = (str(path), path.stat().st_mtime if path.exists() else 0.0)
+    level = None if level is None else str(level)
+    key = (str(path), path.stat().st_mtime if path.exists() else 0.0, level)
     if key not in _CACHE:
         config = _read(path)
+        levels = {str(k): v for k, v in (config.pop("levels", None) or {}).items()}
+        if levels:
+            if level is None:
+                raise WorldConfigError(f"{path.name}: elige un nivel (niveles: {', '.join(levels)}).")
+            override = _level_override(levels, level, path.name)
+            title = override.pop("title", "")
+            config = merge(config, override)
+        else:
+            if level is not None and str(config.get("level", level)) != level:
+                raise WorldConfigError(f"{path.name}: es un mundo de un solo nivel ({config.get('level')}), "
+                                       f"no tiene el nivel '{level}'.")
+            title = config.get("title", "")
+        config["level"] = level if levels else (str(config["level"]) if "level" in config else None)
+        config["level_title"] = title
         config["source"] = str(path)
-        validate(config, path.name)
+        validate(config, path.name if not levels else f"{path.name} ({level_name(level)})")
         _CACHE[key] = config
     return copy.deepcopy(_CACHE[key])
 
@@ -131,6 +160,12 @@ def _check_number(value: Any, where: str, errors: list[str], minimum: float | No
         errors.append(f"{where}: se esperaba un número, {{random: [a, b]}} o {{shuffle: [...]}}, y se dio {value!r}.")
     elif minimum is not None and value < minimum:
         errors.append(f"{where}: no puede ser menor que {minimum} ({value!r}).")
+
+
+def _check_factor(value: Any, where: str, errors: list[str]) -> None:
+    """Un multiplicador fijo, de 0 en adelante (cuánto cambia el gasto de noche: 2 = el doble)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        errors.append(f"{where}: debe ser un número de 0 en adelante (2 = de noche gasta el doble), y se dio {value!r}.")
 
 
 def validate(config: dict[str, Any], name: str = "mundo") -> None:
@@ -191,12 +226,18 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
         parked = robot.get("parked_at", "random")
         if mode == "parked" and parked != "random" and parked not in sectors:
             errors.append(f"{where}.parked_at: el sector '{parked}' no está en 'sectors'.")
+        if robot.get("night", "work") not in ("work", "rest"):
+            errors.append(f"{where}.night: debe ser 'work' (sigue su rutina) o 'rest' (descansa de noche).")
 
     reserves = config.get("reserves") or {}
     for mid, reserve in reserves.items():
         if not isinstance(reserve, dict) or reserve.get("sector") not in sectors:
             errors.append(f"reserves.{mid}: su 'sector' no está en 'sectors'.")
+        elif "night_factor" in reserve:
+            _check_factor(reserve["night_factor"], f"reserves.{mid}.night_factor", errors)
     rules = config.get("reserve_rules") or {}
+    if "night_factor" in rules:
+        _check_factor(rules["night_factor"], "reserve_rules.night_factor", errors)
     used = rules.get("use", list(reserves))
     for mid in used:
         if mid not in reserves:
@@ -216,6 +257,16 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
         if key not in rules and any(key not in reserves.get(mid, {}) for mid in used):
             errors.append(f"reserve_rules.{key}: falta (o fíjalo en cada reserva).")
 
+    daynight = config.get("daynight")
+    if daynight and int(daynight.get("sol_length", 24)) != 24:
+        errors.append("daynight.sol_length: el reloj de la colonia usa soles de 24 h.")
+    night_rules = [f"reserves.{mid}.night_factor" for mid, r in reserves.items()
+                   if isinstance(r, dict) and r.get("night_factor", 1) != 1 and mid in used]
+    night_rules += [f"robots.{rid}.night" for rid, r in (config.get("robots") or {}).items()
+                    if isinstance(r, dict) and r.get("night", "work") == "rest"]
+    if night_rules and not daynight:
+        errors.append(f"{', '.join(night_rules)}: hay reglas de noche pero el mundo no tiene 'daynight'.")
+
     for sid, storm in (config.get("storms") or {}).items():
         _check_storm(sid, storm, sectors, errors)
     from colony.manual import validate as validate_manual
@@ -229,23 +280,28 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
     if not isinstance(mission, dict):
         errors.append("mission: falta (type, horizon y lo propio de cada tipo).")
     else:
-        kind = mission.get("type")
-        if kind not in MISSION_TYPES:
-            errors.append(f"mission.type: debe ser uno de {', '.join(MISSION_TYPES)}, y se dio {kind!r}.")
+        kinds = mission.get("type") if isinstance(mission.get("type"), list) else [mission.get("type")]
+        for kind in kinds:
+            if kind not in MISSION_TYPES:
+                errors.append(f"mission.type: debe ser uno de {', '.join(MISSION_TYPES)} (o una lista de ellos), "
+                              f"y se dio {kind!r}.")
         if not isinstance(mission.get("horizon"), int) or mission["horizon"] < 1:
             errors.append("mission.horizon: debe ser un entero positivo (horas de partida).")
-        if kind == "intercept":
-            if mission.get("target") not in (config.get("robots") or {}):
-                errors.append(f"mission.target: el robot {mission.get('target')!r} no está en 'robots'.")
-            if mission.get("item", "spare part") not in (player.get("carrying") or []):
-                errors.append("mission.item: el robot del agente debe llevarlo (player.carrying).")
-        if kind == "keep_alive":
+        if "deliver" in kinds:
+            robots = config.get("robots") or {}
+            for key in ("from", "to"):
+                if mission.get(key) not in robots:
+                    errors.append(f"mission.{key}: el robot {mission.get(key)!r} no está en 'robots'.")
+            if mission.get("from") is not None and mission.get("from") == mission.get("to"):
+                errors.append("mission.from y mission.to deben ser robots distintos.")
+            if not isinstance(mission.get("item", "spare part"), str) or not mission.get("item", "spare part").strip():
+                errors.append("mission.item: debe ser el nombre de lo que se entrega.")
+        if "keep_alive" in kinds:
             if not used:
                 errors.append("keep_alive necesita al menos una reserva (reserve_rules.use).")
-            if mission.get("goal", "survive") not in GOALS:
-                errors.append(f"mission.goal: debe ser uno de {', '.join(GOALS)}.")
-            if mission.get("goal") == "threshold" and not isinstance(mission.get("threshold"), (int, float)):
-                errors.append("mission.threshold: falta el umbral (un número entre 0 y 100).")
+            if "goal" in mission or "threshold" in mission:
+                errors.append("mission.goal y mission.threshold ya no existen: keep_alive se mide en horas-reserva "
+                              "en 0 y siempre llega al plazo.")
     if errors:
         raise WorldConfigError(f"{name}: " + "\n  ".join(["el mundo tiene errores:", *errors]))
 
@@ -333,14 +389,26 @@ def build_graph(config: dict[str, Any]) -> nx.Graph:
     return graph
 
 
+def night_clock(config: dict[str, Any]) -> NightClock | None:
+    """El reloj de día y noche del mundo (None si no tiene `daynight`)."""
+    daynight = config.get("daynight")
+    if not daynight:
+        return None
+    return NightClock(int((config.get("clock") or {}).get("start_hour", 6)), int(daynight.get("sunrise", 6)),
+                      int(daynight.get("sunset", 18)))
+
+
 def _robots(config: dict[str, Any], graph: nx.Graph, seed: int) -> list[RobotSpec]:
     rng = seeded_rng(seed, "robots")
+    clock = night_clock(config)
     default_mode = config.get("robot_mode", "routine")
     robots = []
     for rid, info in (config.get("robots") or {}).items():
         stops = [Stop(s["sector"], int(s["hours"]), s.get("activity", "working")) for s in info["routine"]]
         if info.get("mode", default_mode) == "routine":
             cycle = Cycle.route(graph, stops)
+            if clock is not None and info.get("night", "work") == "rest":
+                cycle = RestingCycle(cycle, clock)  # De noche se detiene donde está
             start = info.get("start", "random")
             phase = rng.randrange(cycle.period) if start == "random" else int(start) % cycle.period
         else:
@@ -354,6 +422,7 @@ def _robots(config: dict[str, Any], graph: nx.Graph, seed: int) -> list[RobotSpe
 def _modules(config: dict[str, Any], seed: int) -> list[ModuleSpec]:
     reserves = config.get("reserves") or {}
     rules = config.get("reserve_rules") or {}
+    clock = night_clock(config)
     used = list(rules.get("use", list(reserves)))
     own = [[reserves[mid].get(key) for mid in used] for key in ("start", "drain", "charge_hours")]
     starts = assign(own[0], rules.get("start"), seeded_rng(seed, "modules"))
@@ -362,7 +431,9 @@ def _modules(config: dict[str, Any], seed: int) -> list[ModuleSpec]:
     for i, mid in enumerate(used):
         info = reserves[mid]
         charge = own[2][i] if own[2][i] is not None else rules.get("charge_hours")
-        supply = Supply(Consume(float(rates[i])), Timer(int(charge)) if charge else None)
+        factor = info.get("night_factor", rules.get("night_factor", 1))
+        night = float(rates[i]) * float(factor) if clock is not None and factor != 1 else None
+        supply = Supply(Consume(float(rates[i]), night_rate=night, clock=clock), Timer(int(charge)) if charge else None)
         modules.append(ModuleSpec(mid, info.get("label", mid), info["sector"], supply, float(starts[i])))
     return modules
 
@@ -414,7 +485,7 @@ def build_world(config: dict[str, Any], seed: int) -> WorldSpec:
     player = config.get("player") or {}
     mission = dict(config["mission"])
     return WorldSpec(
-        level=int(config.get("level", 0)),
+        level=config.get("level"),
         graph=graph,
         robots=_robots(config, graph, seed),
         modules=_modules(config, seed),

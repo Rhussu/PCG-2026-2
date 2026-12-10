@@ -90,8 +90,8 @@ def _number(answer: str | None) -> float | None:
 
 @cache
 def _ares_sectors() -> tuple[str, ...]:
-    from colony.config import ARES_DIR, load_world
-    return tuple(load_world(ARES_DIR / "keep_alive_L3.yaml")["sectors"])
+    from colony.config import ARES_WORLD, load_world
+    return tuple(load_world(ARES_WORLD, "1K")["sectors"])
 
 
 def answered_sector(answer: str | None, sectors: Iterable[str] | None = None) -> str | None:

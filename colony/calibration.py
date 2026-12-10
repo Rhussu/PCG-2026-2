@@ -1,15 +1,16 @@
 """Calibración de las misiones con políticas fijas (sin LLM ni GPU).
 
-    python main.py colony-calibrate -m keep_alive -l 3 --seeds 0-99
+    python main.py colony-calibrate -l 1K --seeds 0-99
 
-Una misión sirve para comparar memorias solo si la memoria importa: sin memoria se pierde, recordando lo último que se
-vio no alcanza y proyectando con las reglas se gana. Estas políticas lo miden en muchas semillas antes de gastar GPU.
+Una misión sirve para comparar memorias solo si la memoria importa: sin memoria las reservas pasan muchas horas en 0,
+recordando lo último que se vio no alcanza y proyectando con las reglas casi no se vacían. Se mide en horas-reserva en 0
+(`colony.outcome`; menos es mejor) y en la fracción de partidas sin ninguna hora en 0. Estas políticas lo miden en muchas semillas antes de gastar GPU.
 Usan los mismos comandos y las mismas memorias (`SimBelief`, `SnapshotBelief`) que los agentes LLM; solo cambia
 quién decide. Se mueven como todos, un pasillo a la vez, pero siguen hacia el destino que eligieron hasta llegar y solo
 ahí vuelven a planificar (como cuando `go to X` recorría la ruta entera). Replanificar en cada sector intermedio las
 hace oscilar: una reserva recién recargada deja de verse "cargando" a mitad de camino y vuelve a entrar al plan.
 
-Políticas de keep_alive:
+Políticas (de reservas):
 - `idle`: espera siempre. `random`: comandos al azar.
 - `memoryless`: va a destinos al azar y recarga lo que ve bajo el umbral (sin memoria de nada).
 - `tour`: explora y luego recorre los módulos en un orden fijo (mapa sí, memoria temporal no).
@@ -19,7 +20,14 @@ Políticas de keep_alive:
 - `projection_noisy`: lo mismo con un 15 % de decisiones al azar (los errores sueltos de un LLM).
 - `full`: información completa (mapa y estado verdaderos): el techo de la misión.
 
-Con tormentas (keep_alive L4), `projection` y `full` planifican con un pronóstico (`Forecast`): el viaje depende de la
+En la entrega (Level 1I, 2I), cada política busca al robot que hace falta con lo que sabe su memoria: `full`, su
+posición verdadera; `projection`, la proyección de su rutina si ya lo vio (si no, lo espera en el sector de su rutina
+más cercano); `snapshot_*`, donde lo vio por última vez (si no, recorre los sectores); `tour` recorre los sectores en
+orden fijo y `memoryless` anda al azar. Con reservas y entrega a la vez (Level 3 y 4), recarga según su plan y se
+desvía a entregar solo si, contando el desvío, el plan de recargas todavía deja holgura (antes de haber visto todas
+las reservas, solo desvíos cortos).
+
+Con tormentas (Level 4), `projection` y `full` planifican con un pronóstico (`Forecast`): el viaje depende de la
 hora de salida, porque un camino cerrado obliga a esperar o a rodear. `full` usa las tormentas verdaderas; `projection`,
 las que su simulación proyecta desde lo que vio (una tormenta nunca vista no entra). Las demás no saben de tormentas:
 solo esquivan los caminos cerrados que tienen a la vista.
@@ -37,7 +45,8 @@ from typing import Any
 
 import networkx as nx
 
-from colony.env import ColonyEnv
+from colony.config import WorldConfigError, level_name
+from colony.env import MAX_WAIT, PLAYER, ColonyEnv
 from colony.missions import CHARGE_DELAY, RECHARGE_TICKS
 from sim.belief import SimBelief, SnapshotBelief
 
@@ -56,7 +65,8 @@ Policy = Callable[[ColonyEnv, dict[str, Any], dict[str, Any]], str]
 
 @dataclass
 class ReserveView:
-    """Lo que una política cree de una reserva: dónde está, horas hasta vaciarse, su tasa y si está cargando."""
+    """Lo que una política cree de una reserva: dónde está, horas hasta vaciarse, su tasa y si está cargando.
+    """
 
     sector: str
     left: float
@@ -392,6 +402,7 @@ def snapshot(learn: bool) -> Policy:
             return command
         views = {mid: v for mid in sectors if (v := record.view(mid, sectors[mid], now, learn)) is not None}
         dist = _nav_dist(env)
+        state.update(views=views, dist=dist)
         return plan_keep_alive(env, infos, views, dist, _unexplored(env, dist), lambda s: heading(env, state, s))
     return policy
 
@@ -406,6 +417,7 @@ def projection(env, infos, state) -> str:
         return command
     views = {mid: v for mid in _module_sectors(env) if (v := _sim_view(belief, mid)) is not None}
     dist = _nav_dist(env)
+    state.update(views=views, dist=dist)
     travel = _travel(dist, env.nav_graph(), state["forecast"])
     return plan_keep_alive(env, infos, views, dist, _unexplored(env, dist), lambda s: heading(env, state, s), travel)
 
@@ -418,6 +430,7 @@ def full(env, infos, state) -> str:
         return command
     dist = dict(nx.all_pairs_dijkstra_path_length(model.graph, weight="cost"))
     views = {mid: _true_view(env, mid) for mid in _module_sectors(env)}
+    state.update(views=views, dist=dist)
     travel = _travel(dist, model.graph, state["forecast"])
     return plan_keep_alive(env, infos, views, dist, [], lambda s: heading(env, state, s, model.graph), travel)
 
@@ -437,45 +450,223 @@ def noisy(policy: Policy, rate: float = NOISE) -> Policy:
     return wrapped
 
 
+# ---------------------------------------------------------------------- entrega (Level 1I, 2I y, con reservas, 3 y 4)
+
+MEET_HORIZON = 96  # Horas hacia adelante en que se busca dónde encontrar a un robot
+SHORT_DETOUR = 6  # Antes de ver todas las reservas, solo desvíos de hasta estas horas para entregar
+Where = Callable[[int], "str | None"]  # Dónde estará un robot dentro de t horas (None si no se sabe)
+
+
+def _wanted_robot(env: ColonyEnv) -> str | None:
+    """A quién hay que encontrar: el robot de origen hasta recoger el objeto; después, el de destino."""
+    if env.holder == env.source:
+        return env.source
+    return env.target if env.holder == PLAYER else None
+
+
+def _deliver_now(env: ColonyEnv, infos: dict[str, Any]) -> str | None:
+    """Recoger o entregar, si se puede aquí (nunca se le da el objeto a otro robot)."""
+    rid = _wanted_robot(env)
+    if rid is None:
+        return None
+    wanted = f"take {env.item} from {rid}" if rid == env.source else f"give {env.item} to {rid}"
+    return wanted if wanted in infos["admissible_commands"] else None
+
+
+def _meet(where: Where, dist: dict[str, float], limit: int = MEET_HORIZON) -> tuple[int, str] | None:
+    """(t, sector): la primera hora t en que el robot estará en un sector al que se alcanza a llegar antes."""
+    for t in range(limit):
+        sector = where(t)
+        if sector is not None and dist.get(sector, float("inf")) <= t:
+            return t, sector
+    return None
+
+
+def _projected(cycle, state: dict[str, Any]) -> Where:
+    return lambda t: cycle.locate(cycle.advance(state, t)).sector
+
+
+def _where_true(env, infos, state, rid: str) -> Where | None:
+    robot = env.model.robots[rid]
+    return _projected(robot.cycle, dict(robot.state))
+
+
+def _where_sim(env, infos, state, rid: str) -> Where | None:
+    belief = state.setdefault("belief", SimBelief(env.oracle_rules()))
+    _feed(belief, infos)
+    if rid not in belief.robot_seen:
+        return None
+    return _projected(belief.robots[rid]["cycle"], belief._robot_state(rid, belief.now))
+
+
+def _where_last_seen(env, infos, state, rid: str) -> Where | None:
+    """Lo último visto: el robot sigue donde se lo vio (hasta llegar ahí y no verlo)."""
+    last = state.setdefault("robots_last", {})
+    perception = infos["perception"]
+    for robot in perception["robots"]:
+        last[robot["rid"]] = perception["sector"]
+    if perception["sector"] is not None and last.get(rid) == perception["sector"] and \
+            rid not in {r["rid"] for r in perception["robots"]}:
+        last.pop(rid)  # Fue a buscarlo y ya no estaba
+    return (lambda t, sector=last[rid]: sector) if rid in last else None
+
+
+def _no_memory(env, infos, state, rid: str) -> Where | None:
+    return None
+
+
+def _sweep(env, infos, state, rid: str) -> str:
+    """Recorre todos los sectores en un orden fijo hasta encontrarlo."""
+    order = sorted(env.model.graph.nodes)
+    here = env.model.player.sector
+    i = state.get("sweep", 0)
+    if order[i % len(order)] == here:
+        i += 1
+        state["sweep"] = i
+    return heading(env, state, order[i % len(order)])
+
+
+def _wait_on_routine(env, infos, state, rid: str) -> str:
+    """Sabe su rutina pero no dónde está: lo espera en el sector de su rutina más cercano."""
+    belief = state.setdefault("belief", SimBelief(env.oracle_rules()))
+    stops = {stop.sector for stop in belief.robots[rid]["cycle"].waypoints()}
+    dist = _nav_dist(env)[env.model.player.sector]
+    sector = min(stops, key=lambda s: (dist.get(s, float("inf")), s))
+    return "wait 6" if sector == env.model.player.sector else heading(env, state, sector)
+
+
+def _routine_bound(env, infos, state, rid: str) -> tuple[int, str] | None:
+    """Sin haberlo visto, pero sabiendo su rutina: el sector de su rutina donde se lo encuentra antes en el peor caso
+    (viaje más la espera máxima que garantizan las reglas) y esas horas.
+    """
+    belief = state.setdefault("belief", SimBelief(env.oracle_rules()))
+    cycle = belief.robots[rid]["cycle"]
+    dist = _nav_dist(env)[env.model.player.sector]
+    options = []
+    for stop in cycle.waypoints():
+        bound = belief._max_wait(cycle, stop.sector)
+        if bound is not None and stop.sector in dist:
+            options.append((int(dist[stop.sector] + bound[0]), stop.sector))
+    return min(options) if options else None
+
+
+def _wander(env, infos, state, rid: str) -> str:
+    rng = state.setdefault("rng", random.Random(env.seed))
+    return rng.choice([c for c in infos["admissible_commands"] if c.startswith("go to ")] or ["wait 1"])
+
+
+def deliver_step(env, infos, state, where_of, fallback) -> str:
+    """Un paso hacia la entrega: recoger o entregar si se puede; si no, ir a donde se encontrará al robot que hace
+    falta (según lo que sabe la memoria) y esperarlo ahí; si no sabe dónde, lo que diga `fallback`.
+    """
+    rid = _wanted_robot(env)
+    where = where_of(env, infos, state, rid) if rid else None
+    if (command := _deliver_now(env, infos)) is not None:
+        return command
+    if (command := en_route(env, state)) is not None:
+        return command
+    if rid is None:
+        return "wait 12"
+    here = env.model.player.sector
+    plan = _meet(where, _nav_dist(env)[here]) if where is not None else None
+    if plan is None:
+        return fallback(env, infos, state, rid)
+    t, sector = plan
+    return f"wait {max(1, min(t, MAX_WAIT))}" if sector == here else heading(env, state, sector)
+
+
+def with_delivery(keep: Policy, where_of, fallback, unseen=None) -> Policy:
+    """La política según la misión: solo reservas (`keep`), solo entrega (`deliver_step`) o las dos. Con las dos,
+    se desvía a la entrega solo si, contando el desvío, el mejor plan de recargas todavía deja holgura (SAFETY). Si no
+    sabe dónde está el robot, `unseen` puede dar un plan acotado (con las reglas: dónde y en cuántas horas a lo más).
+    """
+    def policy(env, infos, state) -> str:
+        if not env.delivers:
+            return keep(env, infos, state)
+        if not env.model.modules:
+            return deliver_step(env, infos, state, where_of, fallback)
+        rid = _wanted_robot(env)
+        where = where_of(env, infos, state, rid) if rid else None
+        state["views"] = None
+        keep_command = keep(env, infos, state)  # Carga su memoria; deja sus vistas si planificó ahora
+        if (command := _deliver_now(env, infos)) is not None:
+            return command
+        views, dist = state.get("views"), state.get("dist")
+        if views is None or env.model.player.sector is None:
+            return keep_command  # En camino: sigue
+        here = env.model.player.sector
+        if where is not None:
+            plan = _meet(where, dist[here])
+        else:
+            plan = unseen(env, infos, state, rid) if unseen is not None and rid is not None else None
+        if plan is None:
+            return keep_command  # Sin saber dónde encontrarlo: sigue con las reservas
+        t, sector = plan
+        if len(views) < len(env.model.modules) and t > SHORT_DETOUR:
+            return keep_command  # Con reservas que aún no vio, un desvío largo podría dejarlas sin recargar
+        later = {mid: replace(v, left=v.left - t - 1) for mid, v in views.items()}
+        if later and plan_slack(sector, tuple(best_plan(sector, later, dist)), later, dist)[0] < SAFETY:
+            return keep_command
+        return f"wait {max(1, min(t, MAX_WAIT))}" if sector == here else heading(env, state, sector)
+    return policy
+
+
+_PROJECTION = with_delivery(projection, _where_sim, _wait_on_routine, _routine_bound)
+
 POLICY_FUNCS: dict[str, Policy] = {
     "idle": idle,
     "random": random_policy,
-    "memoryless": memoryless,
-    "tour": tour,
-    "snapshot_guess": snapshot(learn=False),
-    "snapshot_learn": snapshot(learn=True),
-    "projection": projection,
-    "projection_noisy": noisy(projection),
-    "full": full,
+    "memoryless": with_delivery(memoryless, _no_memory, _wander),
+    "tour": with_delivery(tour, _no_memory, _sweep),
+    "snapshot_guess": with_delivery(snapshot(learn=False), _where_last_seen, _sweep),
+    "snapshot_learn": with_delivery(snapshot(learn=True), _where_last_seen, _sweep),
+    "projection": _PROJECTION,
+    "projection_noisy": noisy(_PROJECTION),
+    "full": with_delivery(full, _where_true, _sweep),
 }
 
 
 # ---------------------------------------------------------------------- correr y resumir
 
-def play(mission: str, level: int, seed: int, policy: Policy, max_steps: int = 200,
+def play(level: str | None, seed: int, policy: Policy, max_steps: int = 200,
          world: str | None = None) -> dict[str, Any]:
-    env = ColonyEnv(mission, level, seed, world=world)
+    env = ColonyEnv(level, seed, world=world)
     _, infos = env.reset()
     state: dict[str, Any] = {}
     steps = 0
     while not env.done and steps < max_steps:
         _, _, _, infos = env.step(policy(env, infos, state))
         steps += 1
-    return {"status": env.status or "max_steps", "ticks": env.model.tick, "steps": steps, "horizon": env.horizon}
+    env.run_out()  # Si se acabaron las decisiones, el mundo sigue hasta el plazo
+    return {"status": "max_steps" if env.ran_out else env.status, "ticks": env.model.tick, "steps": steps,
+            "horizon": env.horizon, **env.outcome()}
 
 
-def calibrate(mission: str, level: int, seeds, policies=POLICIES, world: str | None = None) -> dict[str, dict[str, Any]]:
+def _mean(games: list[dict[str, Any]], key: str) -> float | None:
+    values = [g[key] for g in games if g.get(key) is not None]
+    return sum(values) / len(values) if values else None
+
+
+def calibrate(level: str | None, seeds, policies=POLICIES, world: str | None = None) -> dict[str, dict[str, Any]]:
+    """Por política: horas-reserva en 0 (media) y fracción de partidas sin ninguna (`clean_rate`); en la entrega,
+    fracción entregada y horas hasta entregar.
+    """
     results: dict[str, dict[str, Any]] = {}
     for name in policies:
-        games = [play(mission, level, seed, POLICY_FUNCS[name], world=world) for seed in seeds]
-        status = Counter(g["status"] for g in games)
-        results[name] = {
+        games = [play(level, seed, POLICY_FUNCS[name], world=world) for seed in seeds]
+        result: dict[str, Any] = {
             "games": len(games),
-            "win_rate": status["won"] / len(games),
-            "status": dict(status),
+            "status": dict(Counter(g["status"] for g in games)),
             "mean_ticks": sum(g["ticks"] for g in games) / len(games),
             "mean_steps": sum(g["steps"] for g in games) / len(games),
         }
+        if "reserve_hours_at_zero" in games[0]:
+            result["zero_hours"] = _mean(games, "reserve_hours_at_zero")
+            result["clean_rate"] = sum(1 for g in games if g["reserve_hours_at_zero"] == 0) / len(games)
+        if "delivered" in games[0]:
+            result["delivered_rate"] = sum(1 for g in games if g["delivered"]) / len(games)
+            result["delivery_hours"] = _mean(games, "delivery_hours")
+        results[name] = result
     return results
 
 
@@ -492,21 +683,26 @@ def parse_seeds(text: str) -> list[int]:
 
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="main.py colony-calibrate",
-                                     description="Victorias de políticas fijas en una misión (sin LLM).")
-    parser.add_argument("-m", "--mission", default="keep_alive")
-    parser.add_argument("-l", "--level", type=int)
-    parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml); reemplaza a --mission y --level.")
+                                     description="Políticas fijas en una misión (sin LLM): horas en 0 y entregas.")
+    parser.add_argument("-l", "--level", help="Nivel del mundo: 1K, 1I, 2K, 2I, 3 o 4.")
+    parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml; por defecto Colonia Ares).")
     parser.add_argument("--seeds", default="0-99")
     parser.add_argument("--policies", default=",".join(POLICIES))
     args = parser.parse_args(argv)
     seeds = parse_seeds(args.seeds)
     if args.level is None and not args.world:
-        parser.error("falta --level (o --world)")
-    results = calibrate(args.mission, args.level or 0, seeds, [p.strip() for p in args.policies.split(",")],
-                        world=args.world)
-    where = args.world or f"{args.mission} L{args.level}"
+        parser.error("falta --level (o --world con un mundo de un solo nivel)")
+    try:
+        results = calibrate(args.level, seeds, [p.strip() for p in args.policies.split(",")], world=args.world)
+    except WorldConfigError as exc:
+        parser.error(str(exc))
+    where = f"{args.world or 'Colonia Ares'} · {level_name(args.level)}"
     print(f"[calibración] {where} · {len(seeds)} semillas")
     for name, r in results.items():
-        print(f"  {name:15s} victorias {r['win_rate']:6.1%}  ticks {r['mean_ticks']:5.1f}  "
-              f"decisiones {r['mean_steps']:5.1f}  {r['status']}")
+        parts = []
+        if "zero_hours" in r:
+            parts.append(f"horas-reserva en 0 {r['zero_hours']:6.1f}  sin ninguna {r['clean_rate']:6.1%}")
+        if "delivered_rate" in r:
+            parts.append(f"entregadas {r['delivered_rate']:6.1%}  horas hasta entregar {r['delivery_hours']:5.1f}")
+        print(f"  {name:15s} {'  '.join(parts)}  decisiones {r['mean_steps']:5.1f}  {r['status']}")
     return 0

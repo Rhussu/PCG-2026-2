@@ -6,7 +6,7 @@ from colony.viz_map import knowledge_from, player_point, render_map, render_time
 
 
 def test_the_robot_knows_where_it_has_been_even_if_it_left_at_once():
-    env = ColonyEnv("keep_alive", 3, 0)
+    env = ColonyEnv("1K", 0)
     env.reset()
     known = knowledge_from(env.truth)
     assert known.visited == {"habitat"} and known.modules == {"habitat"}
@@ -22,7 +22,7 @@ def test_the_robot_knows_where_it_has_been_even_if_it_left_at_once():
 
 
 def test_the_map_marks_you_the_robots_and_what_the_robot_does_not_know():
-    env = ColonyEnv("keep_alive", 3, 0)
+    env = ColonyEnv("1K", 0)
     env.reset()
     labels = {"robots": {r.rid: (r.label, r.kind) for r in env.model.robots.values()},
               "modules": {m.mid: m.label for m in env.model.modules.values()}}
@@ -51,8 +51,8 @@ def test_the_timeline_has_one_bar_per_action():
 def test_live_demo_shows_the_current_state_and_logs_each_action():
     from colony.viz import ColonyViz, robot_status
 
-    model = ColonyViz()  # Por defecto: keep_alive L3, la juega una persona
-    assert model.env.mission_id == "keep_alive" and model.env.level == 3 and model.agent_name == "tú (manual)"
+    model = ColonyViz()  # Por defecto: Colonia Ares, Level 1K; la juega una persona
+    assert model.env.mission_id == "keep_alive" and model.env.level == "1K" and model.agent_name == "tú (manual)"
     model.act("go to road to greenhouse")
     # El último tick del log es de durante el movimiento; lo que se muestra es dónde quedó el robot
     assert model.frame["player"]["road"] == ["habitat", "greenhouse"]
@@ -68,7 +68,7 @@ def test_live_demo_shows_the_current_state_and_logs_each_action():
 def test_replay_reads_a_saved_game(tmp_path):
     from colony.viz import ColonyViz
 
-    env = ColonyEnv("keep_alive", 3, 1, truth_log=tmp_path / "truth.jsonl")
+    env = ColonyEnv("1K", 1, truth_log=tmp_path / "truth.jsonl")
     obs, _ = env.reset()
     transcript = [{"role": "agent", "text": obs, "tick": 0}]
     for command in ["go to road to workshop", "go to workshop", "wait 3"]:

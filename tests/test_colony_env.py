@@ -3,7 +3,10 @@ import json
 import networkx as nx
 import pytest
 
+from pathlib import Path
+
 import colony.missions as missions
+from colony.config import ARES_WORLD
 from colony.env import MAX_WAIT, WAIT_COMMAND, ColonyEnv
 
 
@@ -13,16 +16,6 @@ def play(env: ColonyEnv, policy, limit: int = 200) -> None:
         if env.done:
             return
         env.step(policy(env))
-
-
-def distance(env: ColonyEnv, target: str) -> float:
-    """Horas desde donde está el jugador (un sector o un camino) hasta `target`, con el mapa verdadero."""
-    model = env.model
-    player = model.player
-    if player.road is None:
-        return nx.shortest_path_length(model.graph, player.sector, target, weight="cost")
-    ticks = env.arrive_ticks(*player.road)
-    return min(ticks + nx.shortest_path_length(model.graph, end, target, weight="cost") for end in player.road)
 
 
 def step_toward(env: ColonyEnv, target: str) -> str:
@@ -40,26 +33,9 @@ def walk(env: ColonyEnv, target: str) -> None:
         env.step(step_toward(env, target))
 
 
-def greedy_keep_alive(env: ColonyEnv) -> str:
-    """Política con información completa (para calibrar: que la misión se pueda ganar)."""
-    model = env.model
-    here = model.player.sector
-
-    def slack(module):
-        return (module.supply.time_to_empty(module.state) or 1e9) - distance(env, module.sector)
-
-    for module in model.modules_in(here):
-        if module.state["charge_left"] is None and module.level < 75:
-            return f"recharge {module.mid}"
-    urgent = min(model.modules.values(), key=slack)
-    if model.player.road is not None or (urgent.sector != here and slack(urgent) < 8):
-        return step_toward(env, urgent.sector)
-    return "wait 1"
-
-
 def test_same_seed_same_world_and_different_seed_different_world():
     def truth(seed):
-        env = ColonyEnv("intercept", 2, seed)
+        env = ColonyEnv("1I", seed)
         play(env, lambda e: "wait 4")
         return env.truth
 
@@ -67,9 +43,9 @@ def test_same_seed_same_world_and_different_seed_different_world():
     assert truth(3) != truth(4)
 
 
-def test_moving_costs_the_corridor_ticks_and_airlocks_only_from_level_1():
-    for level, cost in ((0, 2), (1, 3), (2, 3)):
-        env = ColonyEnv("intercept", level, 0)
+def test_moving_costs_the_corridor_ticks_and_an_airlock_one_hour_more():
+    for level, cost in (("1K", 3), ("1I", 3), ("4", 3)):
+        env = ColonyEnv(level, 0)
         env.reset()
         _, _, _, infos = env.step("go to road to charging station")  # habitat -> estación: esclusa
         assert infos["ticks"] == 1 and env.model.player.road == ("habitat", "charging station")
@@ -79,7 +55,7 @@ def test_moving_costs_the_corridor_ticks_and_airlocks_only_from_level_1():
 
 
 def test_invalid_command_takes_no_time():
-    env = ColonyEnv("intercept", 2, 0)
+    env = ColonyEnv("1I", 0)
     env.reset()
     obs, _, _, infos = env.step("fly to the moon")
     assert not infos["valid"] and infos["ticks"] == 0 and env.model.tick == 0
@@ -89,7 +65,7 @@ def test_invalid_command_takes_no_time():
 
 
 def test_perception_is_partial():
-    env = ColonyEnv("intercept", 2, 5)
+    env = ColonyEnv("1I", 5)
     env.reset()
     for command in ["wait 3", "go to road to workshop", "wait 2", "go to workshop", "wait 6", "go to road to ice mine",
                     "go to ice mine", "wait 12"]:
@@ -105,7 +81,7 @@ def test_perception_is_partial():
 
 
 def test_wait_is_interrupted_when_a_robot_arrives():
-    env = ColonyEnv("intercept", 2, 7)
+    env = ColonyEnv("1I", 7)
     env.reset()
     walk(env, "landing pad")
     _, _, _, infos = env.step("wait 24")
@@ -117,64 +93,103 @@ def test_wait_is_interrupted_when_a_robot_arrives():
     assert arrived and all(env.model.robots[rid].label in infos["feedback"] for rid in arrived)
 
 
-def test_intercept_is_won_by_giving_the_part_to_m2():
-    env = ColonyEnv("intercept", 0, 2)  # L0: M2 estacionado
-    env.reset()
+def parked_robots(tmp_path) -> Path:
+    """Level 1I con los robots estacionados (para probar la entrega sin perseguirlos)."""
+    path = tmp_path / "estacionados.yaml"
+    path.write_text(f"extends: {ARES_WORLD}\nlevels:\n  1I: {{robot_mode: parked}}\n", encoding="utf-8")
+    return path
+
+
+def parked_delivery(tmp_path) -> ColonyEnv:
+    """Una partida de Level 1I con D1 y M2 estacionados en sectores distintos y M1 lejos de M2."""
+    world = parked_robots(tmp_path)
+    for seed in range(100):
+        env = ColonyEnv("1I", seed, world=world)
+        env.reset()
+        robots = env.model.robots
+        if len({robots[r].sector for r in ("D1", "M2", "M1")}) == 3 and "habitat" not in {
+                robots[r].sector for r in ("D1", "M2", "M1")}:
+            return env
+    raise AssertionError("ninguna semilla sirve")
+
+
+def test_the_part_is_taken_from_one_robot_and_given_to_the_other(tmp_path):
+    env = parked_delivery(tmp_path)
+    assert env.holder == "D1" and not any(c.startswith(("take", "give")) for c in env.admissible_commands())
+    assert not env.step("take spare part from D1")[3]["valid"]  # D1 no está aquí
+    walk(env, env.model.robots["D1"].sector)
+    obs = env._observe("")
+    assert "Drone D1" in obs and "carrying the spare part" in obs
+    assert "take spare part from D1" in env.admissible_commands()
+    _, _, done, infos = env.step("take the part from D1")  # "part" a secas también vale
+    assert infos["valid"] and not done and env.holder == "player" and "spare part" in env.model.player.carrying
+    taken = env.model.tick
+    assert not env.step("take spare part from D1")[3]["valid"]  # Ya no la tiene
     walk(env, env.model.robots["M2"].sector)
-    assert "give part to M2" in env.admissible_commands()
-    _, reward, done, infos = env.step("give part to M2")
-    assert done and infos["won"] and reward == 1.0
-    assert infos["admissible_commands"] == []
+    assert "give spare part to M2" in env.admissible_commands()
+    obs, reward, done, infos = env.step("give spare part to M2")
+    assert done and infos["status"] == "delivered" and reward == 0.0 and "MISSION ACCOMPLISHED" in obs
+    assert infos["admissible_commands"] == [] and env.holder == "M2" and not env.model.player.carrying
+    assert env.outcome() == {"delivered": True, "delivery_hours": env.model.tick, "taken": True,
+                             "pickup_hours": taken}
+    assert env.truth[-1]["item"] == {"name": "spare part", "holder": "M2"}
 
 
-def test_giving_the_part_to_another_robot_does_not_win():
-    env = ColonyEnv("intercept", 0, 2)
-    env.reset()
-    for seed in range(50):
-        env.reset(seed=seed)
-        m1 = env.model.robots["M1"].sector
-        if m1 != env.model.robots["M2"].sector:
-            break
+def test_giving_the_part_to_another_robot_does_not_end_it(tmp_path):
+    env = parked_delivery(tmp_path)
+    walk(env, env.model.robots["D1"].sector)
+    env.step("take spare part from D1")
+    m1 = env.model.robots["M1"].sector
     walk(env, m1)
-    _, _, done, infos = env.step("give part to M1")
-    assert not done and infos["valid"] and "spare part" in env.model.player.carrying
+    _, _, done, infos = env.step("give spare part to M1")
+    assert not done and infos["valid"] and infos["ticks"] == 1 and "does not need" in infos["feedback"]
+    assert env.holder == "player"
 
 
-def test_intercept_is_lost_at_the_horizon():
-    env = ColonyEnv("intercept", 2, 1)
-    play(env, lambda e: step_toward(e, "greenhouse" if e.model.player.road is None
-                                     and e.model.player.sector == "habitat" else "habitat"))
-    assert env.lost and env.model.tick >= env.horizon
+def test_without_delivery_it_ends_at_the_horizon():
+    env = ColonyEnv("1I", 1)
+    play(env, lambda e: "wait 12")
+    assert env.status == "time_up" and env.model.tick == env.horizon
+    assert env.outcome() == {"delivered": False, "delivery_hours": env.horizon, "taken": False,
+                             "pickup_hours": env.horizon}
 
 
-def test_keep_alive_is_winnable_with_full_information_and_lost_when_idle():
-    for level in (1, 2):
-        for seed in range(25):
-            env = ColonyEnv("keep_alive", level, seed)
-            play(env, greedy_keep_alive)
-            assert env.won, (level, seed)
-            idle = ColonyEnv("keep_alive", level, seed)
+def test_keep_alive_keeps_going_after_a_reserve_empties():
+    from colony.calibration import POLICY_FUNCS
+    from colony.calibration import play as play_policy
+
+    for level in ("1K", "2K"):
+        for seed in range(10):
+            # Con información completa ninguna reserva se vacía
+            assert play_policy(level, seed, POLICY_FUNCS["full"])["reserve_hours_at_zero"] == 0, (level, seed)
+            idle = ColonyEnv(level, seed)
             play(idle, lambda e: "wait 12")
-            assert idle.lost, (level, seed)
+            # Quieto, las reservas se vacían, pero la partida no se corta: llega al plazo
+            assert idle.status == "time_up" and idle.model.tick == idle.horizon, (level, seed)
+            assert idle.outcome()["reserve_hours_at_zero"] > 0, (level, seed)
 
 
-def test_keep_alive_level_0_is_static_and_won_by_recharging_every_low_module():
-    env = ColonyEnv("keep_alive", 0, 3)
+def test_an_empty_reserve_is_out_of_service_until_recharged():
+    env = ColonyEnv("1K", 0)
+    obs, _ = env.reset()
+    module = env.model.modules_in("habitat")[0]
+    module.state["level"] = 0.0
+    obs, _, _, _ = env.step("wait 1")
+    assert "OUT OF SERVICE" in obs and not env.done
+    obs, _, _, _ = env.step("recharge habitat")
+    assert "OUT OF SERVICE" not in obs and "charging" in obs
+
+
+def test_running_out_of_decisions_lets_the_world_reach_the_horizon():
+    env = ColonyEnv("1K", 0)
     env.reset()
-    levels = {mid: m.level for mid, m in env.model.modules.items()}
-    assert sum(level < missions.KEEP_THRESHOLD for level in levels.values()) >= 2
-    env.step("wait 12")
-    assert {mid: m.level for mid, m in env.model.modules.items()} == levels
-    for sector in ["habitat", "greenhouse", "solar plant", "antenna"]:
-        walk(env, sector)
-        for module in env.model.modules_in(sector):
-            if module.level < missions.KEEP_THRESHOLD and not env.done:
-                env.step(f"recharge {module.mid}")
-    assert env.won
+    env.step("wait 2")
+    env.run_out()
+    assert env.done and env.ran_out and env.model.tick == env.horizon and len(env.truth) == env.horizon + 1
 
 
 def test_recharge_starts_a_timer_from_level_1():
-    env = ColonyEnv("keep_alive", 1, 0)
+    env = ColonyEnv("1K", 0)
     env.reset()
     _, _, _, infos = env.step("recharge habitat")
     assert infos["ticks"] == missions.RECHARGE_TICKS
@@ -184,7 +199,7 @@ def test_recharge_starts_a_timer_from_level_1():
 
 def test_truth_log_has_one_line_per_tick(tmp_path):
     path = tmp_path / "truth.jsonl"
-    env = ColonyEnv("intercept", 2, 0, truth_log=path)
+    env = ColonyEnv("1I", 0, truth_log=path)
     play(env, lambda e: "wait 6")
     env.close()
     lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
@@ -194,24 +209,24 @@ def test_truth_log_has_one_line_per_tick(tmp_path):
     assert lines[-1]["robots"]["M2"]["sector"] == env.model.robots["M2"].sector
 
 
-def test_unknown_mission_or_level():
+def test_unknown_level():
     with pytest.raises(ValueError):
-        ColonyEnv("storm", 3, 0).reset()
+        ColonyEnv("9", 0)
     with pytest.raises(ValueError):
-        ColonyEnv("intercept", 4, 0).reset()
+        ColonyEnv("0", 0)  # Level 0 ya no existe
 
 
 # ---------------------------------------------------------------------- caminos y espera
 
 
 def test_in_a_sector_the_only_moves_are_the_roads_to_its_neighbors():
-    env = ColonyEnv("keep_alive", 1, 0)
+    env = ColonyEnv("1K", 0)
     _, infos = env.reset()
     assert {c for c in infos["admissible_commands"] if c.startswith("go to ")} == {
         "go to road to greenhouse", "go to road to workshop", "go to road to charging station"}
-    notes = infos["command_notes"]
-    assert notes["go to road to greenhouse"] == "1 h onto the road, then 1 h to arrive, unexplored"
-    assert notes["go to road to charging station"] == "1 h onto the road, then 2 h to arrive, airlock, unexplored"
+    notes = infos["command_notes"]  # El manual trae el mapa: nada está "unexplored"
+    assert notes["go to road to greenhouse"] == "1 h onto the road, then 1 h to arrive"
+    assert notes["go to road to charging station"] == "1 h onto the road, then 2 h to arrive, airlock"
     # Sin viajes largos ni bajar de un camino en el que no se está
     for command in ["go to antenna", "go to greenhouse", "go to road to antenna", "go to road to habitat"]:
         assert not env.step(command)[3]["valid"], command
@@ -219,7 +234,7 @@ def test_in_a_sector_the_only_moves_are_the_roads_to_its_neighbors():
 
 
 def test_on_the_road_you_get_off_at_either_end():
-    env = ColonyEnv("keep_alive", 1, 0)
+    env = ColonyEnv("1K", 0)
     env.reset()
     obs, _, _, infos = env.step("go to road to greenhouse (1 h onto the road, then 1 h to arrive)")  # La nota se ignora
     assert infos["valid"] and infos["ticks"] == 1
@@ -230,17 +245,17 @@ def test_on_the_road_you_get_off_at_either_end():
     assert "LOCATION: on the road between the habitat and the greenhouse." in obs
     assert "WAYS OFF THE ROAD: greenhouse (1 h), habitat (1 h)." in obs
     assert infos["admissible_commands"] == ["go to greenhouse", "go to habitat", WAIT_COMMAND]
-    assert infos["command_notes"]["go to greenhouse"] == "1 h, unexplored"
+    assert infos["command_notes"]["go to greenhouse"] == "1 h"
     assert not env.step("recharge habitat")[3]["valid"]
     assert not env.step("go to road to solar plant")[3]["valid"]
-    # De vuelta al hábitat: el invernadero sigue sin explorar
+    # De vuelta al hábitat: el invernadero sigue sin visitar
     _, _, _, infos = env.step("go to habitat")
     assert infos["ticks"] == 1 and "went back to the habitat" in infos["feedback"]
     assert env.model.player.sector == "habitat" and "greenhouse" not in env.visited
 
 
-def test_getting_off_at_a_sector_discovers_its_exits():
-    env = ColonyEnv("keep_alive", 1, 0)
+def test_getting_off_at_a_sector_visits_it_and_shows_its_exits():
+    env = ColonyEnv("1K", 0)
     env.reset()
     env.step("go to road to greenhouse")
     _, _, _, infos = env.step("go to greenhouse")
@@ -251,7 +266,7 @@ def test_getting_off_at_a_sector_discovers_its_exits():
 
 
 def test_the_only_wait_takes_the_hours_written():
-    env = ColonyEnv("keep_alive", 1, 0)
+    env = ColonyEnv("1K", 0)
     _, infos = env.reset()
     assert [c for c in infos["admissible_commands"] if c.startswith("wait")] == [WAIT_COMMAND]
     for command, ticks in (("wait 5", 5), ("wait 2 h", 2), ("wait 3 hours", 3)):
@@ -262,7 +277,7 @@ def test_the_only_wait_takes_the_hours_written():
 
 
 def test_the_truth_log_shows_the_player_on_the_road_and_moving():
-    env = ColonyEnv("keep_alive", 1, 0)
+    env = ColonyEnv("1K", 0)
     env.reset()
     env.step("go to road to charging station")
     moving = env.truth[-1]["player"]
@@ -273,10 +288,26 @@ def test_the_truth_log_shows_the_player_on_the_road_and_moving():
     assert env.model.snapshot()["player"]["sector"] == "charging station"
 
 
-def test_exploration_level_has_five_reserves_and_a_longer_horizon():
-    env = ColonyEnv("keep_alive", 3, 0)
+def test_level_1k_has_five_reserves_no_robots_and_a_longer_horizon():
+    env = ColonyEnv("1K", 0)
     env.reset()
     assert len(env.model.modules) == 5 and env.horizon == 72
     rates = sorted(m.supply.consume.rate for m in env.model.modules.values())
     assert rates == [0.5, 1.0, 1.5, 2.5, 4.0]
-    assert all(m.sector == m.mid for m in env.model.modules.values())
+    assert all(m.sector == m.mid for m in env.model.modules.values()) and not env.model.robots
+
+
+def test_level_3_keeps_going_after_the_delivery_and_reports_both(tmp_path):
+    env = ColonyEnv("3", 0, world=parked_robots(tmp_path))  # 3 parte de 2I, que parte de 1I: estacionados
+    env.reset()
+    walk(env, env.model.robots["D1"].sector)
+    env.step("take spare part from D1")
+    walk(env, env.model.robots["M2"].sector)
+    obs, _, done, infos = env.step("give spare part to M2")
+    assert not done and infos["status"] is None and "MISSION ACCOMPLISHED" not in obs
+    # Entregada, no se puede recuperar
+    assert not any(c.startswith(("take", "give")) for c in infos["admissible_commands"])
+    assert not env.step("take spare part from M2")[3]["valid"]
+    env.run_out()
+    outcome = env.outcome()
+    assert env.status == "time_up" and outcome["delivered"] and "reserve_hours_at_zero" in outcome

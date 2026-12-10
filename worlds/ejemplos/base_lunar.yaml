@@ -1,4 +1,5 @@
-# Base Lunar: un mundo de ejemplo, escrito desde cero (no extiende Colonia Ares). Sirve de plantilla corta.
+# Base Lunar: un mundo de ejemplo, escrito desde cero (no extiende Colonia Ares). Sirve de plantilla corta. Es un mundo
+# de un solo nivel (sin `levels`); para un mundo con varios niveles, ver `worlds/ares.yaml`.
 #   python main.py colony --world worlds/ejemplos/base_lunar.yaml -s 1 -a random
 #   COLONY_WORLD=worlds/ejemplos/base_lunar.yaml solara run colony/viz.py
 name: Base Lunar
@@ -59,5 +60,4 @@ player:
 
 mission:
   type: keep_alive
-  goal: survive
   horizon: 48

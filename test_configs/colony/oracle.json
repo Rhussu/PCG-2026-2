@@ -7,8 +7,7 @@
     "sim_max_tool_rounds": 3
   },
   "colony": {
-    "mission": "intercept",
-    "level": 2,
+    "level": "1I",
     "seed": 7,
     "max_steps": 40,
     "probe_every": 5

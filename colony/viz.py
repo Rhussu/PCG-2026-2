@@ -1,6 +1,6 @@
 """Visualización de la Colonia Ares con SolaraViz: la demo del entorno.
 
-    solara run colony/viz.py                                    # en vivo: keep_alive L3, el robot lo manejas tú
+    solara run colony/viz.py                                    # en vivo: Colonia Ares (Level 1K), el robot lo manejas tú
     COLONY_WORLD=worlds/mi_colonia.yaml solara run colony/viz.py  # en vivo, un mundo escrito en un archivo
     COLONY_RUN=test_results/colony_<id> solara run colony/viz.py  # replay de una partida grabada
 
@@ -44,7 +44,8 @@ from mesa.visualization.utils import force_update, update_counter  # noqa: E402
 
 from agente.prompts import build_turn_message  # noqa: E402
 from colony.env import MAX_WAIT, ColonyEnv  # noqa: E402
-from colony.missions import MISSIONS  # noqa: E402
+from colony.config import ARES_WORLD, WorldConfigError, level_name, load_world, world_levels  # noqa: E402
+from colony.outcome import describe_outcome  # noqa: E402
 from colony.viz_map import (  # noqa: E402
     ACTION_COLORS, Knowledge, action_kind, knowledge_from, render_map, render_timeline)
 from colony.viz_map import Layout as MapLayout  # noqa: E402  (no `Layout`: Solara lo tomaría como diseño de página)
@@ -52,7 +53,8 @@ from colony.viz_map import Layout as MapLayout  # noqa: E402  (no `Layout`: Sola
 _mesa_initial_layout = _mesa_solara_viz.make_initial_grid_layout
 
 MODULE_COLORS = ["#2e86c1", "#28b463", "#d68910", "#c0392b", "#8e44ad"]
-KIND_NAMES = {"move": "moverse", "recharge": "recargar", "wait": "esperar", "give": "entregar", "invalid": "inválida"}
+KIND_NAMES = {"move": "moverse", "recharge": "recargar", "wait": "esperar", "take": "recoger", "give": "entregar",
+              "invalid": "inválida"}
 
 
 def load_run(run_dir: str | Path) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any] | None]:
@@ -91,11 +93,12 @@ class ColonyViz(mesa.Model):
     vivo a una persona (cada botón es una acción).
     """
 
-    def __init__(self, source: str = "live", run_dir: str = "", mission: str = "keep_alive", level: str = "3",
-                 seed: int = 0, world: str = "", rng=None) -> None:
+    def __init__(self, source: str = "live", run_dir: str = "", level: str = "", seed: int = 0, world: str = "",
+                 rng=None) -> None:
         super().__init__(rng=rng)
         # Con qué se creó: la barra lateral los muestra al volver a esta vista
-        self.args = {"run_dir": run_dir, "mission": mission, "level": str(level), "world": world, "seed": seed}
+        self.args = {"run_dir": run_dir, "level": str(level or ""), "world": world, "seed": seed}
+        self.map_known = False
         self.source = source if source in ("live", "replay") else "live"
         self.error: str | None = None
         self.index = 0
@@ -115,12 +118,13 @@ class ColonyViz(mesa.Model):
             else:
                 self._load_replay(header, session)
                 return
-        self._start_live(mission, int(level), int(seed), world.strip())
+        self._start_live(str(level), int(seed), world.strip())
 
     def _load_replay(self, header: dict[str, Any], session: dict[str, Any] | None) -> None:
         rules = header["rules"]
-        self.title = f"{header['mission']} · nivel {header['level']} · semilla {header['seed']} · replay"
+        self.title = f"{level_name(header.get('level'))} ({header['mission']}) · semilla {header['seed']} · replay"
         self.layout = MapLayout.from_rules(rules)
+        self.map_known = bool(header.get("map_known", False))  # Las partidas viejas descubrían el mapa
         self.agent_name = (session or {}).get("agent", {}).get("agent_type", "?")
         self.objective = (session or {}).get("environment", {}).get("objective", "")
         self.horizon = header["horizon"]
@@ -134,20 +138,22 @@ class ColonyViz(mesa.Model):
                        "modules": {mid: m["label"] for mid, m in rules["modules"].items()}}
         self.start_hour = self.frames[0]["hour"]
 
-    def _start_live(self, mission: str, level: int, seed: int, world: str = "") -> None:
+    def _start_live(self, level: str, seed: int, world: str = "") -> None:
         try:
-            self.env = ColonyEnv(mission, level, seed, world=world or None)
+            self.env = ColonyEnv(level or None, seed, world=world or None)
             obs, infos = self.env.reset()
         except (ValueError, OSError) as exc:
-            self.error = f"{exc} Se abre keep_alive nivel 3."
+            self.error = f"{exc} Se abre Colonia Ares, Level 1K."
             world = ""
-            self.env = ColonyEnv("keep_alive", 3, seed)
+            self.env = ColonyEnv("1K", seed)
             obs, infos = self.env.reset()
         model = self.env.model
-        mission, level = self.env.mission_id, self.env.level
+        self.args.update(level=self.env.level or "", world=world)  # El nivel y el mundo que se abrieron de verdad
+        self.map_known = self.env.map_known
         self.frames = self.env.truth
         name = f"{self.env.spec.name} · " if world and self.env.spec.name else ""
-        self.title = f"{name}{mission} · nivel {level} · semilla {seed}"
+        title = f": {self.env.level_title}" if self.env.level_title else ""
+        self.title = f"{name}{self.env.level_name}{title} · semilla {seed}"
         self.layout = MapLayout.from_spec(self.env.spec)
         self.agent_name = "tú (manual)"
         self.objective = self.env.objective
@@ -166,7 +172,7 @@ class ColonyViz(mesa.Model):
         self.turn_message = build_turn_message("", observation, "admissible", commands, infos["objective"],
                                                manual.get("text") if manual.get("show") == "every_turn" else None)
         if self.env.done:
-            self.result = {"status": self.env.status, "steps": len(self.decisions)}
+            self.result = {"status": self.env.status, "steps": len(self.decisions), **self.env.outcome()}
 
     @property
     def frame(self) -> dict[str, Any]:
@@ -190,7 +196,7 @@ class ColonyViz(mesa.Model):
         return {b if a == sector else a for a, b in self.layout.corridors if sector in (a, b)}
 
     def knowledge(self) -> Knowledge:
-        return knowledge_from(self.frames, self.index, self.layout)
+        return knowledge_from(self.frames, self.index, self.layout, self.map_known)
 
     def past_decisions(self) -> list[dict[str, Any]]:
         return [d for d in self.decisions if d["tick"] <= self.tick]
@@ -259,7 +265,10 @@ def _seen_here(model: ColonyViz) -> str:
     items = [f"{labels['modules'].get(mid, mid)} al {m['level']:.0f} %"
              + (f" (cargando: llena en {m['charge_left']} h)" if m.get("charge_left") is not None else "")
              for mid, m in frame["modules"].items() if m["sector"] == sector]
-    items += [f"{labels['robots'].get(rid, (rid, ''))[0]} ({r['activity']})"
+    holder = (frame.get("item") or {}).get("holder")
+    items += [f"{labels['robots'].get(rid, (rid, ''))[0]} ("
+              + (f"descansa de noche, {r['resting']} h para el amanecer" if r.get("resting") else r["activity"])
+              + (f", lleva la {frame['item']['name']}" if rid == holder else "") + ")"
               for rid, r in frame["robots"].items() if r["sector"] == sector]
     near = {sector, *model.layout_neighbors(sector)}
     items += [f"🌪️ tormenta sobre {'tu sector' if t['sector'] == sector else 'el ' + t['sector']} "
@@ -281,8 +290,9 @@ def robot_status(model: ColonyViz) -> str:
         + (f" y vio {len(known.modules)} de {len(model.frame['modules'])} reservas." if model.frame["modules"] else "."),
     ]
     if model.result and (model.source == "live" or model.index == len(model.frames) - 1):
-        status = {"won": "✅ ganada", "lost": "❌ perdida"}.get(model.result.get("status"), model.result.get("status"))
-        lines.append(f"\n**Resultado:** {status} ({model.result.get('steps')} decisiones).")
+        # Partidas viejas (con ganar o perder) no traen estas métricas: se muestra solo cómo terminó
+        outcome = describe_outcome(model.result, model.labels["modules"]) or str(model.result.get("status"))
+        lines.append(f"\n**Resultado:** {outcome} ({model.result.get('steps')} decisiones).")
     return "\n".join(lines)
 
 
@@ -342,7 +352,7 @@ def RobotPanel(model: ColonyViz):
                 with solara.Tooltip(notes.get(command, "")):
                     solara.Button(command, on_click=lambda c=command: run(c), small=True, outlined=True,
                                   color="primary", style=_EXACT)
-        actions = [c for c in commands if c.startswith(("recharge", "give"))]
+        actions = [c for c in commands if c.startswith(("recharge", "take", "give"))]
         if actions:
             solara.Markdown("**Acciones aquí**")
             with solara.Row(style={"flex-wrap": "wrap", "gap": "6px"}):
@@ -429,7 +439,6 @@ LAYOUT = [
 _mesa_solara_viz.make_initial_grid_layout = lambda n: LAYOUT[:n] if n <= len(LAYOUT) else _mesa_initial_layout(n)
 
 
-LEVELS = ["0", "1", "2", "3", "4"]
 REPLAY_PARAMS = {
     "source": "replay",
     "run_dir": {"type": "InputText", "value": os.getenv("COLONY_RUN", ""), "label": "Carpeta de la partida"},
@@ -454,22 +463,41 @@ models = {"live": solara.reactive(ColonyViz(world=os.getenv("COLONY_WORLD", ""))
           "replay": solara.reactive(ColonyViz(source="replay", run_dir=os.getenv("COLONY_RUN", "")))}
 
 
+def level_choices(world: str) -> list[str]:
+    """Los niveles del mundo (los de Colonia Ares si el archivo no se puede leer; vacío si es de un solo nivel)."""
+    try:
+        return world_levels(world.strip() or ARES_WORLD)
+    except (WorldConfigError, OSError):
+        return world_levels(ARES_WORLD)
+
+
+def level_title(world: str, level: str) -> str:
+    try:
+        return load_world(world.strip() or ARES_WORLD, level)["level_title"]
+    except (WorldConfigError, OSError):
+        return ""
+
+
 @solara.component
 def NewGameForm():
-    """Partida nueva en vivo: misión, nivel, mundo y semilla (parte con los de la partida actual)."""
+    """Partida nueva en vivo: mundo, nivel (que trae la misión) y semilla (parte con los de la partida actual)."""
     current = models["live"].value.args
-    mission, set_mission = solara.use_state(current["mission"])
-    level, set_level = solara.use_state(current["level"])
     world, set_world = solara.use_state(current["world"])
+    level, set_level = solara.use_state(current["level"])
     seed, set_seed = solara.use_state(int(current["seed"]))
+    levels = level_choices(world)
+    if levels and level not in levels:
+        level = levels[0]
 
     def start() -> None:
-        models["live"].set(ColonyViz(mission=mission, level=level, seed=seed, world=world))
+        models["live"].set(ColonyViz(level=level if levels else "", seed=seed, world=world))
 
     with solara.Card("Partida nueva"):
-        solara.Select("Misión", value=mission, values=sorted(MISSIONS), on_value=set_mission)
-        solara.Select("Nivel (3 y 4 solo keep_alive)", value=level, values=LEVELS, on_value=set_level)
         solara.InputText("Archivo de mundo (vacío = Colonia Ares)", value=world, on_value=set_world)
+        if levels:
+            solara.Select("Nivel", value=level, values=levels, on_value=set_level)
+            if title := level_title(world, level):
+                solara.Markdown(f"*{level_name(level)}: {title}*")
         solara.SliderInt("Semilla", value=seed, min=0, max=99, on_value=set_seed)
         solara.Button("Empezar partida", on_click=start, color="primary", block=True)
 

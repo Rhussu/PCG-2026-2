@@ -63,7 +63,7 @@ class WorldSpec:
     `rules()` entrega solo las reglas, que es lo que recibe la simulación con reglas oráculo.
     """
 
-    level: int
+    level: str | None  # El id del nivel ("1K"), o None en un mundo de un solo nivel
     graph: nx.Graph
     robots: list[RobotSpec]
     modules: list[ModuleSpec]
@@ -133,7 +133,7 @@ class NPCRobot(mesa.Agent):
         self.label = spec.label
         self.kind = spec.kind
         self.cycle = spec.cycle
-        self.state: dict[str, Any] = {"phase": spec.phase}
+        self.state: dict[str, Any] = {"phase": spec.phase, "t": model.tick}  # `t`: el reloj (ver colony.processes)
 
     @property
     def view(self) -> CycleView:
@@ -157,7 +157,7 @@ class Module(mesa.Agent):
         self.label = spec.label
         self.sector = spec.sector
         self.supply = spec.supply
-        self.state: dict[str, Any] = {"level": float(spec.level), "charge_left": None}
+        self.state: dict[str, Any] = {"level": float(spec.level), "charge_left": None, "t": model.tick}
 
     @property
     def level(self) -> float:
@@ -193,7 +193,7 @@ class Storm(mesa.Agent):
         self.sid = spec.sid
         self.label = spec.label
         self.cycle = spec.cycle
-        self.state: dict[str, Any] = {"phase": spec.phase}
+        self.state: dict[str, Any] = {"phase": spec.phase, "t": model.tick}
 
     @property
     def view(self) -> CycleView:
@@ -290,7 +290,7 @@ class ColonyModel(mesa.Model):
             "player": self._player_snapshot(),
             "robots": {
                 rid: {"sector": v.sector, "activity": v.activity, "ticks_left": v.ticks_left,
-                      "phase": r.state["phase"]}
+                      "phase": r.state["phase"], **({"resting": v.resting} if v.resting else {})}
                 for rid, r in self.robots.items() for v in [r.view]
             },
             "modules": {

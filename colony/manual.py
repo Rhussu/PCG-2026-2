@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from colony.missions import RECHARGE_TICKS
-from colony.processes import Cycle, Supply
+from colony.processes import Cycle, RestingCycle, Supply
 from colony.world import WorldSpec
 
 CONTENTS = ("map", "robots", "reserves", "storms")
@@ -57,8 +57,13 @@ def describe_routine(cycle: Cycle) -> str:
     if cycle.period == 1:
         return "it stays parked and does not move (where it is parked, you must find out)"
     stops = " -> ".join(f"{s.activity} at the {s.sector} ({s.ticks} h)" for s in cycle.waypoints())
+    night = ""
+    if isinstance(cycle, RestingCycle):
+        night = (f"; at night ({cycle.clock.sunset:02d}:00 to {cycle.clock.sunrise:02d}:00) it stops wherever it is "
+                 "and rests, and at sunrise it goes on with its routine from that same point")
+    hours = "working h" if night else "h"
     return (f"{stops}, driving between stops by the shortest roads (the trip is part of the routine); "
-            f"one full loop every {cycle.period} h, repeated forever")
+            f"one full loop every {cycle.period} {hours}, repeated forever{night}")
 
 
 def describe_storm(cycle: Cycle) -> str:
@@ -67,14 +72,19 @@ def describe_storm(cycle: Cycle) -> str:
 
 
 def describe_supply(supply: Supply) -> str:
-    rate = supply.consume.rate
-    drains = f"drains {rate:g}% per hour" if rate > 0 else "does not drain"
+    consume = supply.consume
+    rate = consume.rate
+    if consume.varies:
+        drains = f"drains {rate:g}% per hour by day and {consume.night_rate:g}% per hour at night"
+    else:
+        drains = f"drains {rate:g}% per hour" if rate > 0 else "does not drain"
     if supply.charge is None:
         refill = "a recharge fills it at once"
     else:
         refill = f"a recharge takes you {RECHARGE_TICKS} h and the reserve is full {supply.charge.duration} h after you start it"
-    return f"{drains}, from 100% it lasts {supply.consume.capacity / rate:.0f} h; {refill}" if rate > 0 \
-        else f"{drains}; {refill}"
+    if consume.varies or rate <= 0:
+        return f"{drains}; {refill}"
+    return f"{drains}, from 100% it lasts {consume.capacity / rate:.0f} h; {refill}"
 
 
 # ---------------------------------------------------------------------- el manual completo

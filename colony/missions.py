@@ -1,17 +1,18 @@
-"""Misiones: el objetivo y la condición de término de un mundo. Sus parámetros van en el archivo del mundo
-(`mission:` en `worlds/...yaml`); aquí solo están las reglas de cada tipo.
+"""Misiones: el objetivo y cuándo termina la partida. Sus parámetros van en el archivo del mundo (`mission:` en
+`worlds/...yaml`); aquí solo están las reglas de cada tipo. No hay ganar ni perder (decisión del usuario, 9-dic): la
+partida termina y `colony.outcome` dice cómo le fue. `status` devuelve None mientras sigue, o el motivo del término:
+`time_up` (llegó el plazo) o `delivered` (se entregó lo que había que entregar).
 
-- `intercept`: entregar `item` al robot `target` antes del plazo (hay que estar en su sector y usar `give part to X`).
-- `keep_alive`: con `goal: survive`, que ninguna reserva llegue a 0 antes del plazo; con `goal: threshold`, subirlas
-  todas sobre `threshold` antes del plazo.
+- `deliver`: llevar `item` del robot `from` al robot `to` (los dos siguen su rutina): recogerlo con
+  `take <item> from X` y entregarlo con `give <item> to Y`, estando en el sector de cada uno. Termina al entregar o en
+  el plazo; se mide en horas hasta entregar.
+- `keep_alive`: mantener las reservas. Una reserva en 0 queda fuera de servicio hasta recargarla y la partida sigue
+  hasta el plazo; se mide en horas-reserva en 0.
+- Varias a la vez (`type: [keep_alive, deliver]`, Level 3 y 4): los objetivos y las acciones se juntan, y la partida
+  termina solo en el plazo (la entrega no la termina); se mide con las métricas de cada una.
 
-Escalera de niveles de Colonia Ares (`worlds/ares/`, mismo mapa):
-- L0: colonia quieta (control). Robots estacionados, reservas que no se gastan, sin esclusas.
-- L1: esclusas (moverse por una cuesta más) y reservas que se gastan y se recargan con demora.
-- L2: además, robots con rutina y ciclo de sol y noche.
-- L3 (solo keep_alive, "exploración"): más reservas repartidas por la colonia, tasas más dispares y más tiempo. Una
-  vuelta completa dura más de lo que aguanta la reserva más rápida: hay que volver a ella fuera de turno sabiendo
-  cuánto le queda, mientras se explora un mapa que no se conoce.
+Los niveles de Colonia Ares (`worlds/ares.yaml`) eligen la misión y qué partes del mundo funcionan: Level 1K y 2K son
+keep_alive; 1I y 2I, deliver; 3 y 4 juntan las dos (ver el comentario del archivo).
 """
 from __future__ import annotations
 
@@ -22,9 +23,8 @@ from typing import Any
 from colony.world import ColonyModel, WorldSpec, format_clock
 
 RECHARGE_TICKS = 2  # Lo que tarda el robot en conectar la recarga
-CHARGE_DELAY = 3  # Las reservas de Colonia Ares quedan llenas 3 h después de conectarlas (desde L1)
-KEEP_THRESHOLD = 80  # Meta de keep_alive en L0 de Colonia Ares
-PART = "spare part"
+CHARGE_DELAY = 3  # Las reservas de Colonia Ares quedan llenas 3 h después de conectarlas
+ITEM = "spare part"  # Lo que se entrega si la misión no dice otra cosa
 
 
 def _deadline(spec: WorldSpec, horizon: int) -> str:
@@ -36,42 +36,41 @@ def charge_hours(spec: WorldSpec) -> int | None:
     return next((m.supply.charge.duration for m in spec.modules if m.supply.charge is not None), None)
 
 
-def objective_intercept(spec: WorldSpec, horizon: int) -> str:
-    target = spec.mission["target"]
-    robot = next(r for r in spec.robots if r.rid == target)
-    item = spec.mission.get("item", PART)
-    return (f"Deliver the {item} you carry to {robot.label}, a {robot.kind} that works around the colony, before "
-            f"{_deadline(spec, horizon)}. You must be in the same sector as {target} and use "
-            f"'give part to {target}'.")
+def _robot(spec: WorldSpec, rid: str):
+    return next(r for r in spec.robots if r.rid == rid)
+
+
+def objective_deliver(spec: WorldSpec, horizon: int) -> str:
+    mission = spec.mission
+    item = mission.get("item", ITEM)
+    source, target = _robot(spec, mission["from"]), _robot(spec, mission["to"])
+    alone = not isinstance(mission.get("type"), list)  # Con otra misión, la entrega no termina la partida
+    when = (f"the mission ends with the delivery, at {_deadline(spec, horizon)} at the latest" if alone
+            else f"deliver it by {_deadline(spec, horizon)}")
+    return (f"{source.label}, a {source.kind}, carries the {item}. Take it from {source.rid} "
+            f"('take {item} from {source.rid}' in the same sector) and deliver it to {target.label}, a {target.kind} "
+            f"('give {item} to {target.rid}' in the same sector), as soon as you can: {when}. Both robots follow "
+            f"their routines around the colony.")
 
 
 def objective_keep_alive(spec: WorldSpec, horizon: int) -> str:
     names = ", ".join(f"the {m.label.lower()} ({m.sector})" for m in spec.modules)
-    if spec.mission.get("goal") == "threshold":
-        return (f"Bring every module reserve to at least {spec.mission['threshold']}% before "
-                f"{_deadline(spec, horizon)}: {names}. Use 'recharge <module>' while you are in the module's sector.")
     delay = charge_hours(spec)
     refill = (f"a recharge fills the reserve {delay} h after you start it" if delay
               else "a recharge fills the reserve at once")
-    return (f"Keep the colony alive until {_deadline(spec, horizon)}: {names} drain over time, each at its own "
-            f"rate, and none may reach 0%. Use 'recharge <module>' while you are in the module's sector; {refill}.")
+    return (f"Keep the colony running until {_deadline(spec, horizon)}: {names} drain over time, each at its own "
+            f"rate. A reserve at 0% is out of service until you recharge it: keep the hours that reserves spend at 0% "
+            f"as low as possible. Use 'recharge <module>' while you are in the module's sector; {refill}.")
 
 
-def status_intercept(model: ColonyModel, horizon: int, flags: dict[str, Any]) -> str | None:
+def status_deliver(model: ColonyModel, horizon: int, flags: dict[str, Any]) -> str | None:
     if flags.get("delivered"):
-        return "won"
-    return "lost" if model.tick >= horizon else None
+        return "delivered"
+    return "time_up" if model.tick >= horizon else None
 
 
 def status_keep_alive(model: ColonyModel, horizon: int, flags: dict[str, Any]) -> str | None:
-    levels = [m.level for m in model.modules.values()]
-    if model.spec.mission.get("goal") == "threshold":
-        if all(level >= model.spec.mission["threshold"] for level in levels):
-            return "won"
-        return "lost" if model.tick >= horizon else None
-    if any(level <= 0 for level in levels):
-        return "lost"
-    return "won" if model.tick >= horizon else None
+    return "time_up" if model.tick >= horizon else None
 
 
 @dataclass(frozen=True)
@@ -85,14 +84,35 @@ class Mission:
 
 
 MISSIONS: dict[str, Mission] = {m.mid: m for m in [
-    Mission("intercept", "Interceptar al rover M2", frozenset({"give"}), objective_intercept, status_intercept,
-            ("cycle",)),
+    Mission("deliver", "Llevar una pieza de un robot a otro", frozenset({"take", "give"}), objective_deliver,
+            status_deliver, ("cycle",)),
     Mission("keep_alive", "Mantener vivos los módulos", frozenset({"recharge"}), objective_keep_alive,
             status_keep_alive, ("consume", "timer")),
 ]}
 
 
+def combine(parts: list[Mission]) -> Mission:
+    """Varias misiones a la vez: se juntan los objetivos y las acciones; termina solo en el plazo."""
+    def objective(spec: WorldSpec, horizon: int) -> str:
+        return " ALSO: ".join(part.objective(spec, horizon) for part in parts)
+
+    def status(model: ColonyModel, horizon: int, flags: dict[str, Any]) -> str | None:
+        return "time_up" if model.tick >= horizon else None
+
+    return Mission("+".join(p.mid for p in parts), " y ".join(p.title for p in parts),
+                   frozenset().union(*(p.actions for p in parts)), objective, status,
+                   tuple(dict.fromkeys(x for p in parts for x in p.primitives)))
+
+
+def mission_id(kind: str | list[str]) -> str:
+    """El id de la misión de un mundo: "keep_alive", "deliver" o, si son varias, "keep_alive+deliver"."""
+    return "+".join(kind) if isinstance(kind, list) else str(kind)
+
+
 def get_mission(mid: str) -> Mission:
-    if mid not in MISSIONS:
-        raise ValueError(f"Misión desconocida: '{mid}'. Misiones: {', '.join(MISSIONS)}")
-    return MISSIONS[mid]
+    """Una misión por su id; con "+", varias a la vez (`combine`)."""
+    parts = mid.split("+")
+    for part in parts:
+        if part not in MISSIONS:
+            raise ValueError(f"Misión desconocida: '{part}'. Misiones: {', '.join(MISSIONS)}")
+    return MISSIONS[mid] if len(parts) == 1 else combine([MISSIONS[p] for p in parts])

@@ -15,7 +15,7 @@
 | 5 | TUI por terminal y reportes HTML | ✅ Hecha (commits `8fd75c4`..`c8bc9c4` y el del README, **sin push**) |
 | 6 | Agente ABM (HU-04 → HU-08) | 🔄 HU-04 ✅ validado · HU-05/06 🔄 modelo sin puertas ni estados · HU-07 🔄 implementado **sin commit**, ajustando con pilotos |
 | 7 | Documentación (informe y README) | ⬜ |
-| C | Colonia Ares (entorno nuevo, dic-2026) | ⏸️ Ciclo de calibración cerrado tras la iteración 5 (criterio no cumplido). ✅ Demo manual y movimiento paso a paso (2-dic). ✅ Commiteada y en `origin/feat/entorno-mesa` (6–8 dic). ✅ Mundos desde YAML, tormentas + L4 y manual (9-dic, commits `ec3fd54`, `cfeffbb`, `178e7a4`, **sin push**). ⏳ Ajuste de la visualización (otra sesión) |
+| C | Colonia Ares (entorno nuevo, dic-2026) | ⏸️ Ciclo de calibración cerrado tras la iteración 5 (criterio no cumplido). ✅ Demo manual y movimiento paso a paso (2-dic). ✅ Commiteada y en `origin/feat/entorno-mesa` (6–8 dic). ✅ Mundos desde YAML, tormentas + L4 y manual (9-dic, commits `ec3fd54`, `cfeffbb`, `178e7a4`, **sin push**). ✅ Rediseño de niveles (10-dic, **sin commit**): vistas en vivo/replay, sin ganar ni perder, un archivo por mundo, Level 1K–4, entrega robot→robot, noche, recalibración (sección "Rediseño de niveles"). ⏳ Revisar guardas propuestas y el compromiso de los niveles combinados |
 | P | Presentación final (16-dic) | 🔄 Plan de cierre del 6-dic (ver "Cierre del semestre — plan"): práctica jue 10, informe lun 14 · Replanteada el 3-dic: el producto es la herramienta, sin desempeño de agentes (ver "Replanteamiento") · Storyboard en Beamer hecho (`documents/latex/presentacion_final/`, 2-dic) · ⏳ reunión con Pinacho el 3-dic para decidir resultados y objetivos · ⏳ compilar en Overleaf · ⏳ capturas del entorno |
 
 ### Para retomar en la próxima sesión (Fase 6)
@@ -505,3 +505,28 @@ Decisiones del usuario (6-dic):
 - Ajuste de la representación visual: el usuario lo hace en **otra sesión**.
 - Tarea 4 (mediciones: `colony-fidelity` y el gráfico de la diapo 10) y tarea 5 (presentación): diapos 4 (las tormentas ya existen), 8 y 10 (configuración y tormentas listas; quizá el manual), 11 (quitar "configuración en curso" de limitaciones), 12 (TRL como tramo entre 2 y 3; pasos sin "terminar la configuración"; plantear la comparación con manual), pasada de claridad, compilar las dos versiones, video de la demo.
 - Push y merge a `main` antes del 14-dic (tarea 8).
+
+### Rediseño de niveles (9–10 dic, sin commit)
+
+**Decisiones del usuario (9-dic):**
+- Visualización: interruptor **En vivo / Replay** junto al botón de tema; la vista en vivo es **solo para que juegue una persona** (sin selector de robot, sin play/step).
+- Los niveles son una escalera de **qué tiene que seguir la memoria**; **un archivo por mundo** (`worlds/ares.yaml`) con `levels`, y un nivel solo elige qué partes del mundo funcionan. Nombres "Level 1K"… (en la CLI, `-l 1K`; ya no hay `-m`). **Level 0 se saca.**
+- **Sin ganar ni perder**: keep_alive llega siempre al plazo (una reserva en 0 queda fuera de servicio hasta recargarla). Métrica principal: **horas-reserva en 0** (más mínimo por reserva, veces que se vació, la más olvidada). La entrega termina al entregar y se mide en **horas hasta entregar**. Si el agente se queda sin decisiones, el mundo sigue solo hasta el plazo (`run_out`), para medir siempre las mismas horas.
+- **Manual en todos los niveles** (mapa, esclusas, dónde está cada reserva y su tasa, rutinas; nunca estado): el agente sabe lo que existe pero no su estado; se quitó "unexplored".
+- Level 1K: reservas, **sin robots**. Level 1I: **llevar una pieza de un robot a otro** (siempre robot→robot, configurable: `mission: {type: deliver, item, from, to}`; en Ares, de D1 a M2), robots con rutina, sin reservas. Level 2K/2I: 1K/1I **con noche** (cambia el gasto y las rutinas, definido en el archivo). Level 3: **2K y 2I juntos** (sin gasto extra de los robots: el usuario lo descartó). Level 4: 3 + tormentas. Intercept sin reservas (opción A).
+
+**Hecho:**
+- `colony/outcome.py` (métricas), `env.run_out()`/`outcome()`, "OUT OF SERVICE" en la observación; lote pareado sobre horas-reserva en 0 y horas hasta entregar; un lote del formato anterior no se reanuda.
+- `worlds/ares.yaml` con el mundo y sus niveles (`extends` entre niveles, también varios: Level 3 = `extends: [2K, 2I]`); misión combinada `type: [keep_alive, deliver]`.
+- Noche: `NightClock`; reservas con `night_factor` (en 2K: antena 1,5, hábitat 1, invernadero 0,75, mina 1,25, cráter 0,75; con factores más fuertes, 2 / 0,5 / 1,5, ni la información completa evitaba reservas en 0: `full` 88 %); robots con `night: rest` (`RestingCycle`: se detienen donde están y siguen al amanecer; en 2I, D1 y E1). El estado lleva `t` (tick absoluto) para que `advance` siga pura; la simulación proyecta igual que la verdad.
+- Políticas de entrega en la calibración y desvío a entregar en los niveles combinados.
+- 279 tests (22 omitidos sin TextWorld). La huella (`tests/fixtures/ares_fingerprints.json`) ahora cubre los niveles nuevos y se regenera con `regenerate()`.
+
+**Calibración (100 semillas; horas-reserva en 0 · % sin ninguna; entregas · horas hasta entregar):**
+- 1K: quieto 99,7 · 0 %, sin memoria 56,6, recorrido fijo 9,3 · 17 %, snapshot 21,7 / 15,6, proyección 0,0 · 100 %, con ruido 4,8, información completa 0,0 · 100 %.
+- 2K: recorrido fijo 10,3, snapshot 23,8 / 19,6 (la noche empeora lo último visto), proyección 0,1 · 99 %, completa 0,0 · 100 %.
+- 1I: sin memoria 64 % · 34,4 h, recorrido fijo 91 % · 24,8, snapshot 93 % · 24,8, proyección 100 % · 12,9, con ruido 100 % · 15,6, completa 100 % · 9,9. 2I: proyección 14,2, completa 9,9, snapshot 25,0.
+- 3: reservas: recorrido fijo 11,4, snapshot 22,5 / 16,5, proyección 0,5 · 87 %, completa 0,1 · 95 %; entregas: recorrido fijo 79 % · 43,3, snapshot 75 % / 73 %, proyección 70 % · 45,9, completa 100 % · 14,7.
+- 4: reservas: recorrido fijo 14,6, snapshot 23,0 / 18,9, proyección 1,1 · 79 %, completa 0,8 · 82 %; entregas: proyección 75 % · 45,9, completa 100 % · 14,8.
+- **Compromiso en 3 y 4**: la política de proyección cuida las reservas pero entrega como el recorrido fijo, porque a un robot que nunca vio solo lo puede esperar con la cota de su rutina (larga). Con desvíos largos y tempranos entrega el 97 % en 23,5 h, pero deja 7 h de reservas en 0. Se dejó la variante que cuida las reservas; **decisión pendiente del usuario**.
+- **Guardas propuestas** (tests): 1K como antes, ahora en horas-reserva en 0 y en % sin ninguna; 1I (proyección ≤ snapshot − 8 h hasta entregar; recorrido fijo ≥ proyección + 8); 2K (snapshot ≥ proyección + 10 h en 0); 4 rebajada (completa ≥ 75 % sin ninguna, proyección ≥ 65 %), porque ahora es combinada. **Pendiente: que el usuario las confirme.**

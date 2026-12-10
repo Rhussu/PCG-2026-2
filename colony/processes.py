@@ -4,6 +4,10 @@ Cada proceso guarda solo sus parámetros (las reglas). Su estado es un dict apar
 función pura: no modifica el estado recibido y cumple advance(s, a + b) == advance(advance(s, a), b). Así el mismo
 proceso sirve para el mundo verdadero (que avanza de a un tick) y para la simulación interna del agente (que
 proyecta lo que vio hasta el presente o hacia el futuro).
+
+El estado puede llevar `t`, el tick absoluto (horas desde el inicio de la partida): los procesos lo pasan avanzado y
+los que dependen de la hora (de día o de noche, `NightClock`) lo usan. Sin `t`, un proceso que depende de la hora se
+comporta como de día.
 """
 from __future__ import annotations
 
@@ -46,12 +50,49 @@ class Stop:
 
 @dataclass(frozen=True)
 class CycleView:
-    """Dónde está una entidad con rutina en un estado dado."""
+    """Dónde está una entidad con rutina en un estado dado. `resting`: horas que le quedan de descanso nocturno (0 si
+    está trabajando); mientras descansa, `activity` y `ticks_left` son los del tramo en que se detuvo.
+    """
 
     sector: str
     activity: str
     ticks_left: int
     stop_index: int
+    resting: int = 0
+
+
+def _with_t(new: dict[str, Any], state: dict[str, Any], dt: int) -> dict[str, Any]:
+    """El estado nuevo con el reloj `t` avanzado, si el estado lo traía."""
+    if "t" in state:
+        new["t"] = int(state["t"]) + int(dt)
+    return new
+
+
+@dataclass(frozen=True)
+class NightClock:
+    """Cuándo es de noche: el reloj de la partida (`start_hour` es la hora del tick 0, sol de 24 h) y la luz."""
+
+    start_hour: int
+    sunrise: int
+    sunset: int
+
+    def is_night(self, t: int) -> bool:
+        hour = (self.start_hour + int(t)) % 24
+        return not self.sunrise <= hour < self.sunset
+
+    def until_sunrise(self, t: int) -> int:
+        """Horas que faltan para el amanecer, de noche (0 de día)."""
+        hours = 0
+        while self.is_night(int(t) + hours) and hours < 24:
+            hours += 1
+        return hours
+
+    def day_hours(self, t: int, dt: int) -> int:
+        """Cuántas de las horas [t, t + dt) son de día."""
+        return sum(1 for h in range(int(dt)) if not self.is_night(int(t) + h))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"start_hour": self.start_hour, "sunrise": self.sunrise, "sunset": self.sunset}
 
 
 class Cycle(Process):
@@ -105,7 +146,7 @@ class Cycle(Process):
         return {"phase": rng.randrange(self.period)}
 
     def advance(self, state: dict[str, Any], dt: int) -> dict[str, Any]:
-        return {"phase": (int(state["phase"]) + int(dt)) % self.period}
+        return _with_t({"phase": (int(state["phase"]) + int(dt)) % self.period}, state, dt)
 
     def locate(self, state: dict[str, Any]) -> CycleView:
         phase = int(state["phase"]) % self.period
@@ -150,29 +191,139 @@ class Cycle(Process):
         }
 
 
+class RestingCycle(Process):
+    """Una rutina que se detiene de noche (`night: rest` en el archivo del mundo): al ponerse el sol el robot queda
+    donde está, descansando, y al amanecer sigue su rutina desde el mismo punto. Estado: `phase` (la de su rutina) y
+    `t` (el tick absoluto, para saber si es de noche). Lo que se ve de él (dónde está, qué hacía y cuánto le quedaba)
+    sigue determinando su fase.
+    """
+
+    primitive = "cycle+night"
+    REST = "resting for the night"
+
+    def __init__(self, cycle: Cycle, clock: NightClock) -> None:
+        self.cycle = cycle
+        self.clock = clock
+        self.stops = cycle.stops
+        self.period = cycle.period
+
+    def initial_state(self, rng: random.Random) -> dict[str, Any]:
+        return {**self.cycle.initial_state(rng), "t": 0}
+
+    def advance(self, state: dict[str, Any], dt: int) -> dict[str, Any]:
+        t = int(state.get("t", 0))
+        worked = self.clock.day_hours(t, dt) if "t" in state else int(dt)
+        return _with_t({"phase": (int(state["phase"]) + worked) % self.period}, state, dt)
+
+    def locate(self, state: dict[str, Any]) -> CycleView:
+        view = self.cycle.locate(state)
+        if "t" in state and self.clock.is_night(int(state["t"])):
+            return CycleView(view.sector, view.activity, view.ticks_left, view.stop_index,
+                             resting=self.clock.until_sunrise(int(state["t"])))
+        return view
+
+    def phase_of(self, sector: str, activity: str, ticks_left: int) -> int:
+        return self.cycle.phase_of(sector, activity, ticks_left)
+
+    def next_visit(self, state: dict[str, Any], sector: str) -> tuple[int, int] | None:
+        """Como en `Cycle.next_visit`, contando las noches de descanso (simula hora a hora)."""
+        if self.cycle.next_visit({"phase": state["phase"]}, sector) is None:
+            return None
+        limit = 3 * (self.period + 24)
+        offset = 0
+        current = dict(state)
+        while offset < limit and self.locate(current).sector != sector:
+            current = self.advance(current, 1)
+            offset += 1
+        stay = 0
+        while stay < limit and self.locate(current).sector == sector:
+            current = self.advance(current, 1)
+            stay += 1
+        return offset, stay
+
+    def waypoints(self) -> list[Stop]:
+        return self.cycle.waypoints()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.cycle.to_dict(), "primitive": self.primitive, "night": "rest", "clock": self.clock.to_dict()}
+
+
 class Consume(Process):
-    """Recurso que se gasta a tasa constante (primitiva `consume`), entre 0 y `capacity`."""
+    """Recurso que se gasta (primitiva `consume`), entre 0 y `capacity`: `rate` por hora, o `night_rate` en las horas
+    de noche si la tiene (`night_factor` en el archivo del mundo). Con tasa de noche, el estado necesita `t`.
+    """
 
     primitive = "consume"
 
-    def __init__(self, rate: float, capacity: float = 100.0) -> None:
-        if rate < 0:
+    def __init__(self, rate: float, capacity: float = 100.0, night_rate: float | None = None,
+                 clock: NightClock | None = None) -> None:
+        if rate < 0 or (night_rate is not None and night_rate < 0):
             raise ValueError("La tasa de consumo no puede ser negativa.")
         self.rate = float(rate)
         self.capacity = float(capacity)
+        self.clock = clock if night_rate is not None else None
+        self.night_rate = float(night_rate) if self.clock is not None else None
+
+    @property
+    def varies(self) -> bool:
+        """Si la tasa cambia de noche."""
+        return self.night_rate is not None and self.night_rate != self.rate
+
+    @property
+    def min_rate(self) -> float:
+        """La tasa más baja (para cotas: lo más que puede durar)."""
+        return min(self.rate, self.night_rate) if self.varies else self.rate
+
+    def rate_text(self) -> str:
+        """La tasa en inglés, para el agente: "drains 1.5%/h (3%/h at night)"."""
+        if self.rate <= 0 and not self.varies:
+            return "does not drain"
+        night = f" ({self.night_rate:g}%/h at night)" if self.varies else ""
+        return f"drains {self.rate:g}%/h{night}"
+
+    def lasts_from_full(self) -> float | None:
+        """Horas que dura llena, empezando en el tick 0 (de noche gasta distinto, así que depende de la hora)."""
+        return self.time_to_empty({"level": self.capacity, "t": 0})
+
+    def rate_at(self, t: int | None) -> float:
+        if self.varies and t is not None and self.clock.is_night(int(t)):
+            return self.night_rate
+        return self.rate
 
     def initial_state(self, rng: random.Random) -> dict[str, Any]:
         return {"level": self.capacity}
 
     def advance(self, state: dict[str, Any], dt: int) -> dict[str, Any]:
-        return {"level": max(0.0, float(state["level"]) - self.rate * int(dt))}
+        level = float(state["level"])
+        if not self.varies or "t" not in state:
+            return _with_t({"level": max(0.0, level - self.rate * int(dt))}, state, dt)
+        t = int(state["t"])
+        for h in range(int(dt)):
+            level = max(0.0, level - self.rate_at(t + h))
+        return _with_t({"level": level}, state, dt)
 
     def time_to_empty(self, state: dict[str, Any]) -> float | None:
         """Ticks hasta llegar a 0 (None si no se gasta)."""
-        return float(state["level"]) / self.rate if self.rate > 0 else None
+        level = float(state["level"])
+        if not self.varies or "t" not in state:
+            return level / self.rate if self.rate > 0 else None
+        if self.rate <= 0 and self.night_rate <= 0:
+            return None
+        t, hours = int(state["t"]), 0.0
+        while level > 0 and hours < 100_000:
+            rate = self.rate_at(t)
+            if rate >= level:
+                return hours + (level / rate)
+            level -= rate
+            hours += 1
+            t += 1
+        return hours
 
     def to_dict(self) -> dict[str, Any]:
-        return {"primitive": self.primitive, "rate": self.rate, "capacity": self.capacity}
+        data = {"primitive": self.primitive, "rate": self.rate, "capacity": self.capacity}
+        if self.varies:
+            data["night_rate"] = self.night_rate
+        return data
 
 
 class Timer(Process):
@@ -216,26 +367,34 @@ class Supply(Process):
 
     def start_charge(self, state: dict[str, Any]) -> dict[str, Any]:
         if self.charge is None or self.charge.duration == 0:
-            return {"level": self.consume.capacity, "charge_left": None}
-        return {"level": float(state["level"]), "charge_left": self.charge.duration}
+            return _with_t({"level": self.consume.capacity, "charge_left": None}, state, 0)
+        return _with_t({"level": float(state["level"]), "charge_left": self.charge.duration}, state, 0)
 
     def advance(self, state: dict[str, Any], dt: int) -> dict[str, Any]:
         dt = int(dt)
         level = float(state["level"])
         charge_left = state.get("charge_left")
+        clock: dict[str, Any] = {"t": int(state["t"])} if "t" in state else {}
         if charge_left is not None:
             if dt < charge_left:
-                return {"level": level, "charge_left": charge_left - dt}
+                return _with_t({"level": level, "charge_left": charge_left - dt}, state, dt)
             dt -= charge_left
             level = self.consume.capacity
-        return {"level": self.consume.advance({"level": level}, dt)["level"], "charge_left": None}
+            if clock:
+                clock["t"] += charge_left
+        drained = self.consume.advance({"level": level, **clock}, dt)["level"]
+        return _with_t({"level": drained, "charge_left": None}, state, int(dt) + (charge_left or 0))
 
     def time_to_empty(self, state: dict[str, Any]) -> float | None:
-        if self.consume.rate <= 0:
+        if self.consume.rate <= 0 and not self.consume.varies:
             return None
         charge_left = state.get("charge_left")
         if charge_left is not None:
-            return charge_left + self.consume.capacity / self.consume.rate
+            full = {"level": self.consume.capacity}
+            if "t" in state:
+                full["t"] = int(state["t"]) + int(charge_left)
+            rest = self.consume.time_to_empty(full)
+            return None if rest is None else charge_left + rest
         return self.consume.time_to_empty(state)
 
     def to_dict(self) -> dict[str, Any]:

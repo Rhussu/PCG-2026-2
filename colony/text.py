@@ -6,15 +6,21 @@ from typing import Any
 
 def describe_robot(robot: dict[str, Any]) -> str:
     activity = robot["activity"]
+    carrying = "".join(f", carrying the {item}" for item in robot.get("carrying") or [])
+    if robot.get("resting"):
+        return (f"{robot['label']} ({robot['kind']}): resting for the night ({robot['resting']} h until sunrise); "
+                f"then {activity}, {robot['ticks_left']} h before it moves on{carrying}.")
     if activity == "parked":
-        return f"{robot['label']} ({robot['kind']}): parked."
-    return f"{robot['label']} ({robot['kind']}): {activity}, {robot['ticks_left']} h before it moves on."
+        return f"{robot['label']} ({robot['kind']}): parked{carrying}."
+    return f"{robot['label']} ({robot['kind']}): {activity}, {robot['ticks_left']} h before it moves on{carrying}."
 
 
 def describe_module(module: dict[str, Any]) -> str:
     text = f"{module['label']} at {module['level']}%"
     if module["charge_left"] is not None:
         text += f", charging (full in {module['charge_left']} h)"
+    elif module["level"] <= 0:
+        text += ", OUT OF SERVICE until you recharge it"
     return text + "."
 
 

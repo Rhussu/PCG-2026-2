@@ -27,8 +27,8 @@ ROBOT_PALETTE = ["#c0392b", "#e67e22", "#2980b9", "#8e44ad", "#16a085", "#7f8c8d
 ROBOT_SLOTS = [(-60, -8), (60, -8), (-60, 28), (60, 28)]
 PLAYER_OFFSET = (0, -66)  # Sobre el sector: a los lados van los robots
 DEFAULT_CHARGE_HOURS = 3
-ACTION_COLORS = {"move": "#5d8aa8", "recharge": "#27ae60", "wait": "#aab7b8", "give": "#8e44ad", "invalid": "#e74c3c",
-                 "other": "#7f8c8d"}
+ACTION_COLORS = {"move": "#5d8aa8", "recharge": "#27ae60", "wait": "#aab7b8", "take": "#c39bd3", "give": "#8e44ad",
+                 "invalid": "#e74c3c", "other": "#7f8c8d"}
 
 
 @dataclass
@@ -95,9 +95,13 @@ class Layout:
 
 @cache
 def ares_layout() -> Layout:
-    """El dibujo de Colonia Ares (desde su archivo de L3, el que tiene todas las reservas)."""
-    from colony.config import ARES_DIR, build_world, load_world
-    return Layout.from_spec(build_world(load_world(ARES_DIR / "keep_alive_L3.yaml"), seed=0))
+    """El dibujo de Colonia Ares: el mapa y las reservas de Level 1K y los colores de los robots de Level 1I."""
+    from dataclasses import replace
+
+    from colony.config import ARES_WORLD, build_world, load_world
+    reserves = Layout.from_spec(build_world(load_world(ARES_WORLD, "1K"), seed=0))
+    robots = build_world(load_world(ARES_WORLD, "1I"), seed=0)
+    return replace(reserves, robot_colors=dict(robots.robot_colors))
 
 
 def xy(sector: str, layout: Layout | None = None) -> tuple[float, float]:
@@ -133,7 +137,8 @@ def player_point(player: dict[str, Any], layout: Layout | None = None) -> tuple[
 def action_kind(action: str, valid: bool | None = True) -> str:
     if valid is False:
         return "invalid"
-    for prefix, kind in (("go to", "move"), ("recharge", "recharge"), ("wait", "wait"), ("give", "give")):
+    for prefix, kind in (("go to", "move"), ("recharge", "recharge"), ("wait", "wait"), ("take", "take"),
+                         ("give", "give")):
         if action.startswith(prefix):
             return kind
     return "other"
@@ -165,8 +170,11 @@ def sector_at(frames: list[dict[str, Any]], i: int) -> str | None:
     return None
 
 
-def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None, layout: Layout | None = None) -> Knowledge:
-    """Lo que sabe el robot hasta el frame `upto` (por defecto, el último)."""
+def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None, layout: Layout | None = None,
+                   map_known: bool = False) -> Knowledge:
+    """Lo que sabe el robot hasta el frame `upto` (por defecto, el último). Con `map_known` (el manual trae el mapa)
+    conoce todos los sectores y pasillos desde el inicio; lo que no vio es el estado (reservas y robots).
+    """
     known = Knowledge()
     last = len(frames) - 1 if upto is None else upto
     for i in range(last + 1):
@@ -178,7 +186,7 @@ def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None, layout
         known.modules |= {mid for mid, m in frame["modules"].items() if m["sector"] == sector}
         known.robots |= {rid for rid, r in frame["robots"].items() if r["sector"] == sector}
     corridors = (layout or ares_layout()).corridors
-    known.edges = {frozenset(edge) for edge in corridors if set(edge) & known.visited}
+    known.edges = {frozenset(edge) for edge in corridors if map_known or set(edge) & known.visited}
     known.sectors = set(known.visited).union(*known.edges) if known.edges else set(known.visited)
     return known
 
@@ -402,10 +410,12 @@ def _road(a: str, b: str, cost: int | None, airlock: bool, known: bool, layout: 
 def _robot(rid: str, robot: dict[str, Any], label: str, kind: str, x: float, y: float, seen: bool,
            color: str = "#7f8c8d") -> str:
     activity = robot.get("activity", "")
-    moving = activity.startswith(("leaving for", "driving to"))
+    moving = activity.startswith(("leaving for", "driving to")) and not robot.get("resting")
     lines = ('<path d="M-24 -6 h-7 M-25 0 h-10 M-24 6 h-7" stroke="#7f8c8d" stroke-width="1.6" '
              'stroke-linecap="round"/>') if moving else ""
     tooltip = f"{label} ({kind}): {activity}, {robot.get('ticks_left', '?')} h antes de seguir"
+    if robot.get("resting"):
+        tooltip = f"{label} ({kind}): descansa de noche ({robot['resting']} h para el amanecer); luego {activity}"
     if not seen:
         tooltip += " (el robot no lo ha visto)"
     badge = "" if seen else _question(16, -16)

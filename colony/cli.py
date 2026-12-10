@@ -1,9 +1,12 @@
 """`main.py colony`: una partida en la colonia, sin GPU si el agente es `random`.
 
-    python main.py colony -m intercept -l 2 -s 7 -a random --probe-every 5
-    python main.py colony -c test_configs/colony/oracle.json -m keep_alive -l 1
+    python main.py colony -l 1I -s 7 -a random --probe-every 5
+    python main.py colony -c test_configs/colony/oracle.json -l 1K
     python main.py colony -c test_configs/colony/oracle.json --llm ollama --model qwen3:8b
-    python main.py colony --world worlds/mi_colonia.yaml -s 3 -a random    # un mundo escrito en un archivo
+    python main.py colony --world worlds/mi_colonia.yaml -l 2K -s 3 -a random    # otro mundo (y uno de sus niveles)
+
+El nivel (`-l 1K`, `1I`, `2K`, `2I`, `3`, `4`; ver `worlds/ares.yaml`) dice qué partes del mundo funcionan y cuál es
+la misión.
 
 Deja `test_results/colony_<id>/` con `session.json` (transcript, trazas, sondeos y métricas) y `truth.jsonl`
 (estado verdadero en cada tick; lo usa el replay de la visualización).
@@ -22,11 +25,11 @@ from typing import Any
 
 from colony.env import ColonyEnv
 from colony.episode import ColonyEpisode
-from colony.missions import MISSIONS
+from colony.config import WorldConfigError, level_name
+from colony.outcome import describe_outcome, reserve_labels
 from colony.probes import summarize_probes
 
-DEFAULTS = {"mission": "intercept", "level": 2, "seed": 0, "max_steps": 150, "probe_every": 0, "horizon": None,
-            "world": None}
+DEFAULTS = {"level": None, "seed": 0, "max_steps": 150, "probe_every": 0, "horizon": None, "world": None}
 RESULTS_DIR = Path("test_results")
 
 
@@ -37,9 +40,9 @@ def new_session_id() -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="main.py colony", description="Una partida en la Colonia Ares.")
     parser.add_argument("-c", "--config", help="JSON con agent_type, agent_config y colony (opcional).")
-    parser.add_argument("-m", "--mission", choices=sorted(MISSIONS))
-    parser.add_argument("-l", "--level", type=int)
-    parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml); la misión y el nivel salen de él.")
+    parser.add_argument("-l", "--level", help="Nivel del mundo: 1K, 1I, 2K, 2I, 3 o 4 (define la misión; por "
+                                                "defecto, el primero del mundo).")
+    parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml; por defecto Colonia Ares).")
     parser.add_argument("-s", "--seed", type=int)
     parser.add_argument("-a", "--agent", help="random o sim_oracle (sobrescribe agent_type).")
     parser.add_argument("--llm", help="Perfil de LLM de llm_profiles.json (ver 'main.py llm').")
@@ -88,8 +91,9 @@ def session_data(session_id: str, status: str, settings: dict[str, Any], env: Co
         "environment": {
             "name": "colony",
             "world": settings.get("world"),
-            "mission": getattr(env, "mission_id", settings["mission"]),
-            "level": getattr(env, "level", settings["level"]),
+            "mission": env.mission_id,
+            "level": env.level,
+            "level_title": getattr(env, "level_title", ""),
             "seed": settings["seed"],
             "horizon": getattr(env, "horizon", None),
             "max_steps": settings["max_steps"],
@@ -122,7 +126,7 @@ def play_one(settings: dict[str, Any], agent_type: str, agent_config: dict[str, 
     session_id = session_id or new_session_id()
     out_dir.mkdir(parents=True, exist_ok=True)
     session_path = out_dir / "session.json"
-    env = ColonyEnv(settings["mission"], settings["level"], settings["seed"], horizon=settings["horizon"],
+    env = ColonyEnv(settings["level"], settings["seed"], horizon=settings["horizon"],
                     truth_log=out_dir / "truth.jsonl", world=settings.get("world"))
     episode = ColonyEpisode(agent, env, settings["max_steps"], probe_every=settings["probe_every"],
                             probe_seed=settings["seed"])
@@ -158,6 +162,12 @@ def run(argv: list[str]) -> int:
 
     args = build_parser().parse_args(argv)
     settings, agent_type, agent_config = load_settings(args)
+    try:
+        # Que el nivel exista; sin -l, el primero del mundo
+        settings["level"] = ColonyEnv(settings["level"], settings["seed"], world=settings.get("world")).level
+    except WorldConfigError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 2
     config = AgentConfig.from_dict(agent_config)
     session_id = new_session_id()
     out_dir = Path(args.output) if args.output else RESULTS_DIR / f"colony_{session_id}"
@@ -171,7 +181,7 @@ def run(argv: list[str]) -> int:
             signal.signal(sig, _cancel)
 
     llm = f" · {config.llm_model} ({config.llm_profile})" if agent_type != "random" else ""
-    where = settings["world"] or f"{settings['mission']} L{settings['level']}"
+    where = f"{settings['world'] or 'Colonia Ares'} · {level_name(settings['level'])}"
     print(f"[colony] {where} seed {settings['seed']} · agente {agent_type}"
           f"{llm} · {out_dir}")
     try:
@@ -193,7 +203,8 @@ def run(argv: list[str]) -> int:
 
     result = data["result"]
     summary = data["probe_summary"]
-    print(f"[colony] {result['status']} · {result['steps']} decisiones · {result['ticks']} ticks"
-          f" · sondeos {summary['count']} (acierto {summary['mean_score']})")
+    outcome = describe_outcome(result, reserve_labels(data))
+    print(f"[colony] {result['status']}{' · ' + outcome if outcome else ''} · {result['steps']} decisiones · "
+          f"{result['ticks']} ticks · sondeos {summary['count']} (acierto {summary['mean_score']})")
     print(f"[colony] {session_path}")
     return 0

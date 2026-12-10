@@ -20,7 +20,7 @@ reserves:
   a: {label: A reserve, sector: a}
 reserve_rules: {start: 100, drain: 0.5, charge_hours: 2}
 player: {start: b}
-mission: {type: keep_alive, goal: survive, horizon: 40}
+mission: {type: keep_alive, horizon: 40}
 storms:
   S1:
     label: Dust storm S1
@@ -102,10 +102,14 @@ def test_storm_routes_are_validated(tmp_path):
 
 
 def test_level_4_with_storms_still_needs_projection():
-    results = calibrate("keep_alive", 4, range(25), ("idle", "memoryless", "tour", "snapshot_learn", "projection",
+    results = calibrate("4", range(25), ("idle", "memoryless", "tour", "snapshot_learn", "projection",
                                                      "full"))
-    win = {name: r["win_rate"] for name, r in results.items()}
-    assert win["full"] >= 0.9, win  # Se puede ganar sabiendo dónde están las tormentas
-    assert win["projection"] >= 0.7, win
-    assert win["snapshot_learn"] <= win["projection"] - 0.3, win
-    assert win["tour"] <= 0.3 and win["memoryless"] <= 0.2 and win["idle"] == 0.0, win
+    clean = {name: r["clean_rate"] for name, r in results.items()}  # Partidas sin ninguna hora en 0
+    zero = {name: r["zero_hours"] for name, r in results.items()}  # Horas-reserva en 0 (menos es mejor)
+    # Level 4 junta reservas, entrega, noche y tormentas: aun sabiéndolo todo, los desvíos para entregar (que no usan
+    # el pronóstico de tormentas) dejan alguna reserva en 0 en ~1 de cada 5 partidas (guarda propuesta, 10-dic)
+    assert clean["full"] >= 0.75 and zero["full"] <= 1.5, (clean, zero)
+    assert clean["projection"] >= 0.65 and zero["projection"] <= 3, (clean, zero)
+    assert clean["snapshot_learn"] <= clean["projection"] - 0.3, clean
+    assert zero["snapshot_learn"] >= zero["projection"] + 5 and zero["tour"] >= zero["projection"] + 5, zero
+    assert clean["tour"] <= 0.3 and clean["memoryless"] <= 0.2 and clean["idle"] == 0.0, clean

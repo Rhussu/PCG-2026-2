@@ -16,7 +16,7 @@ _INTROS = {
         "remotely and there are no global sensors: you only perceive the sector you are in. "
         "Your goal is to accomplish the MISSION.\n"
         "Every command takes colony time (hours), and the colony may keep changing while you act or travel. "
-        "You discover the colony map as you move, one corridor at a time: in a sector, 'go to road to X' takes "
+        "You move one corridor at a time: in a sector, 'go to road to X' takes "
         "you onto the road to the neighboring sector X; on a road, 'go to X' takes you off it at either end. "
         "'wait <hours>' waits the hours you write (for example 'wait 5')."
     ),
