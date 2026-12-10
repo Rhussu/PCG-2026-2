@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **2-dic-2026** (Colonia Ares: ciclo de calibración cerrado tras 5 iteraciones sin cumplir el criterio; después, demo manual y movimiento paso a paso; ver las secciones "Colonia Ares" al final. Además, storyboard de la presentación final: ver "Presentación final").
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **9-dic-2026** (mundos desde archivos YAML, tormentas y keep_alive L4, manual de la colonia; ver "Cierre del semestre — avance del 9-dic" al final). Antes: ciclo de calibración de Colonia Ares, demo manual y storyboard de la presentación final.
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -15,7 +15,7 @@
 | 5 | TUI por terminal y reportes HTML | ✅ Hecha (commits `8fd75c4`..`c8bc9c4` y el del README, **sin push**) |
 | 6 | Agente ABM (HU-04 → HU-08) | 🔄 HU-04 ✅ validado · HU-05/06 🔄 modelo sin puertas ni estados · HU-07 🔄 implementado **sin commit**, ajustando con pilotos |
 | 7 | Documentación (informe y README) | ⬜ |
-| C | Colonia Ares (entorno nuevo, dic-2026) | ⏸️ Ciclo de calibración cerrado tras la iteración 5 (criterio no cumplido). ✅ Demo manual y movimiento paso a paso (2-dic). **Sin commits** (decisión del usuario) |
+| C | Colonia Ares (entorno nuevo, dic-2026) | ⏸️ Ciclo de calibración cerrado tras la iteración 5 (criterio no cumplido). ✅ Demo manual y movimiento paso a paso (2-dic). ✅ Commiteada y en `origin/feat/entorno-mesa` (6–8 dic). ✅ Mundos desde YAML, tormentas + L4 y manual (9-dic, commits `ec3fd54`, `cfeffbb`, `178e7a4`, **sin push**). ⏳ Ajuste de la visualización (otra sesión) |
 | P | Presentación final (16-dic) | 🔄 Plan de cierre del 6-dic (ver "Cierre del semestre — plan"): práctica jue 10, informe lun 14 · Replanteada el 3-dic: el producto es la herramienta, sin desempeño de agentes (ver "Replanteamiento") · Storyboard en Beamer hecho (`documents/latex/presentacion_final/`, 2-dic) · ⏳ reunión con Pinacho el 3-dic para decidir resultados y objetivos · ⏳ compilar en Overleaf · ⏳ capturas del entorno |
 
 ### Para retomar en la próxima sesión (Fase 6)
@@ -454,8 +454,8 @@ Decisiones del usuario (6-dic):
 | # | Tarea | Para | Estado |
 |---|---|---|---|
 | 1 | Commits del trabajo sin commitear de la colonia (en `feat/entorno-mesa`) | dom 6 | ✅ 4 commits desde `68cf4a4` ( navegación y memoria juntas para que cada commit pase los tests; PDFs sin versionar; sin push) |
-| 2 | Archivo de configuración para construir mundos (juntos) | lun 7–mar 8 | ⬜ |
-| 3 | Tormentas (pieza nueva; decidir si la memoria las proyecta) | mar 8–mié 9 | ⬜ |
+| 2 | Archivo de configuración para construir mundos (juntos) | lun 7–mar 8 | ✅ 9-dic (`ec3fd54`) |
+| 3 | Tormentas (pieza nueva; decidir si la memoria las proyecta) | mar 8–mié 9 | ✅ 9-dic (`cfeffbb`): sí la proyecta |
 | 4 | Mediciones: bots (`colony-calibrate`) y fidelidad de la proyección vs verdad (script nuevo); sale de aquí la captura de la diapo 10 | mié 9 | ⬜ |
 | 5 | Presentación: diapo de madurez (TRL 2–3, tal como es), pasada de claridad para alguien de afuera, captura diapo 10, R4 Mesa, diapos 8/10 con la configuración y las tormentas ya hechas, video de la demo | mié 9 (noche) | ⬜ |
 | 6 | Práctica con Pinacho y ajustes | jue 10–vie 11 | ⬜ |
@@ -483,3 +483,25 @@ Decisiones del usuario (6-dic):
 - Ensayar con cronómetro.
 - Escribir después el informe (Fase 7).
 
+### Cierre del semestre — avance del 9-dic
+**Contexto.** El usuario viajó y trabaja desde un portátil Linux (sin GPU; `venv` con `python3 -m venv` + `requirements-colony.txt`, sin TextWorld: 22 tests se omiten). Antes de viajar se subió todo a `origin/feat/entorno-mesa` (commit `357d3e7`, que versiona los PDF del storyboard aunque el plan del 6-dic decía que no). Aquí no hay MiKTeX: hay que instalar TeX Live (`sudo apt install texlive-latex-recommended texlive-latex-extra texlive-pictures texlive-lang-spanish texlive-fonts-recommended`) o usar Overleaf.
+
+**Decisiones del usuario (9-dic):**
+- **Mundos desde un archivo YAML** (`worlds/`), y **Colonia Ares pasa a archivos** (`worlds/ares/<misión>_L<n>.yaml`, con `extends: base.yaml`); se borraron las constantes del mapa del código.
+- **Tormentas**: cierran los caminos del sector donde están (si el robot ya va por el camino, llega igual); se mueven con una rutina cíclica (pieza `Cycle`, tramos de calma sin sector), así que la memoria-simulación las proyecta con la misma pieza; el robot las ve desde su sector y los vecinos; van en **keep_alive L4** (= L3 + tormentas).
+- L4 no cumplía la guarda de información completa (51 %) porque los bots planificaban sin tormentas: el usuario eligió **bots que planifican con tormentas** (`Forecast` en `colony/calibration.py`: viaje que depende de la hora de salida; `full` usa las tormentas verdaderas, `projection` las que proyecta su memoria desde lo visto; los demás solo esquivan los cierres a la vista).
+- **Manual de la colonia** (idea del usuario): las reglas en texto, generadas desde el mundo (`colony/manual.py`), **sin estado**. Opción del archivo: `manual: {contents: [map, robots, reserves, storms], show: first_turn | every_turn | never, consult: true}`; por defecto se entrega en el turno 1 y se puede releer con `read_manual` (misma herramienta para todos los agentes LLM, también en sondeos; métrica `manual_reads`). Con el mapa en el manual, las memorias automáticas conocen todos los pasillos. Para qué: comparar memorias que parten sabiendo las mismas reglas (¿el LLM proyecta solo, turno a turno, o necesita la simulación?). Los bots no distinguen eso (con reglas + lo último visto un bot calcula exacto): solo se ve con LLM.
+- **TRL**: "en la mitad entre TRL 2 y 3": se está pasando de la idea al experimento; el entorno y la memoria ya están implementados y probados, pero el agente que la usa para resolver sigue siendo una idea. Meta TRL 4 en la memoria de título. (Definiciones repasadas con el usuario: TRL 2 = concepto formulado; TRL 3 = prueba de concepto experimental de la función crítica; TRL 4 = componentes integrados y validados en laboratorio.)
+- **Presentación**: el ensayo con Pinacho (jue 10) se hace con la versión final (`\storyboardfalse`); recuadro de la diapo 10 = **gráfico generado** (una reserva de keep_alive L3 semilla 8 en el tiempo: verdad, proyección y la línea plana del snapshot); números de bots y fidelidad → diapo de respaldo e informe; extra pedido: **video de la demo** (intentar automatizarlo con Playwright, ya instalado en el venv, usando el Chrome del sistema); el R4 (Mesa) sigue "por completar".
+- **Fidelidad** (para el informe): comando `main.py colony-fidelity` (aún no hecho) con todas las misiones y niveles. Medición exploratoria (scratchpad, L3, 100 semillas, bots tour y projection): error de nivel de la simulación 0,1–0,2 pp (máx. 0,5, por el redondeo de la percepción) frente a ~21 pp del snapshot (28–37 si la reserva estaba cargando); sector de los robots 100 % frente a 14–56 %. Es casi exacta **por construcción** (reglas verdaderas y mundo determinista): demuestra que la memoria reproduce el mundo con las mismas piezas, no que sea una buena memoria en general. Para el bot que conduce las partidas en intercept: tour/memoryless intentan recargar y se traban (no avanza el tiempo); falta decidir el bot.
+
+**Hecho (9-dic):**
+- `ec3fd54` **Mundos desde YAML**: `colony/config.py` (`load_world` con `extends` y validación con errores claros, `build_world`); valores sorteados `{random: [a, b]}`, `{shuffle: [...]}`, `start: random`, `parked_at: random`, con las mismas sales que antes (`robots`, `modules`, `rates`). Misión en el archivo (`keep_alive` con `goal: survive | threshold`; `intercept` con `target` e `item`). `--world` en `colony`, `colony-calibrate` y `colony-batch`; `COLONY_WORLD` y campo "Archivo de mundo" en la viz, que dibuja cualquier mundo con un `Layout` (`colony/viz_map.py`; en `viz.py` se importa como `MapLayout`: Solara toma cualquier nombre `Layout` del módulo como diseño de página y la página se cae). **Verificado**: huella de 350 partidas (`tests/fixtures/ares_fingerprints.json`, generada con el código anterior) idéntica; SVG de Ares idéntico byte a byte; calibración L1–L3 igual. Ejemplo nuevo: `worlds/ejemplos/base_lunar.yaml`.
+- `cfeffbb` **Tormentas y L4**. Calibración de L4 (100 semillas, variante elegida: 2 sectores vecinos de 2–4 h y calma de 8–12 h): quieto 0, aleatorio 0, sin memoria 0, recorrido fijo 10, snapshot 1/18, **proyección 84**, con ruido 20, **información completa 100**. Limitación: el TIME BUDGET que ve el LLM no descuenta los cierres.
+- `178e7a4` **Manual de la colonia** y variantes `keep_alive_L3_manual.yaml` y `keep_alive_L4_manual.yaml`. No probado con un LLM real (sin túnel a Magi desde el portátil); sí con LLM falso.
+- 270 tests (22 omitidos sin TextWorld).
+
+**Pendiente:**
+- Ajuste de la representación visual: el usuario lo hace en **otra sesión**.
+- Tarea 4 (mediciones: `colony-fidelity` y el gráfico de la diapo 10) y tarea 5 (presentación): diapos 4 (las tormentas ya existen), 8 y 10 (configuración y tormentas listas; quizá el manual), 11 (quitar "configuración en curso" de limitaciones), 12 (TRL como tramo entre 2 y 3; pasos sin "terminar la configuración"; plantear la comparación con manual), pasada de claridad, compilar las dos versiones, video de la demo.
+- Push y merge a `main` antes del 14-dic (tarea 8).
