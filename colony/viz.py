@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from html import escape
 from pathlib import Path
@@ -47,7 +48,7 @@ from colony.env import MAX_WAIT, ColonyEnv  # noqa: E402
 from colony.config import ARES_WORLD, WorldConfigError, level_name, load_world, world_levels  # noqa: E402
 from colony.outcome import describe_outcome  # noqa: E402
 from colony.viz_map import (  # noqa: E402
-    ACTION_COLORS, Knowledge, action_kind, knowledge_from, render_map, render_timeline)
+    ACTION_COLORS, Knowledge, LiveKnowledge, action_kind, knowledge_from, render_live_map, render_map, render_timeline)
 from colony.viz_map import Layout as MapLayout  # noqa: E402  (no `Layout`: Solara lo tomaría como diseño de página)
 
 _mesa_initial_layout = _mesa_solara_viz.make_initial_grid_layout
@@ -105,6 +106,8 @@ class ColonyViz(mesa.Model):
         self.decisions: list[dict[str, Any]] = []
         self.observations: list[tuple[int, str]] = []
         self.turn_message: str | None = None
+        self.live_know = LiveKnowledge()  # En vivo: lo que sabe el robot (lo que percibe el agente en cada decisión)
+        self.observed: dict[str, list[tuple[int, float]]] = {}  # En vivo: cada vez que vio cada reserva (hora, nivel)
         self.env: ColonyEnv | None = None
         self.result: dict[str, Any] | None = None
         if self.source == "replay":
@@ -167,6 +170,10 @@ class ColonyViz(mesa.Model):
 
     def _remember(self, observation: str, infos: dict[str, Any]) -> None:
         self.observations.append((self.env.model.tick, observation))
+        perception = infos["perception"]
+        self.live_know.ingest(perception)
+        for module in perception["modules"]:
+            self.observed.setdefault(module["mid"], []).append((perception["tick"], float(module["level"])))
         commands = {"admissible_commands": infos["admissible_commands"], "command_notes": infos["command_notes"]}
         manual = infos.get("manual") or {}
         self.turn_message = build_turn_message("", observation, "admissible", commands, infos["objective"],
@@ -428,6 +435,218 @@ def LevelsPlot(model: ColonyViz):
     solara.FigureMatplotlib(draw_levels(model), format="png")
 
 
+# ---------------------------------------------------------------------- vista en vivo (estética nueva, 10-dic)
+# Para jugar a mano sabiendo lo mismo que el agente: el mapa con niebla de guerra y lo último visto, tarjetas blancas
+# con chips y botones en español (el comando exacto que recibe el LLM va en el tooltip). El replay no cambia.
+
+LIVE_CSS = """
+.v-application .v-app-bar.v-toolbar { background: #ffffff !important; color: #26313d !important;
+  box-shadow: 0 1px 0 #e6e1d8 !important; }
+.v-application .v-app-bar .v-toolbar__title, .v-application .v-app-bar .v-btn:not(.v-btn--active) .v-icon {
+  color: #26313d !important; }
+.live-page { background: #f7f5f1; padding: 6px 12px 24px; min-height: 100%; }
+.v-navigation-drawer .v-btn { background-color: #26313d !important; color: #ffffff !important; }
+.live-card { background: #ffffff; color: #26313d; border: 1px solid #e6e1d8; border-radius: 14px;
+  padding: 14px 18px 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(60, 45, 25, .06); }
+.live-card h3 { font-size: 16px; font-weight: 700; margin: 0 0 6px; color: #26313d; }
+.live-card .live-sub { font-size: 13px; color: #6b7682; margin: 0 0 8px; line-height: 1.4; }
+.live-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; margin: 3px 6px 3px 0;
+  border: 1px solid #e1e5ea; border-radius: 8px; background: #fafbfc; font-size: 12.5px; color: #3a4552; }
+.live-card .v-btn { text-transform: none !important; letter-spacing: 0 !important; border-radius: 8px !important;
+  font-weight: 500 !important; }
+.live-card .live-move.v-btn { color: #26313d !important; border-color: #d7dde3 !important; background: #fff;
+  height: auto !important; min-height: 30px; padding-top: 4px !important; padding-bottom: 4px !important; }
+.live-card .live-move.v-btn .v-btn__content { white-space: normal; text-align: left; }
+.live-card .live-act.v-btn { background: #1f9d6b !important; color: #fff !important; }
+.live-card details summary { font-weight: 600; cursor: pointer; }
+"""
+
+ITEM_NAMES = {"spare part": "repuesto"}
+
+
+def command_label(command: str, note: str = "") -> str:
+    """El texto en español de un botón (el comando exacto va en el tooltip). Toma las horas de la nota del comando."""
+    hours = re.findall(r"(\d+) h", note)
+    extra = " ?" if "unexplored" in note else ""  # La esclusa se ve en el mapa y en el tooltip
+    if command.startswith("go to road to "):
+        place = command.removeprefix("go to road to ")
+        span = f" ({hours[0]} + {hours[1]} h)" if len(hours) >= 2 else ""
+        return f"Camino a {place}{extra}{span}"
+    if command.startswith("go to "):
+        place = command.removeprefix("go to ")
+        return f"Bajar en {place}{extra}" + (f" ({hours[0]} h)" if hours else "")
+    if command.startswith("recharge "):
+        return f"Recargar {command.removeprefix('recharge ')}"
+    if match := re.match(r"take (.+) from (\S+)", command):
+        return f"Recoger {ITEM_NAMES.get(match[1], match[1])} de {match[2]}"
+    if match := re.match(r"give (.+) to (\S+)", command):
+        return f"Entregar {ITEM_NAMES.get(match[1], match[1])} a {match[2]}"
+    return command
+
+
+def _chip(icon: str, text: str) -> str:
+    return f'<span class="live-chip"><span>{icon}</span>{escape(text)}</span>'
+
+
+def live_chips(model: ColonyViz) -> str:
+    """Los chips del estado del robot: dónde está, lo que ve, lo que lleva y cuánto ha explorado."""
+    know = model.live_know
+    player = model.frame["player"]
+    if player.get("sector"):
+        where = player["sector"]
+    elif player.get("road"):
+        where = f"camino {player['road'][0]}–{player['road'][1]}"
+    else:
+        where = "en movimiento"
+    carrying = [ITEM_NAMES.get(c, c) for c in player.get("carrying") or []]
+    here = [m for mid, (t, _, m) in know.modules.items() if t == know.now and know.here]
+    chips = [_chip("📍", f"Ubicación: {where}")]
+    chips += [_chip("👀", f"{m.get('label', '')}: {m['level']:.0f} %") for m in here]
+    chips += [_chip("🤖", f"{r.get('label', rid)}: {r.get('activity', '')}")
+              for rid, (t, _, r) in know.robots.items() if t == know.now and know.here]
+    chips.append(_chip("🎒", f"Carga: {', '.join(carrying) if carrying else 'vacío'}"))
+    chips.append(_chip("🗺️", f"Sectores: {len(know.visited)} explorados · {len(know.sectors)} conocidos"))
+    if model.env is not None and model.env.model.modules:
+        chips.append(_chip("🔋", f"Reservas vistas: {len(know.modules)}"))
+    return "".join(chips)
+
+
+@solara.component
+def LiveMap(model: ColonyViz):
+    update_counter.get()
+    env = model.env
+    subtitle = f"{env.level_name} · semilla {env.seed}" if env is not None else ""
+    left = max(0, model.horizon - model.frame["tick"])
+    svg = render_live_map(model.frame, model.live_know, model.layout, subtitle, left)
+    solara.HTML(tag="div", unsafe_innerHTML=svg, style={"width": "100%"})
+
+
+def draw_observed(model: ColonyViz) -> Figure:
+    """Lo que sabe de las reservas: cada vez que vio cada una (puntos) y, desde la última, una línea punteada plana
+    (lo último visto, tal cual): entre dos visitas no sabe qué pasó.
+    """
+    fig = Figure(figsize=(7.4, 2.3), dpi=100)
+    ax = fig.subplots()
+    now = model.live_know.now
+    for i, (mid, points) in enumerate(sorted(model.observed.items())):
+        color = MODULE_COLORS[i % len(MODULE_COLORS)]
+        ticks, levels = zip(*points)
+        label = model.labels["modules"].get(mid, mid)
+        ax.plot(ticks, levels, "o", color=color, ms=5, label=label)
+        ax.plot([ticks[-1], now], [levels[-1], levels[-1]], ls=":", color=color, lw=1.4)
+    ax.axvline(now, color="#8a949f", ls="--", lw=1)
+    ax.set_xlim(0, max(model.horizon, 1))
+    ax.set_ylim(0, 105)
+    ax.set_xlabel("hora de la partida", fontsize=9, color="#4a5562")
+    ax.set_ylabel("nivel visto (%)", fontsize=9, color="#4a5562")
+    ax.tick_params(labelsize=8, colors="#4a5562")
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#c9d0d7")
+    ax.grid(alpha=0.25)
+    if model.observed:
+        ax.legend(fontsize=7.5, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False)
+    fig.tight_layout()
+    return fig
+
+
+@solara.component
+def LiveLevels(model: ColonyViz):
+    update_counter.get()
+    if model.env is None or not model.env.model.modules:
+        return
+    with solara.Column(classes=["live-card"], gap="2px"):
+        solara.HTML(tag="h3", unsafe_innerHTML="Lo que sabe de las reservas")
+        solara.HTML(tag="p", classes=["live-sub"], unsafe_innerHTML=(
+            "Cada punto es una vez que vio la reserva; la línea punteada es lo último visto. Entre dos visitas no sabe "
+            "qué pasó: eso es lo que tiene que proyectar la memoria."))
+        if model.observed:
+            solara.FigureMatplotlib(draw_observed(model), format="png")
+        else:
+            solara.HTML(tag="p", classes=["live-sub"], unsafe_innerHTML="<i>Aún no ha visto ninguna reserva.</i>")
+
+
+@solara.component
+def LivePanel(model: ColonyViz):
+    update_counter.get()
+    hours, set_hours = solara.use_state(4)
+    env = model.env
+    if model.error:
+        solara.Warning(model.error)
+    with solara.Column(classes=["live-card"], gap="2px"):
+        solara.HTML(tag="h3", unsafe_innerHTML="Estado del robot")
+        solara.HTML(tag="p", classes=["live-sub"], unsafe_innerHTML=(
+            "Eres el robot amarillo marcado <b>TÚ</b>: un robot de mantenimiento que solo percibe el lugar donde "
+            "está. El mapa muestra solo lo que ha descubierto."))
+        solara.HTML(tag="div", unsafe_innerHTML=live_chips(model))
+        if model.result:
+            outcome = describe_outcome(model.result, model.labels["modules"]) or str(model.result.get("status"))
+            solara.Success(f"Terminó: {outcome} ({model.result.get('steps')} decisiones).")
+    if env is None or env.done:
+        return
+    commands, notes = env.admissible_commands(), env.command_notes()
+
+    def run(command: str) -> None:
+        model.act(command)
+        force_update()
+
+    with solara.Column(classes=["live-card"], gap="6px"):
+        solara.HTML(tag="h3", unsafe_innerHTML="Movimiento")
+        solara.HTML(tag="p", classes=["live-sub"], unsafe_innerHTML=(
+            "Un pasillo a la vez: primero al camino, después se baja en un extremo. \"?\": aún no lo explora; pasa el "
+            "mouse para ver el comando que recibe el agente."))
+        with solara.Row(style={"flex-wrap": "wrap", "gap": "8px"}):
+            for command in [c for c in commands if c.startswith("go to")]:
+                note = notes.get(command, "")
+                with solara.Tooltip(f"{command}  ({note})" if note else command):
+                    solara.Button(command_label(command, note), icon_name="mdi-arrow-right", outlined=True,
+                                  small=True, classes=["live-move"], on_click=lambda c=command: run(c))
+        actions = [c for c in commands if c.startswith(("recharge", "take", "give"))]
+        if actions:
+            solara.HTML(tag="h3", unsafe_innerHTML="Acciones aquí", style={"margin-top": "8px"})
+            with solara.Row(style={"flex-wrap": "wrap", "gap": "8px"}):
+                for command in actions:
+                    icon = "mdi-lightning-bolt" if command.startswith("recharge") else "mdi-hand-extended"
+                    with solara.Tooltip(command):
+                        solara.Button(command_label(command), icon_name=icon, small=True, classes=["live-act"],
+                                      on_click=lambda c=command: run(c))
+        solara.HTML(tag="h3", unsafe_innerHTML="Esperar", style={"margin-top": "8px"})
+        solara.HTML(tag="p", classes=["live-sub"],
+                    unsafe_innerHTML=f"De 1 a {MAX_WAIT} h; se corta si llega un robot.")
+        with solara.Row(style={"align-items": "center", "gap": "10px"}):
+            solara.InputInt("Horas", value=hours, on_value=lambda v: set_hours(v or 1), dense=True,
+                            style={"max-width": "110px"})
+            with solara.Tooltip(f"wait {hours}"):
+                solara.Button("Esperar", icon_name="mdi-timer-sand", outlined=True, small=True,
+                              classes=["live-move"], on_click=lambda: run(f"wait {hours}"))
+    with solara.Column(classes=["live-card"], gap="2px"):
+        with solara.Details(summary="Lectura del agente (turno actual)"):
+            solara.Preformatted(model.turn_message or "")
+        with solara.Details(summary="La misión (como la lee el agente)"):
+            solara.Markdown(model.objective)
+
+
+@solara.component
+def LiveClock(model: ColonyViz):
+    update_counter.get()
+    frame = model.frame
+    daylight = frame.get("daylight")
+    light = "" if daylight is None else (" · Día" if daylight else " · Noche")
+    icon = "☀️" if daylight is not False else "🌙"
+    left = max(0, model.horizon - frame["tick"])
+    with solara.Column(classes=["live-card"], gap="4px"):
+        solara.HTML(tag="h3", unsafe_innerHTML="Progreso del sol")
+        solara.HTML(tag="div", unsafe_innerHTML=(
+            f'<div style="font-size:17px;font-weight:700;margin:2px 0">{icon} Sol {frame["sol"]}, '
+            f'{frame["hour"]:02d}:00{light}</div><div class="live-sub">Hora {frame["tick"]} de {model.horizon} · '
+            f'quedan {left} h · {len(model.past_decisions())} decisiones</div>'))
+        solara.HTML(tag="div", unsafe_innerHTML=render_timeline(model.segments(), frame["tick"], model.horizon))
+        solara.HTML(tag="div", unsafe_innerHTML=kinds_legend_html())
+        with solara.Details(summary="Bitácora (lo más reciente arriba)"):
+            solara.HTML(tag="div", unsafe_innerHTML=logbook_html(model))
+
+
 # Distribución inicial de la grilla de SolaraViz (12 columnas): mapa y reservas a la izquierda; tu robot y el reloj a
 # la derecha. La de Mesa pone cada componente en media pantalla y bajo, y el mapa queda cortado.
 LAYOUT = [
@@ -504,14 +723,25 @@ def NewGameForm():
 
 @solara.component
 def LiveView():
-    """Para jugar a mano: sin los controles de simulación de SolaraViz (play, step, intervalos)."""
+    """Para jugar a mano: sin los controles de simulación de SolaraViz (play, step, intervalos). El mapa y el gráfico
+    a la izquierda; el robot, los comandos y el reloj a la derecha.
+    """
     model = models["live"].value
+    solara.Style(LIVE_CSS)
     with solara.AppBar():
         solara.AppBarTitle(f"{_title(model)} · En vivo")
         solara.lab.ThemeToggle()
     with solara.Sidebar():
         NewGameForm()
-    _mesa_solara_viz.ComponentsView(COMPONENTS, model)
+    with solara.Div(classes=["live-page"]):
+        with solara.Columns([8, 4], gutters_dense=True):
+            with solara.Column(gap="0px"):
+                with solara.Column(classes=["live-card"], style={"padding": "10px"}):
+                    LiveMap(model)
+                LiveLevels(model)
+            with solara.Column(gap="0px"):
+                LivePanel(model)
+                LiveClock(model)
 
 
 @solara.component

@@ -569,3 +569,265 @@ def render_timeline(segments: list[tuple[int, int, str]], now: int, horizon: int
                f'<line x1="{x(now):.1f}" y1="4" x2="{x(now):.1f}" y2="30" stroke="#c0392b" stroke-width="2"/>')
     out.append("</svg>")
     return "".join(out)
+
+
+# ---------------------------------------------------------------------- vista en vivo: lo que sabe el robot
+# La vista en vivo es para que juegue una persona sabiendo lo mismo que el agente (decisión del usuario, 10-dic): niebla
+# de guerra (solo lo descubierto), las reservas y robots con lo último que se vio y hace cuánto, y nada del estado
+# verdadero que el robot no percibe. El replay sigue con `render_map` (la verdad, con lo no visto atenuado).
+
+LIVE = {  # Paleta de la vista en vivo: papel claro, tarjetas blancas, caminos grises tipo asfalto
+    "paper": "#f7f4ef", "grid": "#ebe5db", "card": "#ffffff", "border": "#e2dcd2", "text": "#26313d",
+    "muted": "#7b8794", "road": "#9ea8b3", "road_edge": "#8a949f", "pressurized": "#eef5fb", "exterior": "#fbf1e7",
+    "ring": "#d3dbe3", "ghost": "#f2efea", "ghost_ring": "#b5bec7",
+}
+
+
+LIVE_PLAYER_OFFSET = (46, -58)
+
+
+@dataclass
+class LiveKnowledge:
+    """Lo que sabe el robot, armado con las percepciones que recibe el agente en cada decisión (no hora a hora):
+    sectores visitados, pasillos vistos como salida (con sus horas y esclusas) y lo último visto de cada reserva, robot y
+    tormenta, con la hora en que se vio.
+    """
+
+    now: int = 0
+    here: str | None = None
+    visited: set[str] = field(default_factory=set)
+    edges: dict[frozenset[str], int] = field(default_factory=dict)
+    airlocks: set[frozenset[str]] = field(default_factory=set)
+    modules: dict[str, tuple[int, str, dict[str, Any]]] = field(default_factory=dict)  # mid -> (hora, sector, visto)
+    robots: dict[str, tuple[int, str, dict[str, Any]]] = field(default_factory=dict)
+    storms: dict[str, dict[str, Any]] = field(default_factory=dict)  # Las que se ven ahora
+    closed: set[frozenset[str]] = field(default_factory=set)  # Caminos cerrados a la vista ahora
+
+    def ingest(self, perception: dict[str, Any]) -> None:
+        tick, sector = int(perception["tick"]), perception.get("sector")
+        self.now, self.here = tick, sector
+        if sector:
+            self.visited.add(sector)
+            for exit_ in perception.get("exits", []):
+                edge = frozenset((sector, exit_["sector"]))
+                self.edges[edge] = int(exit_["ticks"])
+                if exit_.get("airlock"):
+                    self.airlocks.add(edge)
+        for module in perception.get("modules", []):
+            self.modules[module["mid"]] = (tick, sector, dict(module))
+        for robot in perception.get("robots", []):
+            self.robots[robot["rid"]] = (tick, sector, dict(robot))
+        self.storms = {s["sid"]: dict(s) for s in perception.get("storms", [])}
+        self.closed = {frozenset((sector, n)) for n in perception.get("closed_roads", [])} if sector else set()
+
+    @property
+    def sectors(self) -> set[str]:
+        """Los sectores que conoce: los visitados y los que vio como salida."""
+        return set(self.visited).union(*self.edges) if self.edges else set(self.visited)
+
+    def explored(self, edge: frozenset[str]) -> bool:
+        """Un pasillo explorado: estuvo en sus dos extremos."""
+        return edge <= self.visited
+
+
+def _ago(hours: int) -> str:
+    return "ahora" if hours <= 0 else f"hace {hours} h"
+
+
+def _live_road(a: str, b: str, know: LiveKnowledge, layout: Layout) -> str:
+    edge = frozenset((a, b))
+    (xa, ya), (xb, yb) = layout.xy(a), layout.xy(b)
+    line = f'x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}"'
+    if know.explored(edge):
+        parts = [f'<line {line} stroke="{LIVE["road_edge"]}" stroke-width="14" stroke-linecap="round"/>',
+                 f'<line {line} stroke="{LIVE["road"]}" stroke-width="11" stroke-linecap="round"/>',
+                 f'<line {line} stroke="#ffffff" stroke-width="1.6" stroke-dasharray="8 8"/>']
+        tip = f"Pasillo {a}–{b}: explorado"
+    else:
+        parts = [f'<line {line} stroke="{LIVE["ghost_ring"]}" stroke-width="2.6" stroke-dasharray="7 6" '
+                 f'stroke-linecap="round"/>']
+        tip = f"Pasillo {a}–{b}: visto como salida, sin recorrer"
+    if edge in know.closed:
+        parts.append(f'<line {line} stroke="#c0392b" stroke-width="6" stroke-dasharray="10 8" stroke-linecap="round" '
+                     f'opacity=".85"/>')
+        tip += " (cerrado por la tormenta)"
+    at = layout.label_at.get(edge, 0.5)
+    mx, my = xa + (xb - xa) * at, ya + (yb - ya) * at
+    text = f"{know.edges[edge]} h"
+    airlock = edge in know.airlocks
+    width = 52 if airlock else 36
+    pill = (f'<rect x="{-width / 2}" y="-11" width="{width}" height="22" rx="11" fill="#ffffff" '
+            f'stroke="{LIVE["ring"]}" filter="url(#soft)"/>')
+    if airlock:
+        pill += ('<rect x="-19" y="-6" width="12" height="12" rx="2" fill="#5d6d7e"/>'
+                 '<path d="M-17 -3 H-9 M-17 0 H-9 M-17 3 H-9" stroke="#d5dbdb" stroke-width="1"/>'
+                 f'<text x="8" y="4.5" text-anchor="middle" font-size="12.5" font-weight="600" '
+                 f'fill="#4a5562">{text}</text>')
+        tip += ", con esclusa"
+    else:
+        pill += f'<text y="4.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4a5562">{text}</text>'
+    return (f'<g><title>{escape(tip)}</title>{"".join(parts)}'
+            f'<g transform="translate({mx:.1f} {my:.1f})">{pill}</g></g>')
+
+
+def _live_gauge(mid: str, seen: tuple[int, str, dict[str, Any]], now: int, layout: Layout) -> str:
+    tick, _, module = seen
+    level = max(0.0, min(float(module["level"]), 100.0))
+    color = "#2fa86a" if level >= 50 else "#f0a020" if level >= 20 else "#d64541"
+    progress = charge_progress(module, layout.charge_hours.get(mid, DEFAULT_CHARGE_HOURS))
+    old = now - tick
+    text = f"{level:.0f}%" + (" ⚡" if progress is not None else "")
+    tooltip = (f"{module.get('label', mid)}: {level:.0f}% {'ahora' if old <= 0 else f'cuando la vio, {_ago(old)}'}"
+               + (f", cargando (llena en {module['charge_left']} h)" if progress is not None else ""))
+    filled = 64 * level / 100
+    bar = (f'<rect x="-34" y="-5" width="64" height="10" rx="5" fill="#edf0f2"/>'
+           + (f'<rect x="-34" y="-5" width="{filled + (64 - filled) * progress:.1f}" height="10" rx="5" '
+              f'fill="url(#charging)"/>' if progress is not None else
+              f'<rect x="-34" y="-5" width="{filled:.1f}" height="10" rx="5" fill="{color}"/>'))
+    return (f'<g opacity="{1 if old <= 0 else 0.6}"><title>{escape(tooltip)}</title>'
+            f'<g transform="translate(-46 0)">{MODULE_GLYPHS.get(layout.reserve_icons.get(mid, ""), "")}</g>{bar}'
+            f'<text x="35" y="4.5" font-size="12.5" font-weight="700" fill="{LIVE["text"]}" stroke="#ffffff" '
+            f'stroke-width="3" paint-order="stroke">{escape(text)}</text>'
+            + ("" if old <= 0 else f'<text x="-2" y="20" text-anchor="middle" font-size="11" font-weight="600" '
+               f'fill="{LIVE["muted"]}" stroke="#ffffff" stroke-width="3" paint-order="stroke">visto {_ago(old)}</text>')
+            + '</g>')
+
+
+def _live_robot(rid: str, seen: tuple[int, str, dict[str, Any]], now: int, x: float, y: float, color: str) -> str:
+    tick, _, robot = seen
+    old = now - tick
+    activity = robot.get("activity", "")
+    if robot.get("resting"):
+        activity = f"descansa de noche ({robot['resting']} h para el amanecer)"
+    tooltip = f"{robot.get('label', rid)} ({robot.get('kind', '')}): {activity}" + (
+        "" if old <= 0 else f". Visto aquí {_ago(old)}; puede que ya no esté")
+    badge = "" if old <= 0 else (
+        f'<g transform="translate(0 -24)"><rect x="-17" y="-8" width="34" height="15" rx="7.5" fill="#ffffff" '
+        f'stroke="{LIVE["ring"]}"/><text y="3.5" text-anchor="middle" font-size="9.5" font-weight="700" '
+        f'fill="{LIVE["muted"]}">−{old} h</text></g>')
+    return (f'<g transform="translate({x:.1f} {y:.1f})"><title>{escape(tooltip)}</title>'
+            f'<g transform="scale(1.25)" opacity="{1 if old <= 0 else 0.42}">{_robot_body(rid, robot.get("kind", ""), color)}'
+            f'</g>{badge}</g>')
+
+
+def _live_header(frame: dict[str, Any], subtitle: str, hours_left: int | None) -> str:
+    """Arriba al centro, bajo el borde: entre los sectores de la fila de arriba (no los tapa)."""
+    night = frame.get("daylight") is False
+    sky = ('<circle r="10" fill="#fde68a" stroke="#f5b301" stroke-width="2.5"/>' if not night else
+           '<circle r="10.5" fill="#6f83a0"/><circle cx="5.5" cy="-4" r="9" fill="#ffffff"/>')
+    title = f"Sol {frame['sol']}, {frame['hour']:02d}:00 · {'Noche' if night else 'Día'}"
+    width = 350 if hours_left is not None else 250
+    chip = "" if hours_left is None else (
+        f'<rect x="{width - 108}" y="11" width="96" height="26" rx="13" fill="#f4f6f8" stroke="{LIVE["ring"]}"/>'
+        f'<text x="{width - 60}" y="29" text-anchor="middle" font-size="12.5" font-weight="600" '
+        f'fill="#4a5562">quedan {hours_left} h</text>')
+    return (f'<g transform="translate({WIDTH / 2 - width / 2:.0f} 10)">'
+            f'<rect width="{width}" height="48" rx="13" fill="#ffffff" stroke="{LIVE["border"]}" filter="url(#soft)"/>'
+            f'<g transform="translate(26 24)">{sky}</g>'
+            f'<text x="46" y="21" font-size="15.5" font-weight="700" fill="{LIVE["text"]}">{escape(title)}</text>'
+            f'<text x="46" y="38" font-size="11.5" fill="{LIVE["muted"]}">{escape(subtitle)}</text>{chip}</g>')
+
+
+def _live_legend(storms: bool) -> str:
+    items = [
+        f'<circle cx="8" cy="0" r="7" fill="{LIVE["pressurized"]}" stroke="#9cb8cc" stroke-width="1.5"/>'
+        '<text x="22" y="4" font-size="12.5">presurizado</text>',
+        f'<circle cx="8" cy="0" r="7" fill="{LIVE["exterior"]}" stroke="#d1a985" stroke-width="1.5"/>'
+        '<text x="22" y="4" font-size="12.5">exterior</text>',
+        f'<line x1="0" y1="0" x2="16" y2="0" stroke="{LIVE["road"]}" stroke-width="7" stroke-linecap="round"/>'
+        '<text x="22" y="4" font-size="12.5">explorado</text>',
+        f'<line x1="0" y1="0" x2="16" y2="0" stroke="{LIVE["ghost_ring"]}" stroke-width="2.4" stroke-dasharray="4 3"/>'
+        '<text x="22" y="4" font-size="12.5">sin explorar</text>',
+        '<rect x="1" y="-7" width="14" height="14" rx="2" fill="#5d6d7e"/><text x="22" y="4" font-size="12.5">'
+        'esclusa</text>',
+        f'<rect x="-3" y="-7" width="22" height="14" rx="7" fill="#ffffff" stroke="{LIVE["ring"]}"/>'
+        f'<text x="8" y="3" text-anchor="middle" font-size="8.5" font-weight="700" fill="{LIVE["muted"]}">−h</text>'
+        '<text x="22" y="4" font-size="12.5">visto antes</text>',
+    ]
+    if storms:
+        items.append('<line x1="0" y1="0" x2="16" y2="0" stroke="#c0392b" stroke-width="4" stroke-dasharray="5 3"/>'
+                     '<text x="22" y="4" font-size="12.5">cerrado</text>')
+    rows = (len(items) + 1) // 2
+    cells = "".join(f'<g transform="translate({14 + (i % 2) * 118} {20 + (i // 2) * 24})" fill="{LIVE["text"]}">'
+                    f'{item}</g>' for i, item in enumerate(items))
+    height = 14 + rows * 24
+    return (f'<g transform="translate({WIDTH - 262} {HEIGHT - height - 14})"><rect width="248" height="{height}" '
+            f'rx="12" fill="#ffffff" fill-opacity=".92" stroke="{LIVE["border"]}" filter="url(#soft)"/>{cells}</g>')
+
+
+def render_live_map(frame: dict[str, Any], know: LiveKnowledge, layout: Layout | None = None, subtitle: str = "",
+                    hours_left: int | None = None) -> str:
+    """SVG de la vista en vivo: solo lo que sabe el robot. De `frame` (la verdad) se usan solo la hora, el día o la
+    noche y dónde está el jugador, que el robot siempre sabe; lo demás sale de `know`.
+    """
+    layout = layout or ares_layout()
+    night = frame.get("daylight") is False
+    known = know.sectors
+    out = [f'<svg viewBox="0 0 {WIDTH} {HEIGHT}" width="100%" xmlns="http://www.w3.org/2000/svg" '
+           f'font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif" style="display:block">',
+           CHARGE_PATTERN,
+           '<defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">'
+           f'<path d="M28 0 H0 V28" fill="none" stroke="{LIVE["grid"]}" stroke-width="1"/></pattern>'
+           '<filter id="soft" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="2" '
+           'stdDeviation="3" flood-color="#5b4a33" flood-opacity=".12"/></filter>'
+           '<filter id="gray"><feColorMatrix type="saturate" values="0"/></filter></defs>',
+           f'<rect width="{WIDTH}" height="{HEIGHT}" rx="16" fill="{LIVE["paper"]}"/>',
+           f'<rect width="{WIDTH}" height="{HEIGHT}" rx="16" fill="url(#grid)"/>',
+           '<g fill="#efe3d2" opacity=".55"><ellipse cx="250" cy="300" rx="230" ry="60"/>'
+           '<ellipse cx="700" cy="560" rx="200" ry="50"/><ellipse cx="620" cy="190" rx="150" ry="36"/></g>']
+    if night:
+        out.append(f'<rect width="{WIDTH}" height="{HEIGHT}" rx="16" fill="#1c2f6b" opacity=".16"/>')
+
+    for a, b in layout.corridors:
+        if frozenset((a, b)) in know.edges:
+            out.append(_live_road(a, b, know, layout))
+
+    names = []
+    for name in sorted(known):
+        sector = layout.sectors[name]
+        x, y = layout.xy(name)
+        icon = SECTOR_ICONS.get(sector.icon, GENERIC_SECTOR_ICON)
+        if name in know.visited:
+            fill = LIVE["pressurized"] if sector.pressurized else LIVE["exterior"]
+            out.append(f'<g transform="translate({x:.1f} {y:.1f})"><title>{escape(name + ": " + sector.description)}'
+                       f'</title><circle r="42" fill="{fill}" stroke="{LIVE["ring"]}" stroke-width="2" '
+                       f'filter="url(#soft)"/>{icon}</g>')
+            names.append(f'<g transform="translate({x:.1f} {y:.1f})">{_label(name, 62, 15, 650, LIVE["text"])}</g>')
+        else:
+            out.append(f'<g transform="translate({x:.1f} {y:.1f})"><title>{escape(name)}: visto como salida, sin '
+                       f'explorar</title><circle r="42" fill="{LIVE["ghost"]}" stroke="{LIVE["ghost_ring"]}" '
+                       f'stroke-width="2" stroke-dasharray="6 5"/><g opacity=".22" filter="url(#gray)">{icon}</g>'
+                       f'{_question(30, -30)}</g>')
+            names.append(f'<g transform="translate({x:.1f} {y:.1f})">{_label(name, 62, 15, 600, LIVE["muted"])}</g>')
+
+    for mid, seen in know.modules.items():
+        x, y = layout.xy(seen[2].get("sector") or seen[1] or "")
+        out.append(f'<g transform="translate({x:.1f} {y + 82:.1f})">{_live_gauge(mid, seen, know.now, layout)}</g>')
+
+    slots: dict[str, int] = {}
+    for rid, seen in sorted(know.robots.items()):
+        sector = seen[1]
+        if sector is None:
+            continue
+        i = slots.get(sector, 0)
+        slots[sector] = i + 1
+        dx, dy = ROBOT_SLOTS[i % len(ROBOT_SLOTS)]
+        x, y = layout.xy(sector)
+        out.append(_live_robot(rid, seen, know.now, x + dx, y + dy, layout.robot_color(rid)))
+
+    px, py = player_point(frame["player"], layout)
+    if frame["player"].get("sector"):  # Arriba a la derecha del sector: arriba al centro tapa la barra del vecino de arriba
+        px, py = px - PLAYER_OFFSET[0] + LIVE_PLAYER_OFFSET[0], py - PLAYER_OFFSET[1] + LIVE_PLAYER_OFFSET[1]
+    out.append(f'<g transform="translate({px:.1f} {py:.1f})"><title>TÚ: el robot de mantenimiento que manejas'
+               f'</title>{PLAYER_ICON}</g>')
+    for storm in know.storms.values():
+        if storm.get("sector") in layout.sectors:
+            x, y = layout.xy(storm["sector"])
+            out.append(f'<g transform="translate({x:.1f} {y:.1f})"><title>{escape(storm.get("label", "Tormenta"))} '
+                       f'sobre {escape(storm["sector"])}: cierra sus caminos ({storm.get("ticks_left", "?")} h más)'
+                       f'</title>{STORM_ICON}</g>')
+    out += names
+    out.append(_live_header(frame, subtitle, hours_left))
+    out.append(_live_legend(storms=bool(know.storms or know.closed)))
+    out.append("</svg>")
+    return "".join(out)

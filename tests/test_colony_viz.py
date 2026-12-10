@@ -102,3 +102,40 @@ def test_a_charging_reserve_shows_its_bar_filling():
     assert "llena en 1 h" in charging.split("</title>")[0]
     # La barra en carga es más larga que el nivel: avanza hacia el 100 % con el tiempo de carga
     assert f'width="{64 * 0.4:.1f}"' in idle and f'width="{64 * 0.4 + 64 * 0.6 * (2 / 3):.1f}"' in charging
+
+
+# ---------------------------------------------------------------------- vista en vivo: lo que sabe el robot
+
+def test_live_view_knows_only_what_the_agent_perceived():
+    from colony.viz import ColonyViz, live_chips
+    from colony.viz_map import render_live_map
+
+    model = ColonyViz(level="1K", seed=0)
+    know = model.live_know
+    assert know.visited == {"habitat"} and know.sectors == {"habitat", "greenhouse", "workshop", "charging station"}
+    svg = render_live_map(model.frame, know, model.layout, "Level 1K · semilla 0", 72)
+    assert "antenna" not in svg and "ice mine" not in svg  # Niebla: lo no descubierto no se dibuja
+    assert "greenhouse: visto como salida, sin explorar" in svg
+    assert "Greenhouse water reserve" not in svg  # Una reserva nunca vista no muestra nada
+    for command in ("go to road to greenhouse", "go to greenhouse", "wait 6", "go to road to habitat", "go to habitat",
+                    "wait 10"):
+        model.act(command)
+    seen_at, _, seen = know.modules["greenhouse"]
+    truth = model.env.model.modules["greenhouse"].level
+    assert seen_at == 8 and know.now == 20 and round(truth) < seen["level"]  # Ya bajó desde que la vio
+    svg = render_live_map(model.frame, know, model.layout)
+    assert f"Greenhouse water reserve: {seen['level']}% cuando la vio, hace 12 h" in svg and "visto hace 12 h" in svg
+    assert frozenset(("habitat", "greenhouse")) <= know.visited | {"habitat"} and know.explored(
+        frozenset(("habitat", "greenhouse")))
+    assert "Sectores: 2 explorados" in live_chips(model)
+
+
+def test_live_buttons_speak_spanish_and_keep_the_exact_command_for_the_tooltip():
+    from colony.viz import command_label
+
+    note = "1 h onto the road, then 2 h to arrive, airlock, unexplored"
+    assert command_label("go to road to charging station", note) == "Camino a charging station ? (1 + 2 h)"
+    assert command_label("go to greenhouse", "1 h") == "Bajar en greenhouse (1 h)"
+    assert command_label("recharge habitat") == "Recargar habitat"
+    assert command_label("take spare part from D1") == "Recoger repuesto de D1"
+    assert command_label("give spare part to M2") == "Entregar repuesto a M2"
