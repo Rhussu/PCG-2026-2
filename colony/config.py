@@ -23,7 +23,7 @@ import networkx as nx
 import yaml
 
 from colony.processes import Consume, Cycle, DayNight, Stop, Supply, Timer
-from colony.world import ModuleSpec, RobotSpec, Sector, WorldSpec, seeded_rng
+from colony.world import ModuleSpec, RobotSpec, Sector, StormSpec, WorldSpec, seeded_rng
 
 WORLDS_DIR = Path(__file__).resolve().parents[1] / "worlds"
 ARES_DIR = WORLDS_DIR / "ares"
@@ -216,6 +216,9 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
         if key not in rules and any(key not in reserves.get(mid, {}) for mid in used):
             errors.append(f"reserve_rules.{key}: falta (o fíjalo en cada reserva).")
 
+    for sid, storm in (config.get("storms") or {}).items():
+        _check_storm(sid, storm, sectors, errors)
+
     player = config.get("player") or {}
     if player.get("start") not in sectors:
         errors.append(f"player.start: el sector {player.get('start')!r} no está en 'sectors'.")
@@ -243,6 +246,43 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
                 errors.append("mission.threshold: falta el umbral (un número entre 0 y 100).")
     if errors:
         raise WorldConfigError(f"{name}: " + "\n  ".join(["el mundo tiene errores:", *errors]))
+
+
+def _check_range(value: Any, where: str, errors: list[str], minimum: int = 1) -> None:
+    """Un entero, o [mínimo, máximo] para sortearlo."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        if value < minimum:
+            errors.append(f"{where}: debe ser al menos {minimum}.")
+    elif not (isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) for v in value)
+              and minimum <= value[0] <= value[1]):
+        errors.append(f"{where}: debe ser un entero o [mínimo, máximo] (al menos {minimum}), y se dio {value!r}.")
+
+
+def _check_storm(sid: str, storm: Any, sectors: dict[str, Any], errors: list[str]) -> None:
+    where = f"storms.{sid}"
+    if not isinstance(storm, dict):
+        errors.append(f"{where}: debe ser un mapa (label, route, calm...).")
+        return
+    route = storm.get("route")
+    if isinstance(route, dict) and set(route) == {"random"}:
+        spec = route["random"] or {}
+        _check_range(spec.get("stops", 3), f"{where}.route.random.stops", errors)
+        _check_range(spec.get("hours", [3, 6]), f"{where}.route.random.hours", errors)
+    elif isinstance(route, list) and route:
+        names = []
+        for j, stop in enumerate(route):
+            if not isinstance(stop, dict) or stop.get("sector") not in sectors:
+                errors.append(f"{where}.route[{j}]: el sector no está en 'sectors'.")
+            elif not isinstance(stop.get("hours"), int) or stop["hours"] < 1:
+                errors.append(f"{where}.route[{j}].hours: debe ser un entero de al menos 1.")
+            else:
+                names.append(stop["sector"])
+        if len(set(names)) != len(names):
+            errors.append(f"{where}.route: una tormenta no pasa dos veces por el mismo sector en su ruta.")
+    else:
+        errors.append(f"{where}.route: debe ser una lista de paradas ({{sector, hours}}) o {{random: {{...}}}}.")
+    if "calm" in storm:
+        _check_range(storm["calm"], f"{where}.calm", errors, minimum=0)
 
 
 # ---------------------------------------------------------------------- construcción
@@ -325,6 +365,41 @@ def _modules(config: dict[str, Any], seed: int) -> list[ModuleSpec]:
     return modules
 
 
+def _draw(value: Any, rng: random.Random) -> int:
+    """Un entero fijo, o uno sorteado si es [mínimo, máximo]."""
+    return rng.randint(value[0], value[1]) if isinstance(value, list) else int(value)
+
+
+def _storms(config: dict[str, Any], graph: nx.Graph, seed: int) -> list[StormSpec]:
+    """Cada tormenta con su rutina: una ruta fija, o una caminata al azar por sectores vecinos sin repetir (con su
+    generador propio, `storms`, para no cambiar los demás sorteos). Al final de la ruta, `calm` horas sin tormenta.
+    """
+    rng = seeded_rng(seed, "storms")
+    storms = []
+    for sid, info in (config.get("storms") or {}).items():
+        route = info["route"]
+        if isinstance(route, dict):
+            spec = route["random"] or {}
+            stops, hours = _draw(spec.get("stops", 3), rng), spec.get("hours", [3, 6])
+            path = [rng.choice(list(graph.nodes))]
+            while len(path) < stops:
+                options = [n for n in graph.neighbors(path[-1]) if n not in path]
+                if not options:
+                    break
+                path.append(rng.choice(options))
+            legs = [Stop(sector, _draw(hours, rng), "raging") for sector in path]
+        else:
+            legs = [Stop(stop["sector"], int(stop["hours"]), "raging") for stop in route]
+        calm = _draw(info.get("calm", 0), rng)
+        if calm > 0:
+            legs.append(Stop(None, calm, "calm"))
+        cycle = Cycle(legs)
+        start = info.get("start", "random")
+        phase = rng.randrange(cycle.period) if start == "random" else int(start) % cycle.period
+        storms.append(StormSpec(sid, info.get("label", f"Storm {sid}"), cycle, phase))
+    return storms
+
+
 def build_world(config: dict[str, Any], seed: int) -> WorldSpec:
     """El mundo de una semilla: reglas y estado inicial, listos para `ColonyModel`."""
     graph = build_graph(config)
@@ -352,4 +427,5 @@ def build_world(config: dict[str, Any], seed: int) -> WorldSpec:
         reserve_icons={mid: (config.get("reserves") or {})[mid].get("icon", "")
                        for mid in (config.get("reserve_rules") or {}).get("use", config.get("reserves") or {})},
         robot_colors={rid: info["color"] for rid, info in (config.get("robots") or {}).items() if "color" in info},
+        storms=_storms(config, graph, seed),
     )

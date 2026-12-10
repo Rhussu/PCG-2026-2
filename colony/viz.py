@@ -179,6 +179,10 @@ class ColonyViz(mesa.Model):
         absolute = self.start_hour + tick
         return f"sol {1 + absolute // 24} · {absolute % 24:02d}:00"
 
+    def layout_neighbors(self, sector: str) -> set[str]:
+        """Los sectores vecinos (los que se ven desde `sector`)."""
+        return {b if a == sector else a for a, b in self.layout.corridors if sector in (a, b)}
+
     def knowledge(self) -> Knowledge:
         return knowledge_from(self.frames, self.index, self.layout)
 
@@ -258,6 +262,9 @@ def _seen_here(model: ColonyViz) -> str:
              for mid, m in frame["modules"].items() if m["sector"] == sector]
     items += [f"{labels['robots'].get(rid, (rid, ''))[0]} ({r['activity']})"
               for rid, r in frame["robots"].items() if r["sector"] == sector]
+    near = {sector, *model.layout_neighbors(sector)}
+    items += [f"🌪️ tormenta sobre {'tu sector' if t['sector'] == sector else 'el ' + t['sector']} "
+              f"({t['ticks_left']} h más)" for t in (frame.get("storms") or {}).values() if t.get("sector") in near]
     return " · ".join(items) or "ningún módulo ni robot"
 
 
@@ -425,7 +432,8 @@ MODEL_PARAMS = {
                "values": ["live", "replay"], "label": "Modo"},
     "run_dir": {"type": "InputText", "value": os.getenv("COLONY_RUN", ""), "label": "Carpeta de la partida (replay)"},
     "mission": {"type": "Select", "value": "keep_alive", "values": sorted(MISSIONS), "label": "Misión (en vivo)"},
-    "level": {"type": "Select", "value": "3", "values": ["0", "1", "2", "3"], "label": "Nivel (en vivo; 3 solo keep_alive)"},
+    "level": {"type": "Select", "value": "3", "values": ["0", "1", "2", "3", "4"],
+              "label": "Nivel (en vivo; 3 y 4 solo keep_alive)"},
     "world": {"type": "InputText", "value": os.getenv("COLONY_WORLD", ""),
               "label": "Archivo de mundo (en vivo; vacío = Colonia Ares)"},
     "seed": {"type": "SliderInt", "value": 0, "min": 0, "max": 99, "step": 1, "label": "Semilla (en vivo)"},

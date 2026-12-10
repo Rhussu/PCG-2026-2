@@ -1,0 +1,15 @@
+# Mantener vivos los módulos, nivel 4 ("tormentas"): el nivel 3 más tormentas de polvo. Cada tormenta recorre
+# sectores vecinos con una rutina (la pieza ciclo) y, mientras está sobre un sector, cierra todos los caminos que
+# llegan o salen de él. El robot la ve desde su sector y desde los vecinos.
+# Calibrado con `python main.py colony-calibrate -m keep_alive -l 4 --seeds 0-99` (9-dic): quieto 0 %, sin memoria
+# 0 %, recorrido fijo 10 %, lo último visto 1 % / 18 %, proyección 84 % (con 15 % de ruido, 20 %), información completa
+# 100 %. La proyección queda bajo la información completa porque no sabe de una tormenta hasta que la ve.
+extends: keep_alive_L3.yaml
+level: 4
+
+storms:
+  S1:
+    label: Dust storm S1
+    route: {random: {stops: 2, hours: [2, 4]}}   # 2 sectores vecinos al azar, de 2 a 4 h sobre cada uno
+    calm: [8, 12]                                # Después, horas de calma antes de repetir la ruta
+    start: random

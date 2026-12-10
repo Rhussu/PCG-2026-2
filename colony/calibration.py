@@ -18,10 +18,16 @@ Políticas de keep_alive:
 - `projection`: planifica con la simulación con reglas oráculo (lo que tiene `sim_oracle`).
 - `projection_noisy`: lo mismo con un 15 % de decisiones al azar (los errores sueltos de un LLM).
 - `full`: información completa (mapa y estado verdaderos): el techo de la misión.
+
+Con tormentas (keep_alive L4), `projection` y `full` planifican con un pronóstico (`Forecast`): el viaje depende de la
+hora de salida, porque un camino cerrado obliga a esperar o a rodear. `full` usa las tormentas verdaderas; `projection`,
+las que su simulación proyecta desde lo que vio (una tormenta nunca vista no entra). Las demás no saben de tormentas:
+solo esquivan los caminos cerrados que tienen a la vista.
 """
 from __future__ import annotations
 
 import argparse
+import heapq
 import itertools
 import random
 from collections import Counter
@@ -90,6 +96,69 @@ class LevelRecord:
         return ReserveView(sector, level / rate - age, rate, False)
 
 
+# ---------------------------------------------------------------------- pronóstico de tormentas y viajes
+
+class Forecast:
+    """Dónde estarán las tormentas dentro de `t` horas, desde el estado de cada una ahora (su rutina y su fase)."""
+
+    def __init__(self, storms: list[tuple[Any, dict[str, Any]]]) -> None:
+        self.storms = storms
+        self._cache: dict[int, frozenset[str]] = {}
+        self._earliest: dict[tuple[int, str, int], dict[str, tuple[int, str | None, int]]] = {}
+
+    def stormy(self, t: int) -> frozenset[str]:
+        if t not in self._cache:
+            self._cache[t] = frozenset(
+                sector for cycle, state in self.storms
+                if (sector := cycle.locate(cycle.advance(state, t)).sector) is not None)
+        return self._cache[t]
+
+    def departure(self, a: str, b: str, t: int, limit: int = 48) -> int | None:
+        """La primera hora desde `t` en que se puede subir al camino a–b (ninguno de sus extremos con tormenta)."""
+        for when in range(t, t + limit + 1):
+            stormy = self.stormy(when)
+            if a not in stormy and b not in stormy:
+                return when
+        return None
+
+    def earliest(self, graph: nx.Graph, src: str, t0: int) -> dict[str, tuple[int, str | None, int]]:
+        """Llegada más temprana a cada sector saliendo de `src` a la hora `t0`, esperando donde haga falta: sector ->
+        (hora de llegada, primer pasillo de la ruta, hora en que se sube a él). Dijkstra con tiempos que dependen de
+        la hora (esperar nunca hace llegar antes, así que es exacto).
+        """
+        key = (id(graph), src, int(t0))
+        if key in self._earliest:
+            return self._earliest[key]
+        best: dict[str, tuple[int, str | None, int]] = {src: (int(t0), None, int(t0))}
+        heap = [(int(t0), src)]
+        while heap:
+            t, node = heapq.heappop(heap)
+            if t > best[node][0]:
+                continue
+            for nxt in graph.neighbors(node):
+                depart = self.departure(node, nxt, t)
+                if depart is None:
+                    continue
+                arrive = depart + int(graph.edges[node, nxt]["cost"])
+                if nxt not in best or arrive < best[nxt][0]:
+                    hop, hop_depart = (nxt, depart) if node == src else best[node][1:]
+                    best[nxt] = (arrive, hop, hop_depart)
+                    heapq.heappush(heap, (arrive, nxt))
+        self._earliest[key] = best
+        return best
+
+
+def _travel(dist: dict[str, dict[str, float]], graph: nx.Graph | None, forecast: Forecast | None):
+    """Horas de viaje de `a` a `b` saliendo a la hora `t`: con pronóstico, contando esperas y rodeos."""
+    if forecast is None or not forecast.storms:
+        return lambda a, b, t: dist[a][b]
+
+    def travel(a: str, b: str, t: float) -> float:
+        reached = forecast.earliest(graph, a, int(t)).get(b)
+        return dist[a][b] if reached is None else reached[0] - int(t)
+    return travel
+
+
 def _module_sectors(env: ColonyEnv) -> dict[str, str]:
     """Dónde está cada módulo: lo dice el objetivo de la misión."""
     return {m.mid: m.sector for m in env.spec.modules}
@@ -113,16 +182,17 @@ def _sim_view(belief: SimBelief, mid: str) -> ReserveView | None:
 # ---------------------------------------------------------------------- planificador común
 
 def plan_slack(here: str, seq: tuple[str, ...], views: dict[str, ReserveView],
-               dist: dict[str, dict[str, float]]) -> tuple[float, float]:
+               dist: dict[str, dict[str, float]], travel=None) -> tuple[float, float]:
     """(holgura mínima al terminar la secuencia de visitas, duración). La holgura de una reserva es lo que le queda
     al final del plan; si se vacía antes de que llegue el robot, cuánto le faltó (negativa).
     """
     t, pos = 0.0, here
     refilled: dict[str, float] = {}
     dead: dict[str, float] = {}
+    travel = travel or (lambda a, b, _t: dist[a][b])
     for mid in seq:
         view = views[mid]
-        t += dist[pos][view.sector]
+        t += travel(pos, view.sector, t)
         if view.left - t <= 0:
             dead[mid] = view.left - t
         t += RECHARGE_TICKS
@@ -140,7 +210,7 @@ def plan_slack(here: str, seq: tuple[str, ...], views: dict[str, ReserveView],
     return worst, t
 
 
-def best_plan(here: str, views: dict[str, ReserveView], dist: dict[str, dict[str, float]]) -> list[str]:
+def best_plan(here: str, views: dict[str, ReserveView], dist: dict[str, dict[str, float]], travel=None) -> list[str]:
     """La secuencia de visitas (hasta PLAN_DEPTH reservas que no estén cargando) con mayor holgura mínima al final;
     a igual holgura, la más corta.
     """
@@ -148,7 +218,7 @@ def best_plan(here: str, views: dict[str, ReserveView], dist: dict[str, dict[str
     best: list[str] = []
     best_key: tuple[float, float] | None = None
     for seq in itertools.permutations(targets, min(PLAN_DEPTH, len(targets))):
-        worst, duration = plan_slack(here, seq, views, dist)
+        worst, duration = plan_slack(here, seq, views, dist, travel)
         key = (worst, -duration)
         if best_key is None or key > best_key:
             best, best_key = list(seq), key
@@ -157,19 +227,19 @@ def best_plan(here: str, views: dict[str, ReserveView], dist: dict[str, dict[str
 
 def plan_keep_alive(env: ColonyEnv, infos: dict[str, Any], views: dict[str, ReserveView],
                     dist: dict[str, dict[str, float]], unexplored: list[tuple[int, str]],
-                    go: Callable[[str], str]) -> str:
+                    go: Callable[[str], str], travel=None) -> str:
     """Si faltan reservas por encontrar, explora mientras alcance a volver a todas las conocidas; si no, sigue el
     mejor plan de visitas (recarga si el primer objetivo está aquí). Las reservas nunca vistas no entran al plan.
     """
     here = infos["perception"]["sector"]
     sectors = _module_sectors(env)
     unseen = {sectors[mid] for mid in sectors if mid not in views}
-    plan = best_plan(here, views, dist) if views else []
+    plan = best_plan(here, views, dist, travel) if views else []
     if unseen and unexplored:
         ticks, sector = min(unexplored, key=lambda item: (item[1] not in unseen, item[0]))
         # Alcanza si el mejor plan, empezado después de ir y volver, todavía deja holgura
         later = {mid: replace(v, left=v.left - 2 * ticks) for mid, v in views.items()}
-        if not plan or plan_slack(here, tuple(best_plan(here, later, dist)), later, dist)[0] >= SAFETY:
+        if not plan or plan_slack(here, tuple(best_plan(here, later, dist, travel)), later, dist, travel)[0] >= SAFETY:
             return go(sector)
     if not plan:
         return go(min(unexplored)[1]) if unexplored else "wait 1"
@@ -193,21 +263,53 @@ def _feed(memory, infos: dict[str, Any]) -> None:
     memory.ingest(infos["perception"])
 
 
-def step_toward(env: ColonyEnv, target: str, graph: nx.Graph | None = None) -> str:
+def step_toward(env: ColonyEnv, target: str, graph: nx.Graph | None = None, forecast: Forecast | None = None) -> str:
     """El paso siguiente hacia `target` por la ruta más corta de `graph` (por defecto, el mapa descubierto): en un
-    sector, subir al camino del próximo pasillo; en un camino, bajar en el extremo más cercano a `target`.
+    sector, subir al camino del próximo pasillo; en un camino, bajar en el extremo más cercano a `target`. Los caminos
+    del sector cerrados por una tormenta (se ven desde ahí) no se usan; si no queda ruta, espera una hora.
     """
     graph = env.nav_graph() if graph is None else graph
     player = env.model.player
+    if forecast is not None and forecast.storms:
+        return _step_with_forecast(env, target, graph, forecast)
     if player.road is not None:
-        return "go to " + min(player.road, key=lambda end: nx.shortest_path_length(graph, end, target, weight="cost"))
-    return f"go to road to {nx.shortest_path(graph, player.sector, target, weight='cost')[1]}"
+        def hours(end: str) -> float:
+            try:
+                return nx.shortest_path_length(graph, end, target, weight="cost")
+            except (nx.NetworkXNoPath, nx.NodeNotFound):
+                return float("inf")
+        return "go to " + min(player.road, key=hours)
+    closed = [(player.sector, n) for n in graph.neighbors(player.sector) if env.model.road_closed(player.sector, n)]
+    if closed:
+        graph = graph.copy()
+        graph.remove_edges_from(closed)
+    try:
+        return f"go to road to {nx.shortest_path(graph, player.sector, target, weight='cost')[1]}"
+    except (nx.NetworkXNoPath, nx.NodeNotFound):
+        return "wait 1"
+
+
+def _step_with_forecast(env: ColonyEnv, target: str, graph: nx.Graph, forecast: Forecast) -> str:
+    """El paso siguiente por la ruta que llega antes según el pronóstico: subir al camino, o esperar a que abra."""
+    player = env.model.player
+    if player.road is not None:
+        ticks = env.arrive_ticks(*player.road)
+
+        def arrival(end: str) -> float:
+            reached = forecast.earliest(graph, end, ticks).get(target)
+            return float("inf") if reached is None else reached[0]
+        return "go to " + min(player.road, key=arrival)
+    reached = forecast.earliest(graph, player.sector, 0).get(target)
+    if reached is None or reached[1] is None:
+        return "wait 1"
+    _, hop, depart = reached
+    return f"wait {min(depart, 24)}" if depart > 0 else f"go to road to {hop}"
 
 
 def heading(env: ColonyEnv, state: dict[str, Any], target: str, graph: nx.Graph | None = None) -> str:
     """Parte hacia `target` y lo recuerda: `en_route` sigue hacia allá hasta llegar."""
     state["heading"] = target
-    return step_toward(env, target, graph)
+    return step_toward(env, target, graph, state.get("forecast"))
 
 
 def en_route(env: ColonyEnv, state: dict[str, Any], graph: nx.Graph | None = None) -> str | None:
@@ -217,11 +319,11 @@ def en_route(env: ColonyEnv, state: dict[str, Any], graph: nx.Graph | None = Non
     player = env.model.player
     target = state.get("heading")
     if player.road is not None:
-        return step_toward(env, target or player.road[1], graph)
+        return step_toward(env, target or player.road[1], graph, state.get("forecast"))
     if target is None or target == player.sector:
         state["heading"] = None
         return None
-    return step_toward(env, target, graph)
+    return step_toward(env, target, graph, state.get("forecast"))
 
 
 def _fill(command: str, rng: random.Random) -> str:
@@ -297,21 +399,27 @@ def snapshot(learn: bool) -> Policy:
 def projection(env, infos, state) -> str:
     belief = state.setdefault("belief", SimBelief(env.oracle_rules()))
     _feed(belief, infos)
+    # Las tormentas que la simulación sigue, proyectadas a ahora (las nunca vistas no se conocen)
+    state["forecast"] = Forecast([(belief.storms[sid]["cycle"], belief._storm_state(sid, belief.now))
+                                  for sid in belief.storm_seen])
     if command := en_route(env, state):
         return command
     views = {mid: v for mid in _module_sectors(env) if (v := _sim_view(belief, mid)) is not None}
     dist = _nav_dist(env)
-    return plan_keep_alive(env, infos, views, dist, _unexplored(env, dist), lambda s: heading(env, state, s))
+    travel = _travel(dist, env.nav_graph(), state["forecast"])
+    return plan_keep_alive(env, infos, views, dist, _unexplored(env, dist), lambda s: heading(env, state, s), travel)
 
 
 def full(env, infos, state) -> str:
-    """Mapa y estado verdaderos. Mantiene el destino elegido hasta llegar, para no oscilar."""
+    """Mapa y estado verdaderos (tormentas incluidas). Mantiene el destino elegido hasta llegar, para no oscilar."""
     model = env.model
+    state["forecast"] = Forecast([(t.cycle, dict(t.state)) for t in model.storms.values()])
     if command := en_route(env, state, model.graph):
         return command
     dist = dict(nx.all_pairs_dijkstra_path_length(model.graph, weight="cost"))
     views = {mid: _true_view(env, mid) for mid in _module_sectors(env)}
-    return plan_keep_alive(env, infos, views, dist, [], lambda s: heading(env, state, s, model.graph))
+    travel = _travel(dist, model.graph, state["forecast"])
+    return plan_keep_alive(env, infos, views, dist, [], lambda s: heading(env, state, s, model.graph), travel)
 
 
 def noisy(policy: Policy, rate: float = NOISE) -> Policy:

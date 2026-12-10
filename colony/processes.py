@@ -35,9 +35,11 @@ class Process(ABC):
 
 @dataclass(frozen=True)
 class Stop:
-    """Un tramo de una rutina: `ticks` horas en `sector` haciendo `activity`."""
+    """Un tramo de una rutina: `ticks` horas en `sector` haciendo `activity`. Una tormenta en calma no está en ningún
+    sector (`sector` None).
+    """
 
-    sector: str
+    sector: str | None
     ticks: int
     activity: str
 

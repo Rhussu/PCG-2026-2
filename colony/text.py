@@ -34,6 +34,24 @@ def _location_lines(perception: dict[str, Any]) -> list[str]:
     return [f"LOCATION: {sector}, {perception['description']}.", f"EXITS: {exits}."]
 
 
+def _storm_lines(perception: dict[str, Any]) -> list[str]:
+    """Las tormentas a la vista y los caminos que cierran (solo si hay alguna)."""
+    here = perception.get("sector")
+    storms = perception.get("storms") or []
+    lines = []
+    if storms:
+        seen = []
+        for storm in storms:
+            where = "right here" if storm["sector"] == here else f"over the {storm['sector']}"
+            seen.append(f"{storm['label']} {where}, it moves on in {storm['ticks_left']} h.")
+        lines.append("STORMS IN SIGHT: " + " ".join(seen))
+    closed = perception.get("closed_roads") or []
+    if closed:
+        lines.append("CLOSED ROADS: " + ", ".join(f"the road to the {c}" for c in closed)
+                     + " (a storm closes every road into or out of the sector it is over).")
+    return lines
+
+
 def render_observation(perception: dict[str, Any], objective: str, feedback: str) -> str:
     """Observación de un turno: hora, resultado de la última acción y lo que hay donde está el robot (un sector o un
     camino). Solo muestra lo que el robot percibe. La misión (`objective`) no va aquí: el mensaje del turno la muestra
@@ -49,6 +67,7 @@ def render_observation(perception: dict[str, Any], objective: str, feedback: str
     modules = perception["modules"]
     if modules:
         lines.append("MODULE HERE: " + " ".join(describe_module(m) for m in modules))
+    lines += _storm_lines(perception)
     robots = perception["robots"]
     lines.append("ROBOTS HERE: " + (" ".join(describe_robot(r) for r in robots) if robots else "none."))
     carrying = perception["carrying"]

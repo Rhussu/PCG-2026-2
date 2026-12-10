@@ -18,7 +18,7 @@ from typing import Any
 import networkx as nx
 
 from colony.processes import Cycle, Supply
-from colony.world import ColonyModel, ModuleSpec, RobotSpec, WorldSpec, format_clock
+from colony.world import ColonyModel, ModuleSpec, RobotSpec, StormSpec, WorldSpec, format_clock
 
 MAX_HOURS = 72
 
@@ -110,9 +110,11 @@ class SimBelief(PerceivedMemory):
         self.start_hour: int = rules["start_hour"]
         self.daynight = rules["daynight"]
         self.clock = format_clock(self.start_hour, 0)
+        self.storms: dict[str, dict[str, Any]] = rules.get("storms", {})
         # Última observación de cada entidad: (tick, estado)
         self.robot_seen: dict[str, tuple[int, dict[str, Any]]] = {}
         self.module_seen: dict[str, tuple[int, dict[str, Any]]] = {}
+        self.storm_seen: dict[str, tuple[int, dict[str, Any]]] = {}
 
     # ------------------------------------------------------------------ escritura (automática)
 
@@ -127,6 +129,11 @@ class SimBelief(PerceivedMemory):
         for module in perception["modules"]:
             self.module_seen[module["mid"]] = (tick, {"level": float(module["level"]),
                                                       "charge_left": module["charge_left"]})
+        for storm in perception.get("storms", []):
+            # Igual que un robot: dónde está, qué hace y cuánto le queda determinan su fase
+            cycle: Cycle = self.storms[storm["sid"]]["cycle"]
+            phase = cycle.phase_of(storm["sector"], storm["activity"], storm["ticks_left"])
+            self.storm_seen[storm["sid"]] = (tick, {"phase": phase})
 
     # ------------------------------------------------------------------ proyección
 
@@ -135,6 +142,12 @@ class SimBelief(PerceivedMemory):
             return None
         seen_tick, state = self.robot_seen[rid]
         return self.robots[rid]["cycle"].advance(state, tick - seen_tick)
+
+    def _storm_state(self, sid: str, tick: int) -> dict[str, Any] | None:
+        if sid not in self.storm_seen:
+            return None
+        seen_tick, state = self.storm_seen[sid]
+        return self.storms[sid]["cycle"].advance(state, tick - seen_tick)
 
     def module_state(self, mid: str, tick: int | None = None) -> dict[str, Any] | None:
         """Estado proyectado de una reserva al tick dado (por defecto, ahora); None si nunca se vio."""
@@ -163,9 +176,13 @@ class SimBelief(PerceivedMemory):
             ModuleSpec(mid, info["label"], info["sector"], info["supply"], 0.0)
             for mid, info in self.modules.items() if mid in self.module_seen
         ]
+        storms = [
+            StormSpec(sid, info["label"], info["cycle"], self._storm_state(sid, self.now)["phase"])
+            for sid, info in self.storms.items() if sid in self.storm_seen
+        ]
         spec = WorldSpec(level=-1, graph=self.graph, robots=robots, modules=modules,
                          player_start=self.sector or (self.road or {}).get("from") or next(iter(self.graph.nodes)), daynight=self.daynight,
-                         start_hour=self.start_hour)
+                         start_hour=self.start_hour, storms=storms)
         model = ColonyModel(spec)
         model.tick = self.now
         for mid, module in model.modules.items():
@@ -202,7 +219,10 @@ class SimBelief(PerceivedMemory):
         for mid, info in self.modules.items():
             if key in {mid, _key(info["label"]), _key(info["sector"])}:
                 return "module", mid
-        names = [info["label"] for info in self.robots.values()] + [info["label"] for info in self.modules.values()]
+        for sid, info in self.storms.items():
+            if key in {sid.lower(), _key(info["label"])}:
+                return "storm", sid
+        names = [info["label"] for group in (self.robots, self.modules, self.storms) for info in group.values()]
         raise SimError(f"Unknown entity '{entity}'. Known entities: {', '.join(names)}.")
 
     def _check_hours(self, hours: Any) -> int:
@@ -220,6 +240,14 @@ class SimBelief(PerceivedMemory):
     def predict(self, entity: str, hours: Any) -> str:
         kind, eid = self.resolve(entity)
         hours = self._check_hours(hours)
+        if kind == "storm":
+            label = self.storms[eid]["label"]
+            if eid not in self.storm_seen:
+                return (f"Unknown position: you have never observed {label}. Its route: "
+                        f"{self._storm_route(self.storms[eid]['cycle'])}.")
+            sector = self.simulate(hours).storms[eid].sector
+            where = f"over the {sector} (its roads closed)" if sector else "calm, over no sector"
+            return f"{self._when(hours).capitalize()}: {label} {where}."
         label = (self.robots if kind == "robot" else self.modules)[eid]["label"]
         seen = self.robot_seen if kind == "robot" else self.module_seen
         if eid not in seen:
@@ -236,13 +264,14 @@ class SimBelief(PerceivedMemory):
 
     def next_visit(self, entity: str, sector: str) -> str:
         kind, rid = self.resolve(entity)
-        if kind != "robot":
-            raise SimError("next_visit only works with robots; use predict for module reserves.")
+        if kind == "module":
+            raise SimError("next_visit only works with robots and storms; use predict for module reserves.")
         if sector not in self.graph:
             raise SimError(f"Unknown sector '{sector}'. Sectors: {', '.join(sorted(self.graph.nodes))}.")
-        label = self.robots[rid]["label"]
-        cycle: Cycle = self.robots[rid]["cycle"]
-        if rid not in self.robot_seen:
+        group, seen_group = (self.robots, self.robot_seen) if kind == "robot" else (self.storms, self.storm_seen)
+        label = group[rid]["label"]
+        cycle: Cycle = group[rid]["cycle"]
+        if rid not in seen_group:
             if cycle.period == 1:
                 # Dónde está estacionado es estado, no regla: no se revela
                 return f"Unknown: you have never observed {label}, and it does not move."
@@ -252,7 +281,8 @@ class SimBelief(PerceivedMemory):
             wait, stay = bound
             return (f"Unknown phase: you have never observed {label}. Its routine passes by the {sector} once every "
                     f"{cycle.period} h and stays at least {stay} h, so it will be there within {wait} h at most.")
-        visit = cycle.next_visit(self._robot_state(rid, self.now), sector)
+        state = self._robot_state(rid, self.now) if kind == "robot" else self._storm_state(rid, self.now)
+        visit = cycle.next_visit(state, sector)
         if visit is None:
             return f"{label} never goes to the {sector}."
         wait, stay = visit
@@ -277,6 +307,33 @@ class SimBelief(PerceivedMemory):
             return "it does not move"
         stops = " -> ".join(f"{s.sector} ({s.activity}, {s.ticks} h)" for s in cycle.waypoints())
         return f"{stops}, with travel in between; one loop every {cycle.period} h"
+
+    @staticmethod
+    def _storm_route(cycle: Cycle) -> str:
+        legs = [f"over the {s.sector} {s.ticks} h" if s.sector else f"calm {s.ticks} h" for s in cycle.stops]
+        return f"{' -> '.join(legs)}; one loop every {cycle.period} h"
+
+    def _storm_lines(self, model: ColonyModel) -> list[str]:
+        """Dónde está cada tormenta ahora (proyectada si se vio) y qué caminos cierra."""
+        lines = []
+        for sid, info in self.storms.items():
+            label, cycle = info["label"], info["cycle"]
+            if sid not in self.storm_seen:
+                lines.append(f"- {label}: never seen. Route: {self._storm_route(cycle)}.")
+                continue
+            seen_tick, seen_state = self.storm_seen[sid]
+            then = cycle.locate(seen_state)
+            ago = self.now - seen_tick
+            seen = "seen now" if ago == 0 else f"last seen {ago} h ago over the {then.sector}"
+            now = model.storms[sid].view
+            following = cycle.locate(cycle.advance(model.storms[sid].state, now.ticks_left))
+            nxt = f"then over the {following.sector}" if following.sector else "then calm"
+            if now.sector:
+                lines.append(f"- {label}: {seen}. Now: over the {now.sector}, so every road into or out of it is "
+                             f"closed for {now.ticks_left} more h; {nxt}.")
+            else:
+                lines.append(f"- {label}: {seen}. Now: calm (no roads closed) for {now.ticks_left} more h; {nxt}.")
+        return lines
 
     def _travel_and_margin(self, mid: str) -> str:
         sector = self.modules[mid]["sector"]
@@ -415,6 +472,7 @@ class SimBelief(PerceivedMemory):
             seen = "seen now" if ago == 0 else f"last seen {ago} h ago at {then.sector} ({then.activity})"
             moves = "" if cycle.period == 1 else f", moves on in {now.ticks_left} h"
             lines.append(f"- {label}: {seen}. Now: {now.sector}, {now.activity}{moves}.")
+        lines += self._storm_lines(model)
         return "\n".join(lines)
 
     def estimate(self) -> dict[str, Any]:
@@ -424,6 +482,7 @@ class SimBelief(PerceivedMemory):
             "tick": self.now,
             "robots": {rid: {"sector": r.view.sector, "activity": r.view.activity} for rid, r in model.robots.items()},
             "modules": {mid: round(m.level, 1) for mid, m in model.modules.items()},
+            "storms": {sid: t.sector for sid, t in model.storms.items()},
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -433,6 +492,7 @@ class SimBelief(PerceivedMemory):
             "road": self.road,
             "robots_seen": {rid: {"tick": t, **s} for rid, (t, s) in self.robot_seen.items()},
             "modules_seen": {mid: {"tick": t, **s} for mid, (t, s) in self.module_seen.items()},
+            "storms_seen": {sid: {"tick": t, **s} for sid, (t, s) in self.storm_seen.items()},
         }
 
 
@@ -443,6 +503,7 @@ class SnapshotBelief(PerceivedMemory):
         super().__init__()
         self.robot_seen: dict[str, tuple[int, str, dict[str, Any]]] = {}  # rid -> (tick, sector, lo visto)
         self.module_seen: dict[str, tuple[int, str, dict[str, Any]]] = {}
+        self.storm_seen: dict[str, tuple[int, dict[str, Any]]] = {}  # sid -> (tick, lo visto)
 
     def ingest(self, perception: dict[str, Any]) -> None:
         tick = self._ingest_common(perception)
@@ -451,6 +512,8 @@ class SnapshotBelief(PerceivedMemory):
             self.robot_seen[robot["rid"]] = (tick, sector, dict(robot))
         for module in perception["modules"]:
             self.module_seen[module["mid"]] = (tick, sector, dict(module))
+        for storm in perception.get("storms", []):
+            self.storm_seen[storm["sid"]] = (tick, dict(storm))
 
     def summary(self) -> str:
         lines = [f"COLONY RECORD ({self.clock}, tick {self.now}): the last time you perceived each robot and reserve. "
@@ -464,6 +527,8 @@ class SnapshotBelief(PerceivedMemory):
             charging = "" if module["charge_left"] is None else f", charging (full in {module['charge_left']} h)"
             lines.append(f"- {module['label']} ({sector}): seen {_ago(self.now - tick)} at {module['level']}%"
                          f"{charging}; {self.travel_text(sector)}.")
+        for sid, (tick, storm) in sorted(self.storm_seen.items()):
+            lines.append(f"- {storm['label']}: seen {_ago(self.now - tick)} over the {storm['sector']}.")
         return "\n".join(lines)
 
     def estimate(self) -> dict[str, Any]:
@@ -473,6 +538,7 @@ class SnapshotBelief(PerceivedMemory):
             "robots": {rid: {"sector": sector, "activity": robot["activity"]}
                        for rid, (_, sector, robot) in self.robot_seen.items()},
             "modules": {mid: float(module["level"]) for mid, (_, _, module) in self.module_seen.items()},
+            "storms": {sid: storm["sector"] for sid, (_, storm) in self.storm_seen.items()},
         }
 
     def to_dict(self) -> dict[str, Any]:

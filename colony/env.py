@@ -223,6 +223,8 @@ class ColonyEnv:
             neighbors = sorted(model.graph.neighbors(player.sector),
                                key=lambda n: (self._corridor(player.sector, n)[0], n))
             for neighbor in neighbors:
+                if model.road_closed(player.sector, neighbor):
+                    continue  # Cerrado por una tormenta: la observación lo dice
                 cost, airlock = self._corridor(player.sector, neighbor)
                 note = f"{ENTER_TICKS} h onto the road, then {cost - ENTER_TICKS} h to arrive"
                 note += (", airlock" if airlock else "") + unexplored(neighbor)
@@ -246,6 +248,8 @@ class ColonyEnv:
             target = match.group(1)
             if player.road is not None or target not in model.graph or not model.graph.has_edge(player.sector, target):
                 return self._invalid(command)
+            if model.road_closed(player.sector, target):
+                return (f"The road to the {target} is closed by a storm. Nothing happens (no time passed).", False)
             return self._enter_road(target), True
 
         if match := _GO.match(command):
@@ -364,7 +368,8 @@ class ColonyEnv:
             start, end = player.road
             return {**base, "sector": None, "exits": [], "robots": [], "modules": [],
                     "road": {"from": start, "to": end, "ticks": self.arrive_ticks(start, end),
-                             "airlock": self._corridor(start, end)[1]}}
+                             "airlock": self._corridor(start, end)[1]},
+                    "storms": self._storms_in_sight({start, end}), "closed_roads": []}
         return {
             **base,
             "sector": sector,
@@ -383,7 +388,19 @@ class ColonyEnv:
                 {"mid": m.mid, "label": m.label, "level": int(round(m.level)), "charge_left": m.state["charge_left"]}
                 for m in model.modules_in(sector)
             ],
+            "storms": self._storms_in_sight({sector, *model.graph.neighbors(sector)}),
+            "closed_roads": sorted(n for n in model.graph.neighbors(sector) if model.road_closed(sector, n)),
         }
+
+    def _storms_in_sight(self, places: set[str]) -> list[dict[str, Any]]:
+        """Las tormentas sobre `places` (el sector del robot y sus vecinos, o los extremos de su camino): una tormenta
+        es grande y se ve desde el sector de al lado.
+        """
+        model = self._require_model()
+        return [
+            {"sid": t.sid, "label": t.label, "sector": v.sector, "activity": v.activity, "ticks_left": v.ticks_left}
+            for t in sorted(model.storms.values(), key=lambda t: t.sid) for v in [t.view] if v.sector in places
+        ]
 
     def _observe(self, feedback: str) -> str:
         self._perception = self.perceive()

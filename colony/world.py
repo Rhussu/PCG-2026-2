@@ -46,6 +46,18 @@ class ModuleSpec:
 
 
 @dataclass
+class StormSpec:
+    """Una tormenta: recorre sectores con una rutina (`Cycle`; los tramos de calma no tienen sector). Mientras está
+    sobre un sector, los caminos que llegan o salen de él están cerrados.
+    """
+
+    sid: str  # "S1"
+    label: str  # "Dust storm S1"
+    cycle: Cycle
+    phase: int
+
+
+@dataclass
 class WorldSpec:
     """Un mundo completo, construido con primitivas. Las reglas (procesos) y el estado inicial van juntos;
     `rules()` entrega solo las reglas, que es lo que recibe la simulación con reglas oráculo.
@@ -65,6 +77,7 @@ class WorldSpec:
     name: str = ""
     reserve_icons: dict[str, str] = field(default_factory=dict)  # Solo para dibujar
     robot_colors: dict[str, str] = field(default_factory=dict)  # Solo para dibujar
+    storms: list[StormSpec] = field(default_factory=list)
 
     def rules(self) -> dict[str, Any]:
         """Reglas verdaderas, sin estado inicial: procesos de cada entidad, mapa y reloj (copias)."""
@@ -75,6 +88,7 @@ class WorldSpec:
                         for m in self.modules},
             "daynight": copy.deepcopy(self.daynight),
             "start_hour": self.start_hour,
+            "storms": {t.sid: {"label": t.label, "cycle": copy.deepcopy(t.cycle)} for t in self.storms},
         }
 
     def rules_dict(self) -> dict[str, Any]:
@@ -95,6 +109,7 @@ class WorldSpec:
                           for a, b in self.graph.graph.get("corridors") or self.graph.edges],
             "reserve_icons": self.reserve_icons,
             "robot_colors": self.robot_colors,
+            "storms": {t.sid: {"label": t.label, **t.cycle.to_dict()} for t in self.storms},
         }
 
 
@@ -170,6 +185,29 @@ class PlayerRobot(mesa.Agent):
         self.transit_to: str | tuple[str, str] | None = None
 
 
+class Storm(mesa.Agent):
+    """Una tormenta que avanza por su rutina un tick por paso. No ocupa la grilla: solo cierra caminos."""
+
+    def __init__(self, model: ColonyModel, spec: StormSpec) -> None:
+        super().__init__(model)
+        self.sid = spec.sid
+        self.label = spec.label
+        self.cycle = spec.cycle
+        self.state: dict[str, Any] = {"phase": spec.phase}
+
+    @property
+    def view(self) -> CycleView:
+        return self.cycle.locate(self.state)
+
+    @property
+    def sector(self) -> str | None:
+        """El sector sobre el que está, o None si está en calma."""
+        return self.view.sector
+
+    def step(self) -> None:
+        self.state = self.cycle.advance(self.state, 1)
+
+
 class ColonyModel(mesa.Model):
     """La colonia verdadera. Un `step()` es un tick (una hora marciana)."""
 
@@ -190,6 +228,7 @@ class ColonyModel(mesa.Model):
             module = Module(self, module_spec)
             self.modules[module.mid] = module
             self.grid.place_agent(module, module.sector)
+        self.storms: dict[str, Storm] = {t.sid: Storm(self, t) for t in spec.storms}
         self.player = PlayerRobot(self, spec.player_start, spec.carrying)
         self.grid.place_agent(self.player, self.player.sector)
 
@@ -210,6 +249,17 @@ class ColonyModel(mesa.Model):
             robot.step()
         for module in self.modules.values():
             module.step()
+        for storm in self.storms.values():
+            storm.step()
+
+    def storm_sectors(self) -> set[str]:
+        """Los sectores que tienen una tormenta encima ahora."""
+        return {t.sector for t in self.storms.values() if t.sector is not None}
+
+    def road_closed(self, a: str, b: str) -> bool:
+        """Un camino está cerrado si uno de sus extremos tiene una tormenta encima."""
+        stormy = self.storm_sectors()
+        return a in stormy or b in stormy
 
     def move_player(self, sector: str) -> None:
         self.player.sector = sector
@@ -246,6 +296,10 @@ class ColonyModel(mesa.Model):
             "modules": {
                 mid: {"sector": m.sector, "level": round(m.level, 2), "charge_left": m.state["charge_left"]}
                 for mid, m in self.modules.items()
+            },
+            "storms": {
+                sid: {"sector": v.sector, "activity": v.activity, "ticks_left": v.ticks_left, "phase": t.state["phase"]}
+                for sid, t in self.storms.items() for v in [t.view]
             },
         }
 

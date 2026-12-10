@@ -352,6 +352,27 @@ def _gauge(mid: str, module: dict[str, Any], label: str, seen: bool, layout: Lay
     return "".join(parts)
 
 
+# Tormenta de polvo: una nube parda con remolinos, sobre el sector (centrada en 0,0)
+STORM_ICON = """
+    <g opacity=".82">
+      <circle r="58" fill="#a0785a" opacity=".28"/>
+      <ellipse cx="-20" cy="-8" rx="30" ry="22" fill="#8d6e52"/>
+      <ellipse cx="16" cy="-14" rx="32" ry="24" fill="#9c7a5b"/>
+      <ellipse cx="0" cy="8" rx="38" ry="20" fill="#7d5f45"/>
+      <path d="M-30 4 q12 -14 26 -2 q12 10 24 -4 M-24 16 q10 -8 22 0 q10 6 22 -4" fill="none" stroke="#e8d5c0"
+            stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M-6 22 l-6 12 h7 l-5 12" fill="none" stroke="#f4d03f" stroke-width="2.4" stroke-linejoin="round"/>
+    </g>"""
+
+
+def _closed_road(a: str, b: str, layout: Layout) -> str:
+    """Un camino cerrado por una tormenta: rojo punteado encima del camino."""
+    (xa, ya), (xb, yb) = layout.xy(a), layout.xy(b)
+    return (f'<g><title>Camino {escape(a)}–{escape(b)} cerrado por la tormenta</title>'
+            f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="#c0392b" stroke-width="6" '
+            f'stroke-dasharray="10 8" stroke-linecap="round" opacity=".85"/></g>')
+
+
 def _road(a: str, b: str, cost: int | None, airlock: bool, known: bool, layout: Layout) -> str:
     (xa, ya), (xb, yb) = layout.xy(a), layout.xy(b)
     parts = [f'<g opacity="{1 if known else 0.28}">',
@@ -419,6 +440,10 @@ def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[st
     for a, b in layout.corridors:
         edge = frozenset((a, b))
         out.append(_road(a, b, costs.get(edge), edge in airlocks, edge in known.edges, layout))
+    stormy = {t["sector"]: t for t in (frame.get("storms") or {}).values() if t.get("sector")}
+    for a, b in layout.corridors:
+        if a in stormy or b in stormy:
+            out.append(_closed_road(a, b, layout))
 
     names = []  # Los nombres de los sectores van al final, encima de robots y jugador
     for name, sector in layout.sectors.items():
@@ -469,6 +494,10 @@ def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[st
     px, py = player_point(frame["player"], layout)
     out.append(f'<g transform="translate({px:.1f} {py:.1f})"><title>TÚ: el robot de mantenimiento que manejas'
                f'</title>{PLAYER_ICON}</g>')
+    for sector, storm in stormy.items():
+        x, y = layout.xy(sector)
+        out.append(f'<g transform="translate({x:.1f} {y:.1f})"><title>Tormenta de polvo sobre {escape(sector)}: '
+                   f'cierra sus caminos ({storm.get("ticks_left", "?")} h más)</title>{STORM_ICON}</g>')
     out += names
 
     sky = ('<circle cx="34" cy="34" r="13" fill="#f9e79f" stroke="#f1c40f" stroke-width="3"/>' if not night else
@@ -480,13 +509,13 @@ def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[st
                f'{frame["hour"]:02d}:00</text>'
                f'<text x="58" y="52" font-size="14" fill="#566573" stroke="#fdfefe" stroke-width="3" '
                f'paint-order="stroke">{escape(title)}</text></g>')
-    out.append(_legend())
+    out.append(_legend(storms="storms" in frame and bool(frame["storms"])))
     out.append("</svg>")
     return "".join(out)
 
 
-def _legend() -> str:
-    x0, y0 = 652, 662  # Abajo a la derecha: el único rincón sin sectores
+def _legend(storms: bool = False) -> str:
+    x0, y0 = 652, 662 - (25 if storms else 0)  # Abajo a la derecha: el único rincón sin sectores
     items = [
         '<circle cx="8" cy="0" r="7" fill="#d9ecf7" stroke="#8fb3c9" stroke-width="1.5"/>'
         '<text x="22" y="4" font-size="13" fill="#2c3e50">presurizado</text>',
@@ -497,9 +526,13 @@ def _legend() -> str:
         f'<g transform="translate(8 0) scale(.8)">{_question(0, 0)}</g>'
         '<text x="22" y="4" font-size="13" fill="#2c3e50">aún no lo sabe el robot</text>',
     ]
+    if storms:
+        items.append('<line x1="0" y1="0" x2="16" y2="0" stroke="#c0392b" stroke-width="4" stroke-dasharray="5 3"/>'
+                     '<text x="22" y="4" font-size="13" fill="#2c3e50">cerrado por tormenta</text>')
     rows = "".join(f'<g transform="translate({12 + i * 122} 19)">{item}</g>' for i, item in enumerate(items[:2]))
     rows += "".join(f'<g transform="translate(12 {44 + i * 25})">{item}</g>' for i, item in enumerate(items[2:]))
-    return (f'<g transform="translate({x0} {y0})"><rect width="256" height="86" rx="10" fill="#fdfefe" '
+    height = 86 + (25 if storms else 0)
+    return (f'<g transform="translate({x0} {y0})"><rect width="256" height="{height}" rx="10" fill="#fdfefe" '
             f'fill-opacity=".85" stroke="#d5c4b1"/>{rows}</g>')
 
 
