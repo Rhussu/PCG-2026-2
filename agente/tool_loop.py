@@ -7,7 +7,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
-from agente.llm_base import LLMAgentBase, execute_action
+from agente.llm_base import LLMAgentBase, execute_action, read_manual
 
 
 class ToolLoopAgent(LLMAgentBase):
@@ -46,6 +46,8 @@ class ToolLoopAgent(LLMAgentBase):
         calls: list[dict[str, Any]] = []
         reasoning: list[str] = []
         max_rounds = max(1, self.max_tool_rounds)
+        if any(t.name == read_manual.name for t in tools):
+            max_rounds = max(2, max_rounds)  # Releer el manual siempre deja una ronda para actuar
 
         for round_number in range(1, max_rounds + 1):
             last_round = round_number == max_rounds
@@ -103,12 +105,16 @@ class ToolLoopAgent(LLMAgentBase):
                 status, result = "ignored", "Ignored: the turn had already ended."
             elif name not in offered_names:
                 status, result = "ignored", f"ERROR: The tool '{name}' is not available now. Nothing was written."
+            elif name == read_manual.name:
+                self.count_manual_read(probing)
+                status, result = "query", self.manual_text()
             else:
                 status, result = self.call_memory_tool(name, dict(call["args"]))
 
             record.update(status=status, result=result)
             calls.append(record)
-            self.count_call(name, status, probing)
+            if name != read_manual.name:  # Las lecturas del manual se cuentan aparte (manual_reads)
+                self.count_call(name, status, probing)
             if not finished:
                 conversation.append(ToolMessage(content=result, tool_call_id=call["id"] or name))
         return finished

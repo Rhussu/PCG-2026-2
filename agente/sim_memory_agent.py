@@ -195,7 +195,8 @@ class SimSnapshotAgent(SimMemoryAgent):
         )
 
     def _new_belief(self) -> SnapshotBelief:
-        return SnapshotBelief()  # No usa las reglas
+        # No usa las reglas; solo el mapa, si el manual lo trae
+        return SnapshotBelief(self.rules["graph"] if self.rules.get("known_map") else None)
 
     @property
     def max_tool_rounds(self) -> int:

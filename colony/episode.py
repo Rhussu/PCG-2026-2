@@ -14,7 +14,7 @@ from experiments.traces import storable_trace
 
 # Lo que ve cualquier agente; la percepción estructurada solo llega a las memorias que la declaran
 # (`reads_perception`), por `agent.perceive()`.
-AGENT_INFO_KEYS = ("admissible_commands", "command_notes", "objective")
+AGENT_INFO_KEYS = ("admissible_commands", "command_notes", "objective", "manual")
 
 
 class ColonyEpisode:

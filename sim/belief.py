@@ -40,12 +40,14 @@ class PerceivedMemory:
     dos extremos) y las horas de viaje por los pasillos percibidos.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, known_map: nx.Graph | None = None) -> None:
         self.now = 0
         self.clock = ""
         self.sector: str | None = None
         self.road: dict[str, Any] | None = None  # En un camino: {"from", "to", "ticks"} (horas para bajar en un extremo)
         self.edges: dict[frozenset[str], int] = {}  # Pasillos percibidos (salidas de los sectores donde estuvo)
+        if known_map is not None:  # El manual trae el mapa: todos los pasillos se conocen desde el inicio
+            self.edges = {frozenset((a, b)): int(known_map.edges[a, b]["cost"]) for a, b in known_map.edges}
 
     def _ingest_common(self, perception: dict[str, Any]) -> int:
         tick = int(perception["tick"])
@@ -102,7 +104,7 @@ class PerceivedMemory:
 
 class SimBelief(PerceivedMemory):
     def __init__(self, rules: dict[str, Any]) -> None:
-        super().__init__()
+        super().__init__(rules["graph"] if rules.get("known_map") else None)
         self.rules = rules
         self.graph = rules["graph"]  # Solo para validar nombres de sectores: el mapa se conoce al explorar
         self.robots: dict[str, dict[str, Any]] = rules["robots"]
@@ -499,8 +501,8 @@ class SimBelief(PerceivedMemory):
 class SnapshotBelief(PerceivedMemory):
     """Memoria sin reglas ni proyección: lo último que se percibió de cada robot y reserva, dónde y hace cuánto."""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, known_map: nx.Graph | None = None) -> None:
+        super().__init__(known_map)
         self.robot_seen: dict[str, tuple[int, str, dict[str, Any]]] = {}  # rid -> (tick, sector, lo visto)
         self.module_seen: dict[str, tuple[int, str, dict[str, Any]]] = {}
         self.storm_seen: dict[str, tuple[int, dict[str, Any]]] = {}  # sid -> (tick, lo visto)

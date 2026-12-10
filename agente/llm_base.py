@@ -5,7 +5,7 @@ import time
 from abc import abstractmethod
 from typing import Any
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langchain_openai import ChatOpenAI
 
@@ -26,6 +26,17 @@ def answer_question(answer: str) -> str:
     """Answer the question about the game with a short answer (for example: 'kitchen' or 'brass key, apple')."""
     # Solo sirve para que el LLM declare su respuesta a un sondeo de memoria
     return answer
+
+
+@tool
+def read_manual() -> str:
+    """Read the colony manual again: the colony's rules (map, robot routines, reserves, storms). It does not use colony time."""
+    return ""  # El agente responde con el texto del manual que le entregó el entorno
+
+
+MANUAL_NOTE = ("\nA COLONY MANUAL with the rules of this colony was handed to you on arrival. You can reread it at any "
+               "time with the `read_manual` tool; it does not use colony time, and then you still act with "
+               "`execute_action`.")
 
 
 class LLMCallError(RuntimeError):
@@ -72,6 +83,10 @@ class LLMAgentBase(BaseAgent):
         self.probe_latency_ms: float = 0.0
         self.probe_calls: int = 0
         self.last_probe_trace: dict[str, Any] | None = None
+        # Manual de la colonia (si el mundo lo trae): lo entrega el entorno en los infos de cada turno
+        self._manual: dict[str, Any] | None = None
+        self.manual_reads: int = 0
+        self.probe_manual_reads: int = 0
 
         # Transición pendiente: se completa cuando llega la observación resultante
         self._pending: tuple[str, str] | None = None
@@ -130,6 +145,8 @@ class LLMAgentBase(BaseAgent):
             )
 
         self._flush_pending(observation)
+        if "manual" in infos:
+            self._manual = infos["manual"]
 
         self.current_step += 1
         self.last_trace = None
@@ -137,14 +154,15 @@ class LLMAgentBase(BaseAgent):
 
         memory_context = self.build_memory_context(observation)
         messages: list[BaseMessage] = [
-            SystemMessage(content=self.system_prompt()),
-            HumanMessage(content=build_turn_message(memory_context, observation, mode, infos, self._mission(infos))),
+            SystemMessage(content=self.system_prompt() + self._manual_note()),
+            HumanMessage(content=build_turn_message(memory_context, observation, mode, infos, self._mission(infos),
+                                                    self._manual_every_turn())),
         ]
 
         t_llm = time.time()
         # api_calls cuenta decisiones: las métricas "por decisión" incluyen todas las rondas de esa decisión
         self.api_calls_count += 1
-        response, usage, extra_trace = self._converse(messages, self.tools(), execute_action)
+        response, usage, extra_trace = self._converse(messages, self.tools() + self._manual_tools(), execute_action)
         llm_latency_ms = (time.time() - t_llm) * 1000.0
         self.total_prompt_tokens += usage["prompt_tokens"]
         self.total_completion_tokens += usage["completion_tokens"]
@@ -188,11 +206,13 @@ class LLMAgentBase(BaseAgent):
         self._flush_pending(observation)
         t_start = time.time()
         messages: list[BaseMessage] = [
-            SystemMessage(content=self.probe_system_prompt()),
-            HumanMessage(content=build_probe_message(self.probe_memory_context(question), observation, question)),
+            SystemMessage(content=self.probe_system_prompt() + self._manual_note()),
+            HumanMessage(content=build_probe_message(self.probe_memory_context(question), observation, question,
+                                                     self._manual_every_turn())),
         ]
         self.probe_calls += 1
-        response, usage, extra_trace = self._converse(messages, self.probe_tools(), answer_question)
+        response, usage, extra_trace = self._converse(messages, self.probe_tools() + self._manual_tools(),
+                                                      answer_question)
         latency_ms = (time.time() - t_start) * 1000.0
         self.probe_prompt_tokens += usage["prompt_tokens"]
         self.probe_completion_tokens += usage["completion_tokens"]
@@ -212,6 +232,27 @@ class LLMAgentBase(BaseAgent):
             **extra_trace,
         }
         return answer
+
+    # ------------------------------------------------------------------ manual de la colonia
+
+    def _manual_tools(self) -> list[BaseTool]:
+        """`read_manual`, si el mundo trae un manual que se puede releer (igual para todos los agentes)."""
+        return [read_manual] if self._manual and self._manual.get("consult") else []
+
+    def _manual_note(self) -> str:
+        return MANUAL_NOTE if self._manual_tools() else ""
+
+    def _manual_every_turn(self) -> str | None:
+        return self._manual["text"] if self._manual and self._manual.get("show") == "every_turn" else None
+
+    def manual_text(self) -> str:
+        return self._manual["text"] if self._manual else "There is no manual in this colony."
+
+    def count_manual_read(self, probing: bool) -> None:
+        if probing:
+            self.probe_manual_reads += 1
+        else:
+            self.manual_reads += 1
 
     def _mission(self, infos: dict[str, Any]) -> str | None:
         """En la colonia la misión va una vez por turno (fuera de las observaciones, que la memoria guarda); en
@@ -235,7 +276,30 @@ class LLMAgentBase(BaseAgent):
         una memoria que el LLM consulta con herramientas lo sobrescribe con un bucle.
         """
         response, usage = self._invoke(messages, tools)
-        return response, usage, {}
+        if not any(call["name"] == read_manual.name for call in response.tool_calls) \
+                or self._find_tool_call(response, final_tool.name) is not None:
+            return response, usage, {}
+        # Pidió releer el manual: se lo entrega y vuelve a preguntar, ahora solo con la herramienta final
+        probing = final_tool.name != execute_action.name
+        visible = re.sub(r"<think>.*?</think>", "", str(response.content), flags=re.DOTALL).strip()
+        conversation = [*messages, AIMessage(content=visible, tool_calls=response.tool_calls)]
+        for call in response.tool_calls:
+            if call["name"] == read_manual.name:
+                self.count_manual_read(probing)
+                result = self.manual_text()
+            else:
+                result = f"ERROR: The tool '{call['name']}' is not available now."
+            conversation.append(ToolMessage(content=result, tool_call_id=call["id"] or call["name"]))
+        final, more = self._invoke(conversation, [final_tool])
+        total = {"prompt_tokens": usage["prompt_tokens"] + more["prompt_tokens"],
+                 "completion_tokens": usage["completion_tokens"] + more["completion_tokens"],
+                 "tokens_estimated": usage["tokens_estimated"] or more["tokens_estimated"]}
+        extra: dict[str, Any] = {"rounds": 2, "manual_read": True}
+        # El razonamiento de las dos rondas, en orden (la traza solo guarda cuánto pensó)
+        thoughts = [r.additional_kwargs.get("reasoning") or self.extract_reasoning(str(r.content)) for r in (response, final)]
+        if any(thoughts):
+            extra["reasoning"] = "\n\n".join(t for t in thoughts if t)
+        return final, total, extra
 
     def tools(self) -> list[BaseTool]:
         """Herramientas que se le ofrecen al LLM; el ABM agregará las suyas."""
@@ -319,6 +383,8 @@ class LLMAgentBase(BaseAgent):
             "probe_completion_tokens": self.probe_completion_tokens,
             "probe_latency_ms": round(self.probe_latency_ms, 1),
             "probe_calls": self.probe_calls,
+            "manual_reads": self.manual_reads,
+            "probe_manual_reads": self.probe_manual_reads,
             "estimated_cost_usd": self.estimated_cost_usd(),
             **self.extra_metrics(),
             "status": "online",

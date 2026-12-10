@@ -158,7 +158,9 @@ class ColonyViz(mesa.Model):
     def _remember(self, observation: str, infos: dict[str, Any]) -> None:
         self.observations.append((self.env.model.tick, observation))
         commands = {"admissible_commands": infos["admissible_commands"], "command_notes": infos["command_notes"]}
-        self.turn_message = build_turn_message("", observation, "admissible", commands, infos["objective"])
+        manual = infos.get("manual") or {}
+        self.turn_message = build_turn_message("", observation, "admissible", commands, infos["objective"],
+                                               manual.get("text") if manual.get("show") == "every_turn" else None)
         if self.env.done:
             self.result = {"status": self.env.status, "steps": len(self.decisions)}
 

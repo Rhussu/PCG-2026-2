@@ -25,6 +25,8 @@ from typing import Any
 import networkx as nx
 
 from colony.config import ares_levels, ares_world, build_world, load_world
+from colony.manual import build_manual
+from colony.manual import settings as manual_settings
 from colony.missions import PART, RECHARGE_TICKS, Mission, get_mission
 from colony.text import render_observation
 from colony.world import ColonyModel, WorldSpec, format_clock
@@ -86,6 +88,9 @@ class ColonyEnv:
         self.mission_id, self.level = config["mission"]["type"], int(config.get("level", self.level))
         self.mission = get_mission(self.mission_id)
         self.spec = build_world(config, self.seed)
+        manual = manual_settings(config)
+        self.manual: dict[str, Any] | None = None if manual is None else {
+            **manual, "text": build_manual(self.spec, manual["contents"])}
         self.model = ColonyModel(self.spec, seed=self.seed)
         self.horizon = int(self.horizon_override or self.spec.horizon)
         self.objective = self.mission.objective(self.spec, self.horizon)
@@ -102,7 +107,12 @@ class ColonyEnv:
                    "horizon": self.horizon, "rules": self.spec.rules_dict()})
         self._record_tick()
         feedback = "The mission starts."
-        return self._observe(feedback), self._infos(feedback, valid=True, ticks=0)
+        observation = self._observe(feedback)
+        if self.manual is not None and self.manual["show"] == "first_turn":
+            # El manual se entrega al llegar: va en la primera observación (cada memoria lo guarda a su manera)
+            reread = " You can reread it at any time with read_manual." if self.manual["consult"] else ""
+            observation = f"{self.manual['text']}\n(This manual was handed to you on arrival.{reread})\n\n{observation}"
+        return observation, self._infos(feedback, valid=True, ticks=0)
 
     def step(self, command: str) -> tuple[str, float, bool, dict[str, Any]]:
         if self.model is None:
@@ -169,6 +179,7 @@ class ColonyEnv:
         """
         assert self.spec is not None
         rules = self.spec.rules()
+        rules["known_map"] = bool(self.manual and "map" in self.manual["contents"])  # El manual trae el mapa
         rules["focus"] = {
             "robots": [self.target] if "give" in self.mission.actions else [],
             "modules": [m.mid for m in self.spec.modules] if "recharge" in self.mission.actions else [],
@@ -412,6 +423,7 @@ class ColonyEnv:
             "admissible_commands": [] if self.done else self.admissible_commands(),
             "command_notes": {} if self.done else self.command_notes(),
             "objective": self.objective,
+            "manual": None if self.manual is None else {k: self.manual[k] for k in ("text", "show", "consult")},
             "perception": self._perception,
             "feedback": feedback,
             "valid": valid,

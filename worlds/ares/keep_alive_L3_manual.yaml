@@ -1,0 +1,10 @@
+# keep_alive L3 con manual: el mismo mundo, pero al llegar le entregan al robot el manual de la colonia (el mapa,
+# las rutinas de los robots, cómo se gastan y recargan las reservas y el día y la noche). Trae solo
+# reglas: dónde está cada robot y cuánto le queda a cada reserva hay que observarlo. Sirve para comparar memorias que
+# parten sabiendo las mismas reglas.
+extends: keep_alive_L3.yaml
+
+manual:
+  contents: [map, robots, reserves, storms]   # Qué trae
+  show: first_turn                            # first_turn | every_turn | never
+  consult: true                               # Herramienta read_manual para releerlo cuando quiera

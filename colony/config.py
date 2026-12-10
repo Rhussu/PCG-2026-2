@@ -218,6 +218,8 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
 
     for sid, storm in (config.get("storms") or {}).items():
         _check_storm(sid, storm, sectors, errors)
+    from colony.manual import validate as validate_manual
+    validate_manual(config.get("manual"), errors)
 
     player = config.get("player") or {}
     if player.get("start") not in sectors:

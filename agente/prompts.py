@@ -73,7 +73,7 @@ def build_system_prompt(mode: str, environment: str = "textworld") -> str:
 
 
 def build_turn_message(memory_context: str, observation: str, mode: str, infos: dict[str, Any],
-                       mission: str | None = None) -> str:
+                       mission: str | None = None, manual: str | None = None) -> str:
     """Arma el mensaje del turno: memoria, misión (solo en la colonia; en TextWorld recordarla es parte de lo que se
     mide), observación actual y comandos válidos o guía de comandos.
     """
@@ -89,9 +89,11 @@ def build_turn_message(memory_context: str, observation: str, mode: str, infos: 
             f"COMMAND GUIDE:\nVerbs: {', '.join(infos['verbs'])}\nTemplates:\n{templates_str}"
         )
     mission_section = f"MISSION:\n{mission}\n\n" if mission else ""
+    manual_section = f"{manual}\n\n" if manual else ""  # El manual en cada turno (manual.show: every_turn)
     return (
         f"MEMORY:\n{memory_context or EMPTY_MEMORY}\n\n"
         f"{mission_section}"
+        f"{manual_section}"
         f"CURRENT OBSERVATION:\n{observation}\n\n"
         f"{commands_section}\n\n"
         "What is your next action?"
@@ -146,10 +148,12 @@ def build_abm_prompt(base_prompt: str, block: str, max_tool_rounds: int) -> str:
     return base_prompt + block.format(memory_rounds=max(0, max_tool_rounds - 1))
 
 
-def build_probe_message(memory_context: str, observation: str, question: str) -> str:
-    """Arma el mensaje de un sondeo: memoria, observación actual y la pregunta."""
+def build_probe_message(memory_context: str, observation: str, question: str, manual: str | None = None) -> str:
+    """Arma el mensaje de un sondeo: memoria, (el manual, si va en cada turno), observación actual y la pregunta."""
+    manual_section = f"{manual}\n\n" if manual else ""
     return (
         f"MEMORY:\n{memory_context or EMPTY_MEMORY}\n\n"
+        f"{manual_section}"
         f"CURRENT OBSERVATION:\n{observation}\n\n"
         f"QUESTION:\n{question}"
     )
