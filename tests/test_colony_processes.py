@@ -132,7 +132,9 @@ def test_level_2_turns_the_night_on_and_the_agent_sees_a_robot_resting():
     from colony.env import ColonyEnv
     from sim.belief import SimBelief
 
-    env = ColonyEnv("2K", 0)
+    from tests.test_colony_manual import ARES_MANUAL
+
+    env = ColonyEnv("2K", 0, world=ARES_MANUAL)
     env.reset()
     assert any(m.supply.consume.varies for m in env.model.modules.values())
     assert "% per hour at night" in env.manual["text"]

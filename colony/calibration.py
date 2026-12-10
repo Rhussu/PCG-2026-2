@@ -516,13 +516,19 @@ def _no_memory(env, infos, state, rid: str) -> Where | None:
 
 
 def _sweep(env, infos, state, rid: str) -> str:
-    """Recorre todos los sectores en un orden fijo hasta encontrarlo."""
+    """Recorre todos los sectores en un orden fijo hasta encontrarlo. Solo apunta a los que tiene un camino conocido:
+    sin el mapa, salta los que aún no alcanza, y cada sector visitado le abre sus vecinos.
+    """
     order = sorted(env.model.graph.nodes)
     here = env.model.player.sector
+    known = env.nav_graph()
     i = state.get("sweep", 0)
-    if order[i % len(order)] == here:
+    for _ in range(len(order)):
+        target = order[i % len(order)]
+        if target != here and target in known and (here is None or nx.has_path(known, here, target)):
+            break
         i += 1
-        state["sweep"] = i
+    state["sweep"] = i
     return heading(env, state, order[i % len(order)])
 
 

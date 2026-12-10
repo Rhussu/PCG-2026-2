@@ -224,9 +224,9 @@ def test_in_a_sector_the_only_moves_are_the_roads_to_its_neighbors():
     _, infos = env.reset()
     assert {c for c in infos["admissible_commands"] if c.startswith("go to ")} == {
         "go to road to greenhouse", "go to road to workshop", "go to road to charging station"}
-    notes = infos["command_notes"]  # El manual trae el mapa: nada está "unexplored"
-    assert notes["go to road to greenhouse"] == "1 h onto the road, then 1 h to arrive"
-    assert notes["go to road to charging station"] == "1 h onto the road, then 2 h to arrive, airlock"
+    notes = infos["command_notes"]  # Ares no trae manual: lo que no ha visitado está "unexplored"
+    assert notes["go to road to greenhouse"] == "1 h onto the road, then 1 h to arrive, unexplored"
+    assert notes["go to road to charging station"] == "1 h onto the road, then 2 h to arrive, airlock, unexplored"
     # Sin viajes largos ni bajar de un camino en el que no se está
     for command in ["go to antenna", "go to greenhouse", "go to road to antenna", "go to road to habitat"]:
         assert not env.step(command)[3]["valid"], command
@@ -245,7 +245,7 @@ def test_on_the_road_you_get_off_at_either_end():
     assert "LOCATION: on the road between the habitat and the greenhouse." in obs
     assert "WAYS OFF THE ROAD: greenhouse (1 h), habitat (1 h)." in obs
     assert infos["admissible_commands"] == ["go to greenhouse", "go to habitat", WAIT_COMMAND]
-    assert infos["command_notes"]["go to greenhouse"] == "1 h"
+    assert infos["command_notes"]["go to greenhouse"] == "1 h, unexplored"
     assert not env.step("recharge habitat")[3]["valid"]
     assert not env.step("go to road to solar plant")[3]["valid"]
     # De vuelta al hábitat: el invernadero sigue sin visitar

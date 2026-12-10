@@ -128,7 +128,7 @@ def test_agent_queries_the_simulation_and_then_acts():
     system, human = agent._llm.received[0]
     assert "COLONY ESTIMATE" in human.content and "Rover M2" in human.content
     assert "predict" in system.content and "Mars colony" in system.content
-    assert agent._llm.offered == [{"execute_action", "predict", "next_visit", "read_manual"}] * 2
+    assert agent._llm.offered == [{"execute_action", "predict", "next_visit"}] * 2  # Ares no trae manual
     trace = episode.transcript[1]["trace"]
     assert trace["command"] == "wait 3" and trace["rounds"] == 2
     assert trace["abm_calls"][0]["tool"] == "predict" and trace["abm_calls"][0]["status"] == "query"
@@ -223,7 +223,9 @@ def test_bound_for_a_robot_never_seen_holds_for_its_true_phase():
 
 
 def test_never_seen_reserve_gets_what_the_rules_guarantee():
-    env = ColonyEnv("1K", 0)
+    from tests.test_colony_manual import ARES_MANUAL
+
+    env = ColonyEnv("1K", 0, world=ARES_MANUAL)
     _, infos = env.reset()
     belief = SimBelief(env.oracle_rules())
     belief.ingest(infos["perception"])
@@ -282,7 +284,7 @@ def test_episode_feeds_each_perception_to_the_memory():
     assert agent.belief.module_seen["greenhouse"][0] == episode.transcript[-1]["tick"] == 5
     assert env.model.tick == env.horizon and episode.result()["status"] == "max_steps"
     assert [e["in_admissible"] for e in episode.transcript if e["role"] == "user"] == [True] * 3
-    assert agent._llm.offered == [{"execute_action", "read_manual"}] * 3
+    assert agent._llm.offered == [{"execute_action"}] * 3  # Ares no trae manual: no hay read_manual
     assert "COLONY RECORD" in agent._llm.received[0][1].content
     assert "predict" not in agent._llm.received[0][0].content
 
@@ -310,7 +312,9 @@ def test_probes_are_marked_discriminative_when_the_last_seen_answer_is_wrong():
 
 
 def test_time_budget_names_the_reserve_that_runs_out_first():
-    env = ColonyEnv("1K", 0)
+    from tests.test_colony_manual import ARES_MANUAL
+
+    env = ColonyEnv("1K", 0, world=ARES_MANUAL)
     _, infos = env.reset()
     belief = SimBelief(env.oracle_rules())
     belief.ingest(infos["perception"])

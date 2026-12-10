@@ -13,6 +13,7 @@ from colony.episode import ColonyEpisode
 from colony.manual import build_manual
 from tests.test_sim_oracle import OFFLINE, FakeToolModel, calls
 
+ARES_MANUAL = Path(__file__).parent / "fixtures" / "ares_manual.yaml"  # Ares con el manual completo
 
 
 def test_the_manual_has_the_rules_but_never_the_state():
@@ -30,9 +31,17 @@ def test_the_manual_has_the_rules_but_never_the_state():
     assert "MAP" not in build_manual(spec, ["robots"]) and "RESERVES" not in build_manual(spec, ["robots"])
 
 
-def test_every_ares_level_hands_over_the_manual_with_the_map():
+def test_ares_has_no_manual_by_default_and_the_agent_discovers_everything():
     for level in ("1K", "1I", "2K", "2I", "3", "4"):
         env = ColonyEnv(level, 1)
+        obs, infos = env.reset()
+        assert "COLONY MANUAL" not in obs and infos["manual"] is None and not env.map_known, level
+        assert "unexplored" in " ".join(infos["command_notes"].values()), level
+
+
+def test_with_the_manual_every_level_hands_over_the_map():
+    for level in ("1K", "1I", "2K", "2I", "3", "4"):
+        env = ColonyEnv(level, 1, world=ARES_MANUAL)
         obs, infos = env.reset()
         assert obs.startswith("COLONY MANUAL") and env.map_known and env.oracle_rules()["known_map"], level
         # Sabe lo que existe (todos los pasillos), pero no el estado: nada "unexplored" en la lista
@@ -50,7 +59,7 @@ def test_worlds_without_manual_discover_the_map(tmp_path):
 
 
 def test_first_turn_puts_it_in_the_first_observation_only():
-    env = ColonyEnv("1K", seed=1)
+    env = ColonyEnv("1K", seed=1, world=ARES_MANUAL)
     obs, infos = env.reset()
     assert obs.startswith("COLONY MANUAL (Colonia Ares)") and "reread it at any time with read_manual" in obs
     assert infos["manual"]["show"] == "first_turn" and infos["manual"]["consult"]
@@ -66,7 +75,7 @@ def classic(*responses):
 
 def test_any_agent_can_reread_the_manual_and_then_act():
     agent = classic(calls(("read_manual", {})), calls(("execute_action", {"command": "wait 2"})))
-    env = ColonyEnv("1K", seed=1)
+    env = ColonyEnv("1K", seed=1, world=ARES_MANUAL)
     episode = ColonyEpisode(agent, env, max_steps=1)
     episode.run()
     assert episode.transcript[-1]["tick"] == 2 and agent.manual_reads == 1
@@ -81,7 +90,7 @@ def test_the_simulation_agent_reads_it_in_its_rounds_and_it_is_not_a_query():
     agent = SimOracleAgent(AgentConfig(**{**OFFLINE.__dict__, "sim_max_tool_rounds": 3}))
     agent._llm = FakeToolModel(responses=[calls(("read_manual", {})), calls(("execute_action", {"command": "wait 1"}))],
                                received=[], offered=[])
-    env = ColonyEnv("4", seed=8)
+    env = ColonyEnv("4", seed=8, world=ARES_MANUAL)
     ColonyEpisode(agent, env, max_steps=1).run()
     assert agent.manual_reads == 1 and agent.sim_queries == 0
     # Con el mapa en el manual, la memoria ya conoce todos los pasillos
@@ -93,7 +102,7 @@ def test_the_snapshot_gets_a_round_to_read_it_too():
     agent = SimSnapshotAgent(OFFLINE)
     agent._llm = FakeToolModel(responses=[calls(("read_manual", {})), calls(("execute_action", {"command": "wait 1"}))],
                                received=[], offered=[])
-    env = ColonyEnv("4", seed=8)
+    env = ColonyEnv("4", seed=8, world=ARES_MANUAL)
     episode = ColonyEpisode(agent, env, max_steps=1)
     episode.run()
     assert agent.manual_reads == 1 and episode.transcript[-1]["tick"] == 1

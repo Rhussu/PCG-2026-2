@@ -136,10 +136,15 @@ player:
 # reglas (el mapa con sus esclusas, las rutinas de los robots, cómo se gasta y se recarga cada reserva, las
 # tormentas, el día y la noche), nunca el estado: dónde está cada robot ahora o cuánto le queda a cada reserva hay
 # que ir a verlo. Así todas las memorias parten sabiendo lo mismo y la comparación mide cómo siguen el estado.
-manual:
-  contents: [map, robots, reserves, storms]   # Qué trae
-  show: first_turn                            # first_turn | every_turn | never
-  consult: true                               # Herramienta read_manual para releerlo cuando quiera
+#
+# Por defecto Ares no trae manual (decisión del usuario, 10-dic): el agente descubre todo por sí mismo (el mapa y sus
+# pasillos al recorrerlos, las rutinas, las reservas y las tormentas al verlas). Para entregarlo, cambia `false` por
+# el bloque de abajo (o quita de `contents` lo que no quieras darle):
+#   manual:
+#     contents: [map, robots, reserves, storms]   # Qué trae
+#     show: first_turn                            # first_turn | every_turn | never
+#     consult: true                               # Herramienta read_manual para releerlo cuando quiera
+manual: false
 
 # ---------------------------------------------------------------------- niveles
 

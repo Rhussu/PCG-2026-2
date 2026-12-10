@@ -1,0 +1,8 @@
+# Colonia Ares con el manual completo (mapa, rutinas, reservas y tormentas), para los tests que lo necesitan.
+# Ares no trae manual por defecto (decisión del usuario, 10-dic).
+extends: ../../worlds/ares.yaml
+
+manual:
+  contents: [map, robots, reserves, storms]
+  show: first_turn
+  consult: true
