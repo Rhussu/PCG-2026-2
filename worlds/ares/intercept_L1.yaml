@@ -1,0 +1,4 @@
+# Interceptar al rover M2, nivel 1: como el 0, pero cruzar una esclusa cuesta una hora más.
+extends: intercept_L0.yaml
+level: 1
+airlocks: true

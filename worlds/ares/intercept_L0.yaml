@@ -1,0 +1,21 @@
+# Interceptar al rover M2, nivel 0: colonia quieta (control). Robots estacionados, reservas que no se gastan, sin
+# esclusas ni día y noche.
+extends: base.yaml
+level: 0
+airlocks: false
+robot_mode: parked
+
+reserve_rules:
+  use: [greenhouse, habitat, antenna]
+  start: {random: [60, 100]}
+  drain: 0
+  charge_hours: null
+
+player:
+  carrying: [spare part]
+
+mission:
+  type: intercept
+  target: M2
+  item: spare part
+  horizon: 48

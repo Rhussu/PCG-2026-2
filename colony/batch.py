@@ -34,6 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seeds", default="0-9")
     parser.add_argument("-m", "--mission", default="keep_alive")
     parser.add_argument("-l", "--level", type=int, default=3)
+    parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml); reemplaza a --mission y --level.")
     parser.add_argument("--llm", help="Perfil de LLM de llm_profiles.json.")
     parser.add_argument("--model", help="Modelo, si es distinto del que trae el perfil.")
     parser.add_argument("--max-steps", type=int, default=150)  # Paso a paso: ~60 en L3
@@ -61,7 +62,8 @@ def new_batch(args: argparse.Namespace) -> tuple[Path, dict[str, Any]]:
     manifest = {
         "batch_id": batch_id,
         "created_at": datetime.now().isoformat(timespec="seconds"),
-        "settings": {**DEFAULTS, "mission": args.mission, "level": args.level, "max_steps": args.max_steps,
+        "settings": {**DEFAULTS, "mission": args.mission, "level": args.level, "world": args.world,
+                     "max_steps": args.max_steps,
                      "probe_every": args.probe_every, "horizon": args.horizon},
         "agent_config": agent_config,
         "agents": agents,
@@ -141,7 +143,8 @@ def summarize(out_dir: Path) -> dict[str, Any]:
 
 
 def print_summary(summary: dict[str, Any]) -> None:
-    print(f"[lote] {summary['settings']['mission']} L{summary['settings']['level']} · {summary['runs_by_status']}")
+    where = summary["settings"].get("world") or f"{summary['settings']['mission']} L{summary['settings']['level']}"
+    print(f"[lote] {where} · {summary['runs_by_status']}")
     for agent, stats in summary["agents"].items():
         def mean(metric: str) -> str:
             s = stats.get(metric)

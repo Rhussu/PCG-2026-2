@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from colony.world import SECTORS
-
 
 def describe_robot(robot: dict[str, Any]) -> str:
     activity = robot["activity"]
@@ -33,7 +31,7 @@ def _location_lines(perception: dict[str, Any]) -> list[str]:
     exits = ", ".join(
         f"{e['sector']} ({e['ticks']} h{', airlock' if e['airlock'] else ''})" for e in perception["exits"]
     )
-    return [f"LOCATION: {sector}, {SECTORS[sector].description}.", f"EXITS: {exits}."]
+    return [f"LOCATION: {sector}, {perception['description']}.", f"EXITS: {exits}."]
 
 
 def render_observation(perception: dict[str, Any], objective: str, feedback: str) -> str:

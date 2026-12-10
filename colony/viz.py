@@ -1,6 +1,7 @@
 """Visualización de la Colonia Ares con SolaraViz: la demo del entorno.
 
     solara run colony/viz.py                                    # en vivo: keep_alive L3, el robot lo manejas tú
+    COLONY_WORLD=worlds/mi_colonia.yaml solara run colony/viz.py  # en vivo, un mundo escrito en un archivo
     COLONY_RUN=test_results/colony_<id> solara run colony/viz.py  # replay de una partida grabada
 
 Por SSH: `ssh -L 8765:localhost:8765 <usuario>@magi.inf.udec.cl` y abrir http://localhost:8765.
@@ -43,7 +44,7 @@ from colony.env import MAX_WAIT, ColonyEnv  # noqa: E402
 from colony.missions import MISSIONS  # noqa: E402
 from colony.viz_map import (  # noqa: E402
     ACTION_COLORS, Knowledge, action_kind, knowledge_from, render_map, render_timeline)
-from colony.world import SECTORS  # noqa: E402
+from colony.viz_map import Layout as MapLayout  # noqa: E402  (no `Layout`: Solara lo tomaría como diseño de página)
 
 _mesa_initial_layout = _mesa_solara_viz.make_initial_grid_layout
 
@@ -89,7 +90,7 @@ class ColonyViz(mesa.Model):
     """
 
     def __init__(self, source: str = "live", run_dir: str = "", mission: str = "keep_alive", level: str = "3",
-                 seed: int = 0, policy: str = "manual", rng=None) -> None:
+                 seed: int = 0, policy: str = "manual", world: str = "", rng=None) -> None:
         super().__init__(rng=rng)
         self.source = source if source in ("live", "replay") else "live"
         self.error: str | None = None
@@ -110,11 +111,12 @@ class ColonyViz(mesa.Model):
             else:
                 self._load_replay(header, session)
                 return
-        self._start_live(mission, int(level), int(seed))
+        self._start_live(mission, int(level), int(seed), world.strip())
 
     def _load_replay(self, header: dict[str, Any], session: dict[str, Any] | None) -> None:
         rules = header["rules"]
         self.title = f"{header['mission']} · nivel {header['level']} · semilla {header['seed']} · replay"
+        self.layout = MapLayout.from_rules(rules)
         self.agent_name = (session or {}).get("agent", {}).get("agent_type", "?")
         self.objective = (session or {}).get("environment", {}).get("objective", "")
         self.horizon = header["horizon"]
@@ -128,18 +130,21 @@ class ColonyViz(mesa.Model):
                        "modules": {mid: m["label"] for mid, m in rules["modules"].items()}}
         self.start_hour = self.frames[0]["hour"]
 
-    def _start_live(self, mission: str, level: int, seed: int) -> None:
-        self.env = ColonyEnv(mission, level, seed)
+    def _start_live(self, mission: str, level: int, seed: int, world: str = "") -> None:
         try:
+            self.env = ColonyEnv(mission, level, seed, world=world or None)
             obs, infos = self.env.reset()
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             self.error = f"{exc} Se abre keep_alive nivel 3."
-            mission, level = "keep_alive", 3
-            self.env = ColonyEnv(mission, level, seed)
+            world = ""
+            self.env = ColonyEnv("keep_alive", 3, seed)
             obs, infos = self.env.reset()
         model = self.env.model
+        mission, level = self.env.mission_id, self.env.level
         self.frames = self.env.truth
-        self.title = f"{mission} · nivel {level} · semilla {seed}"
+        name = f"{self.env.spec.name} · " if world and self.env.spec.name else ""
+        self.title = f"{name}{mission} · nivel {level} · semilla {seed}"
+        self.layout = MapLayout.from_spec(self.env.spec)
         self.agent_name = {"manual": "tú (manual)", "idle": "idle", "random": "random"}[self.policy]
         self.objective = self.env.objective
         self.horizon = self.env.horizon
@@ -175,7 +180,7 @@ class ColonyViz(mesa.Model):
         return f"sol {1 + absolute // 24} · {absolute % 24:02d}:00"
 
     def knowledge(self) -> Knowledge:
-        return knowledge_from(self.frames, self.index)
+        return knowledge_from(self.frames, self.index, self.layout)
 
     def past_decisions(self) -> list[dict[str, Any]]:
         return [d for d in self.decisions if d["tick"] <= self.tick]
@@ -266,7 +271,7 @@ def robot_status(model: ColonyViz) -> str:
         f"- 📍 **Dónde:** {_where(model)}.",
         f"- 👀 **Ves aquí:** {_seen_here(model)}.",
         f"- 🎒 **Llevas:** {', '.join(carrying) if carrying else 'nada'}.",
-        f"- 🗺️ **Conoce** {len(known.sectors)} de {len(SECTORS)} sectores ({len(known.visited)} explorados) y vio "
+        f"- 🗺️ **Conoce** {len(known.sectors)} de {len(model.layout.sectors)} sectores ({len(known.visited)} explorados) y vio "
         f"{len(known.modules)} de {len(model.frame['modules'])} reservas.",
     ]
     if model.result and (model.source == "live" or model.index == len(model.frames) - 1):
@@ -303,7 +308,7 @@ def ColonyMap(model: ColonyViz):
     decision = model.current_decision()
     estimate = (decision or {}).get("estimate") if decision and decision["tick"] == model.tick else None
     svg = render_map(model.frame, model.knowledge(), model.costs, model.airlocks, model.labels, estimate,
-                     model.title)
+                     model.title, model.layout)
     solara.HTML(tag="div", unsafe_innerHTML=svg, style={"width": "100%"})
 
 
@@ -421,6 +426,8 @@ MODEL_PARAMS = {
     "run_dir": {"type": "InputText", "value": os.getenv("COLONY_RUN", ""), "label": "Carpeta de la partida (replay)"},
     "mission": {"type": "Select", "value": "keep_alive", "values": sorted(MISSIONS), "label": "Misión (en vivo)"},
     "level": {"type": "Select", "value": "3", "values": ["0", "1", "2", "3"], "label": "Nivel (en vivo; 3 solo keep_alive)"},
+    "world": {"type": "InputText", "value": os.getenv("COLONY_WORLD", ""),
+              "label": "Archivo de mundo (en vivo; vacío = Colonia Ares)"},
     "seed": {"type": "SliderInt", "value": 0, "min": 0, "max": 99, "step": 1, "label": "Semilla (en vivo)"},
     "policy": {"type": "Select", "value": "manual", "values": list(POLICIES), "label": "Robot (en vivo)"},
 }
@@ -432,7 +439,7 @@ def make_page():
         initial,
         components=[(ColonyMap, 0), (RobotPanel, 0), (ClockPanel, 0), (LevelsPlot, 0)],
         model_params=MODEL_PARAMS,
-        name="Colonia Ares",
+        name=(initial.env.spec.name if initial.env is not None and initial.env.spec.name else "Colonia Ares"),
         play_interval=400,
     )
 

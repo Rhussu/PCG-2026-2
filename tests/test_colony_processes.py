@@ -2,14 +2,14 @@ import random
 
 import pytest
 
-from colony.missions import ROUTINES
+from colony.config import ares_world, build_world, load_world
 from colony.processes import Consume, Cycle, DayNight, Stop, Supply, Timer
-from colony.world import build_graph
 
 
 def routes():
-    graph = build_graph(airlocks=True)
-    return {rid: Cycle.route(graph, stops) for rid, (_, _, stops) in ROUTINES.items()}
+    """Las rutinas de los robots de Colonia Ares (nivel 2: con esclusas y robots en movimiento)."""
+    spec = build_world(load_world(ares_world("keep_alive", 2)), seed=0)
+    return {robot.rid: robot.cycle for robot in spec.robots}
 
 
 def test_cycle_advance_composes():

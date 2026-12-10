@@ -344,8 +344,9 @@ POLICY_FUNCS: dict[str, Policy] = {
 
 # ---------------------------------------------------------------------- correr y resumir
 
-def play(mission: str, level: int, seed: int, policy: Policy, max_steps: int = 200) -> dict[str, Any]:
-    env = ColonyEnv(mission, level, seed)
+def play(mission: str, level: int, seed: int, policy: Policy, max_steps: int = 200,
+         world: str | None = None) -> dict[str, Any]:
+    env = ColonyEnv(mission, level, seed, world=world)
     _, infos = env.reset()
     state: dict[str, Any] = {}
     steps = 0
@@ -355,10 +356,10 @@ def play(mission: str, level: int, seed: int, policy: Policy, max_steps: int = 2
     return {"status": env.status or "max_steps", "ticks": env.model.tick, "steps": steps, "horizon": env.horizon}
 
 
-def calibrate(mission: str, level: int, seeds, policies=POLICIES) -> dict[str, dict[str, Any]]:
+def calibrate(mission: str, level: int, seeds, policies=POLICIES, world: str | None = None) -> dict[str, dict[str, Any]]:
     results: dict[str, dict[str, Any]] = {}
     for name in policies:
-        games = [play(mission, level, seed, POLICY_FUNCS[name]) for seed in seeds]
+        games = [play(mission, level, seed, POLICY_FUNCS[name], world=world) for seed in seeds]
         status = Counter(g["status"] for g in games)
         results[name] = {
             "games": len(games),
@@ -385,13 +386,18 @@ def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="main.py colony-calibrate",
                                      description="Victorias de políticas fijas en una misión (sin LLM).")
     parser.add_argument("-m", "--mission", default="keep_alive")
-    parser.add_argument("-l", "--level", type=int, required=True)
+    parser.add_argument("-l", "--level", type=int)
+    parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml); reemplaza a --mission y --level.")
     parser.add_argument("--seeds", default="0-99")
     parser.add_argument("--policies", default=",".join(POLICIES))
     args = parser.parse_args(argv)
     seeds = parse_seeds(args.seeds)
-    results = calibrate(args.mission, args.level, seeds, [p.strip() for p in args.policies.split(",")])
-    print(f"[calibración] {args.mission} L{args.level} · {len(seeds)} semillas")
+    if args.level is None and not args.world:
+        parser.error("falta --level (o --world)")
+    results = calibrate(args.mission, args.level or 0, seeds, [p.strip() for p in args.policies.split(",")],
+                        world=args.world)
+    where = args.world or f"{args.mission} L{args.level}"
+    print(f"[calibración] {where} · {len(seeds)} semillas")
     for name, r in results.items():
         print(f"  {name:15s} victorias {r['win_rate']:6.1%}  ticks {r['mean_ticks']:5.1f}  "
               f"decisiones {r['mean_steps']:5.1f}  {r['status']}")

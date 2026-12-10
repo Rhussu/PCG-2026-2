@@ -3,6 +3,7 @@
     python main.py colony -m intercept -l 2 -s 7 -a random --probe-every 5
     python main.py colony -c test_configs/colony/oracle.json -m keep_alive -l 1
     python main.py colony -c test_configs/colony/oracle.json --llm ollama --model qwen3:8b
+    python main.py colony --world worlds/mi_colonia.yaml -s 3 -a random    # un mundo escrito en un archivo
 
 Deja `test_results/colony_<id>/` con `session.json` (transcript, trazas, sondeos y métricas) y `truth.jsonl`
 (estado verdadero en cada tick; lo usa el replay de la visualización).
@@ -24,7 +25,8 @@ from colony.episode import ColonyEpisode
 from colony.missions import MISSIONS
 from colony.probes import summarize_probes
 
-DEFAULTS = {"mission": "intercept", "level": 2, "seed": 0, "max_steps": 150, "probe_every": 0, "horizon": None}
+DEFAULTS = {"mission": "intercept", "level": 2, "seed": 0, "max_steps": 150, "probe_every": 0, "horizon": None,
+            "world": None}
 RESULTS_DIR = Path("test_results")
 
 
@@ -37,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-c", "--config", help="JSON con agent_type, agent_config y colony (opcional).")
     parser.add_argument("-m", "--mission", choices=sorted(MISSIONS))
     parser.add_argument("-l", "--level", type=int)
+    parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml); la misión y el nivel salen de él.")
     parser.add_argument("-s", "--seed", type=int)
     parser.add_argument("-a", "--agent", help="random o sim_oracle (sobrescribe agent_type).")
     parser.add_argument("--llm", help="Perfil de LLM de llm_profiles.json (ver 'main.py llm').")
@@ -84,8 +87,9 @@ def session_data(session_id: str, status: str, settings: dict[str, Any], env: Co
         "updated_at": datetime.now().isoformat(timespec="seconds"),
         "environment": {
             "name": "colony",
-            "mission": settings["mission"],
-            "level": settings["level"],
+            "world": settings.get("world"),
+            "mission": getattr(env, "mission_id", settings["mission"]),
+            "level": getattr(env, "level", settings["level"]),
             "seed": settings["seed"],
             "horizon": getattr(env, "horizon", None),
             "max_steps": settings["max_steps"],
@@ -119,7 +123,7 @@ def play_one(settings: dict[str, Any], agent_type: str, agent_config: dict[str, 
     out_dir.mkdir(parents=True, exist_ok=True)
     session_path = out_dir / "session.json"
     env = ColonyEnv(settings["mission"], settings["level"], settings["seed"], horizon=settings["horizon"],
-                    truth_log=out_dir / "truth.jsonl")
+                    truth_log=out_dir / "truth.jsonl", world=settings.get("world"))
     episode = ColonyEpisode(agent, env, settings["max_steps"], probe_every=settings["probe_every"],
                             probe_seed=settings["seed"])
     effective = config.to_dict() if hasattr(agent, "config") else {}
@@ -167,7 +171,8 @@ def run(argv: list[str]) -> int:
             signal.signal(sig, _cancel)
 
     llm = f" · {config.llm_model} ({config.llm_profile})" if agent_type != "random" else ""
-    print(f"[colony] {settings['mission']} L{settings['level']} seed {settings['seed']} · agente {agent_type}"
+    where = settings["world"] or f"{settings['mission']} L{settings['level']}"
+    print(f"[colony] {where} seed {settings['seed']} · agente {agent_type}"
           f"{llm} · {out_dir}")
     try:
         data = play_one(settings, agent_type, agent_config, out_dir, quiet=args.quiet, session_id=session_id)

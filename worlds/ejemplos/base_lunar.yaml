@@ -1,0 +1,63 @@
+# Base Lunar: un mundo de ejemplo, escrito desde cero (no extiende Colonia Ares). Sirve de plantilla corta.
+#   python main.py colony --world worlds/ejemplos/base_lunar.yaml -s 1 -a random
+#   COLONY_WORLD=worlds/ejemplos/base_lunar.yaml solara run colony/viz.py
+name: Base Lunar
+level: 1
+
+clock:
+  start_hour: 8
+daynight: {sol_length: 24, sunrise: 6, sunset: 20}
+
+sectors:
+  dome:           {pressurized: true,  pos: [0, 0],   icon: habitat,     description: "the main dome, where the crew lives"}
+  lab:            {pressurized: true,  pos: [-1, 1],  icon: workshop,    description: "the research lab"}
+  regolith mine:  {pressurized: false, pos: [2, 1],   icon: ice mine,    description: "the regolith mine"}
+  power field:    {pressurized: false, pos: [1, -1],  icon: solar plant, description: "the field of solar panels"}
+  relay tower:    {pressurized: false, pos: [-1, -1], icon: antenna,     description: "the relay tower that talks to Earth"}
+
+corridors:
+  - [dome, lab]
+  - [dome, power field]
+  - [dome, relay tower]
+  - {between: [power field, regolith mine], hours: 4}   # Un camino largo
+  - [lab, regolith mine]
+
+travel: {hours: 2, airlock_hours: 3}
+airlocks: true
+
+robots:
+  R1:
+    label: Hauler R1
+    kind: mining rover
+    color: "#16a085"
+    start: random
+    routine:
+      - {sector: regolith mine, hours: 5, activity: digging regolith}
+      - {sector: lab, hours: 2, activity: delivering samples}
+  S1:
+    label: Drone S1
+    kind: maintenance drone
+    start: 0
+    routine:
+      - {sector: power field, hours: 3, activity: dusting panels}
+      - {sector: relay tower, hours: 2, activity: checking the relay}
+
+reserves:
+  dome:        {label: Dome oxygen reserve, sector: dome, icon: oxygen}
+  relay tower: {label: Relay battery, sector: relay tower, icon: battery, drain: 3.0}   # Una tasa fija propia
+  lab:         {label: Lab freezer, sector: lab, icon: freezer}
+
+reserve_rules:
+  use: [dome, relay tower, lab]
+  start: {random: [60, 95]}
+  drain: 1.5          # % por hora (salvo la que fija la suya)
+  charge_hours: 2
+
+player:
+  start: dome
+  carrying: []
+
+mission:
+  type: keep_alive
+  goal: survive
+  horizon: 48

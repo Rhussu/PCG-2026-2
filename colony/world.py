@@ -1,7 +1,8 @@
 """El mundo verdadero de la colonia: un modelo Mesa construido con las primitivas de `colony.processes`.
 
-`WorldSpec` describe un mundo completo (mapa, robots, módulos y sus procesos); las misiones lo arman según la semilla
-y el nivel. `ColonyModel` lo ejecuta tick a tick. La simulación interna del agente usa estas mismas clases.
+`WorldSpec` describe un mundo completo (mapa, robots, módulos y sus procesos); `colony.config.build_world` lo arma
+desde un archivo de `worlds/` y una semilla. `ColonyModel` lo ejecuta tick a tick. La simulación interna del agente usa
+estas mismas clases.
 """
 from __future__ import annotations
 
@@ -23,49 +24,7 @@ class Sector:
     pressurized: bool
     pos: tuple[float, float]  # Solo para dibujar el mapa
     description: str
-
-
-SECTORS: dict[str, Sector] = {s.name: s for s in [
-    Sector("habitat", True, (0.0, 1.0), "the crew habitat, a pressurized module"),
-    Sector("greenhouse", True, (-1.6, 1.9), "the greenhouse, a pressurized module full of crops"),
-    Sector("workshop", True, (1.6, 1.9), "the workshop, a pressurized module with the ice processor"),
-    Sector("charging station", False, (0.0, -0.4), "the charging station, a row of charging pads"),
-    Sector("solar plant", False, (-2.0, -0.4), "the solar plant, rows of solar panels"),
-    Sector("antenna", False, (-1.6, -1.9), "the antenna that talks to Earth"),
-    Sector("landing pad", False, (0.6, -1.9), "the landing pad"),
-    Sector("crater", False, (2.4, -1.2), "the exploration crater"),
-    Sector("ice mine", False, (2.8, 0.6), "the ice mine"),
-]}
-
-CORRIDORS: list[tuple[str, str]] = [
-    ("habitat", "greenhouse"),
-    ("habitat", "workshop"),
-    ("habitat", "charging station"),
-    ("workshop", "ice mine"),
-    ("greenhouse", "solar plant"),
-    ("charging station", "solar plant"),
-    ("charging station", "landing pad"),
-    ("solar plant", "antenna"),
-    ("landing pad", "antenna"),
-    ("landing pad", "crater"),
-    ("crater", "ice mine"),
-]
-
-MOVE_TICKS = 2
-AIRLOCK_TICKS = 3  # Moverse a través de una esclusa (entre un sector presurizado y uno exterior)
-
-
-def build_graph(airlocks: bool) -> nx.Graph:
-    """Mapa de la colonia. Una arista es esclusa si une un sector presurizado con uno exterior; con `airlocks`
-    cruzarla cuesta AIRLOCK_TICKS en vez de MOVE_TICKS.
-    """
-    graph = nx.Graph()
-    for sector in SECTORS.values():
-        graph.add_node(sector.name, pressurized=sector.pressurized, pos=sector.pos)
-    for a, b in CORRIDORS:
-        airlock = SECTORS[a].pressurized != SECTORS[b].pressurized
-        graph.add_edge(a, b, airlock=airlock, cost=AIRLOCK_TICKS if (airlock and airlocks) else MOVE_TICKS)
-    return graph
+    icon: str = ""  # Ilustración de la visualización (`colony.viz_map.SECTOR_ICONS`); vacío = genérica
 
 
 @dataclass
@@ -100,6 +59,12 @@ class WorldSpec:
     carrying: list[str] = field(default_factory=list)
     daynight: DayNight | None = None
     start_hour: int = 6
+    sectors: dict[str, Sector] = field(default_factory=dict)  # Descripción, posición e ícono de cada sector
+    mission: dict[str, Any] = field(default_factory=dict)  # Tipo de misión y sus parámetros (ver `colony.missions`)
+    horizon: int = 48
+    name: str = ""
+    reserve_icons: dict[str, str] = field(default_factory=dict)  # Solo para dibujar
+    robot_colors: dict[str, str] = field(default_factory=dict)  # Solo para dibujar
 
     def rules(self) -> dict[str, Any]:
         """Reglas verdaderas, sin estado inicial: procesos de cada entidad, mapa y reloj (copias)."""
@@ -121,6 +86,15 @@ class WorldSpec:
             "daynight": None if self.daynight is None else self.daynight.to_dict(),
             "airlocks": [list(e) for e in self.graph.edges if self.graph.edges[e]["airlock"]],
             "costs": {f"{a}|{b}": self.graph.edges[a, b]["cost"] for a, b in self.graph.edges},
+            # Lo que necesita el replay para dibujar un mundo cualquiera
+            "name": self.name,
+            "mission": self.mission,
+            "sectors": {s.name: {"pressurized": s.pressurized, "pos": list(s.pos), "description": s.description,
+                                 "icon": s.icon} for s in self.sectors.values()},
+            "corridors": [[a, b, self.graph.edges[a, b].get("label_at", 0.5)]
+                          for a, b in self.graph.graph.get("corridors") or self.graph.edges],
+            "reserve_icons": self.reserve_icons,
+            "robot_colors": self.robot_colors,
         }
 
 

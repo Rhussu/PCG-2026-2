@@ -7,53 +7,124 @@ el jugador un robot amarillo marcado "TÚ". Lo que el robot todavía no descubri
 `knowledge_from(frames)` reconstruye ese conocimiento a partir de los frames de `truth.jsonl` (sirve igual en vivo y en
 el replay): un sector se descubre al estar en él, junto con sus salidas; una reserva o un robot se ven al estar en su
 sector.
+
+Todo lo que depende del mundo (sectores, pasillos, posiciones, íconos y colores) viene en un `Layout`, armado desde el
+`WorldSpec` (en vivo) o desde las reglas del log (replay). Sin `Layout`, se dibuja Colonia Ares.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cache
 from html import escape
 from typing import Any
 
-from colony.missions import CHARGE_DELAY
-from colony.world import CORRIDORS, SECTORS
+from colony.world import Sector, WorldSpec
 
 WIDTH, HEIGHT = 920, 760
-ROBOT_COLORS = {"M1": "#c0392b", "M2": "#e67e22", "D1": "#2980b9", "E1": "#8e44ad"}
+# Los sectores se reparten en este rectángulo del SVG (con Colonia Ares, 150 px por unidad en x y 140 en y)
+MAP_LEFT, MAP_RIGHT, MAP_TOP, MAP_BOTTOM = 110, 830, 108, 640
+ROBOT_PALETTE = ["#c0392b", "#e67e22", "#2980b9", "#8e44ad", "#16a085", "#7f8c8d"]  # Robots sin `color` propio
 ROBOT_SLOTS = [(-60, -8), (60, -8), (-60, 28), (60, 28)]
 PLAYER_OFFSET = (0, -66)  # Sobre el sector: a los lados van los robots
-# Dónde va la etiqueta de horas de un pasillo (fracción desde el primer sector de CORRIDORS); por defecto, al medio.
-# El de habitat–charging station es vertical y su medio cae bajo el medidor del hábitat.
-LABEL_AT = {frozenset(("habitat", "charging station")): 0.72}
+DEFAULT_CHARGE_HOURS = 3
 ACTION_COLORS = {"move": "#5d8aa8", "recharge": "#27ae60", "wait": "#aab7b8", "give": "#8e44ad", "invalid": "#e74c3c",
                  "other": "#7f8c8d"}
 
 
-def xy(sector: str) -> tuple[float, float]:
-    """Posición del sector en el SVG (las coordenadas de `SECTORS` son las del mapa de Mesa)."""
-    x, y = SECTORS[sector].pos
-    return 80 + (x + 2.2) * 150, 108 + (1.9 - y) * 140
+@dataclass
+class Layout:
+    """Lo que hace falta para dibujar un mundo: sectores (posición, tipo, descripción e ícono), pasillos, dónde va la
+    etiqueta de horas de cada pasillo, y el color de cada robot, el ícono de cada reserva y lo que tarda su carga.
+    """
+
+    sectors: dict[str, Sector]
+    corridors: list[tuple[str, str]]
+    label_at: dict[frozenset[str], float] = field(default_factory=dict)
+    robot_colors: dict[str, str] = field(default_factory=dict)
+    reserve_icons: dict[str, str] = field(default_factory=dict)
+    charge_hours: dict[str, int] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        xs = [s.pos[0] for s in self.sectors.values()] or [0.0]
+        ys = [s.pos[1] for s in self.sectors.values()] or [0.0]
+        self._x0, self._x1, self._y0, self._y1 = min(xs), max(xs), min(ys), max(ys)
+
+    def xy(self, sector: str) -> tuple[float, float]:
+        """Posición del sector en el SVG: las coordenadas del archivo, estiradas al rectángulo del mapa."""
+        x, y = self.sectors[sector].pos
+        dx, dy = self._x1 - self._x0, self._y1 - self._y0
+        px = (MAP_LEFT + MAP_RIGHT) / 2 if dx == 0 else MAP_LEFT + (x - self._x0) / dx * (MAP_RIGHT - MAP_LEFT)
+        py = (MAP_TOP + MAP_BOTTOM) / 2 if dy == 0 else MAP_TOP + (self._y1 - y) / dy * (MAP_BOTTOM - MAP_TOP)
+        return px, py
+
+    def robot_color(self, rid: str) -> str:
+        if rid in self.robot_colors:
+            return self.robot_colors[rid]
+        return ROBOT_PALETTE[sum(map(ord, rid)) % len(ROBOT_PALETTE)]
+
+    @classmethod
+    def from_spec(cls, spec: WorldSpec) -> Layout:
+        graph = spec.graph
+        return cls(
+            sectors=dict(spec.sectors),
+            corridors=list(graph.graph.get("corridors") or graph.edges),
+            label_at={frozenset((a, b)): graph.edges[a, b]["label_at"] for a, b in graph.edges
+                      if "label_at" in graph.edges[a, b]},
+            robot_colors=dict(spec.robot_colors),
+            reserve_icons=dict(spec.reserve_icons),
+            charge_hours={m.mid: m.supply.charge.duration for m in spec.modules if m.supply.charge is not None},
+        )
+
+    @classmethod
+    def from_rules(cls, rules: dict[str, Any]) -> Layout:
+        """Desde las reglas del log de una partida (`rules_dict`). Los logs anteriores a los mundos en archivo no
+        traen sectores: son de Colonia Ares.
+        """
+        if "sectors" not in rules:
+            return ares_layout()
+        sectors = {name: Sector(name, bool(info["pressurized"]), tuple(info["pos"]), info["description"],
+                                info.get("icon", "")) for name, info in rules["sectors"].items()}
+        charge = {mid: m["charge"]["duration"] for mid, m in rules.get("modules", {}).items()
+                  if m.get("charge")}
+        return cls(sectors=sectors, corridors=[(a, b) for a, b, *_ in rules["corridors"]],
+                   label_at={frozenset((a, b)): float(rest[0]) for a, b, *rest in rules["corridors"]
+                             if rest and float(rest[0]) != 0.5},
+                   robot_colors=rules.get("robot_colors", {}), reserve_icons=rules.get("reserve_icons", {}),
+                   charge_hours=charge)
 
 
-def place_point(place: str | list[str] | None) -> tuple[float, float] | None:
+@cache
+def ares_layout() -> Layout:
+    """El dibujo de Colonia Ares (desde su archivo de L3, el que tiene todas las reservas)."""
+    from colony.config import ARES_DIR, build_world, load_world
+    return Layout.from_spec(build_world(load_world(ARES_DIR / "keep_alive_L3.yaml"), seed=0))
+
+
+def xy(sector: str, layout: Layout | None = None) -> tuple[float, float]:
+    """Posición del sector en el SVG."""
+    return (layout or ares_layout()).xy(sector)
+
+
+def place_point(place: str | list[str] | None, layout: Layout | None = None) -> tuple[float, float] | None:
     """Un lugar del jugador: un sector (su centro) o un camino [a, b] (su punto medio)."""
     if place is None:
         return None
     if isinstance(place, str):
-        return xy(place)
-    (xa, ya), (xb, yb) = xy(place[0]), xy(place[1])
+        return xy(place, layout)
+    (xa, ya), (xb, yb) = xy(place[0], layout), xy(place[1], layout)
     return (xa + xb) / 2, (ya + yb) / 2
 
 
-def player_point(player: dict[str, Any]) -> tuple[float, float]:
+def player_point(player: dict[str, Any], layout: Layout | None = None) -> tuple[float, float]:
     """Dónde dibujar al jugador: junto a su sector, en el medio de su camino o entre los dos lugares si se mueve.
     Acepta el formato viejo del log (tránsito entre dos sectores, sin `road`).
     """
     if player.get("sector"):
-        x, y = xy(player["sector"])
+        x, y = xy(player["sector"], layout)
         return x + PLAYER_OFFSET[0], y + PLAYER_OFFSET[1]
     if player.get("road"):
-        return place_point(player["road"])
-    a, b = place_point(player.get("transit_from")), place_point(player.get("transit_to"))
+        return place_point(player["road"], layout)
+    a, b = place_point(player.get("transit_from"), layout), place_point(player.get("transit_to"), layout)
     if a is None or b is None:
         return a or b or (WIDTH / 2, HEIGHT / 2)
     return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
@@ -94,7 +165,7 @@ def sector_at(frames: list[dict[str, Any]], i: int) -> str | None:
     return None
 
 
-def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None) -> Knowledge:
+def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None, layout: Layout | None = None) -> Knowledge:
     """Lo que sabe el robot hasta el frame `upto` (por defecto, el último)."""
     known = Knowledge()
     last = len(frames) - 1 if upto is None else upto
@@ -106,7 +177,8 @@ def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None) -> Kno
         known.visited.add(sector)
         known.modules |= {mid for mid, m in frame["modules"].items() if m["sector"] == sector}
         known.robots |= {rid for rid, r in frame["robots"].items() if r["sector"] == sector}
-    known.edges = {frozenset(edge) for edge in CORRIDORS if set(edge) & known.visited}
+    corridors = (layout or ares_layout()).corridors
+    known.edges = {frozenset(edge) for edge in corridors if set(edge) & known.visited}
     known.sectors = set(known.visited).union(*known.edges) if known.edges else set(known.visited)
     return known
 
@@ -170,22 +242,28 @@ SECTOR_ICONS: dict[str, str] = {
         <path d="M-22 8 l5 6 l-5 6 l-5 -6 Z" fill="#d6f2fb" stroke="#2e86c1" stroke-width="1.2"/>""",
 }
 
-# Glifo de cada reserva (junto a su medidor)
+# Ícono genérico de un sector sin `icon` (o con uno que no existe): una cúpula con una antena
+GENERIC_SECTOR_ICON = f"""
+        <path d="M-24 14 A24 24 0 0 1 24 14 Z" fill="#eaeded" {_STROKE}/>
+        <rect x="-28" y="14" width="56" height="6" rx="2" fill="#9aa7b2"/>
+        <line x1="10" y1="-8" x2="16" y2="-22" stroke="#4d5d6c" stroke-width="2"/><circle cx="16" cy="-23" r="3"
+        fill="#e67e22"/><rect x="-6" y="2" width="12" height="12" rx="1" fill="#5d6d7e"/>"""
+
+# Glifo de cada reserva (junto a su medidor), según su `icon`
 MODULE_GLYPHS: dict[str, str] = {
-    "greenhouse": '<path d="M0 -7 C4 -1 5 2 5 4 A5 5 0 0 1 -5 4 C-5 2 -4 -1 0 -7 Z" fill="#3498db"/>',
-    "habitat": '<text y="4" text-anchor="middle" font-size="10" font-weight="700" fill="#2980b9">O₂</text>',
-    "antenna": ('<rect x="-7" y="-4" width="12" height="8" rx="1.5" fill="none" stroke="#566573" stroke-width="1.5"/>'
+    "water": '<path d="M0 -7 C4 -1 5 2 5 4 A5 5 0 0 1 -5 4 C-5 2 -4 -1 0 -7 Z" fill="#3498db"/>',
+    "oxygen": '<text y="4" text-anchor="middle" font-size="10" font-weight="700" fill="#2980b9">O₂</text>',
+    "battery": ('<rect x="-7" y="-4" width="12" height="8" rx="1.5" fill="none" stroke="#566573" stroke-width="1.5"/>'
                 '<rect x="5" y="-1.5" width="2" height="3" fill="#566573"/><rect x="-5.5" y="-2.5" width="6" height="5"'
                 ' fill="#27ae60"/>'),
-    "ice mine": ('<rect x="-7" y="-4" width="12" height="8" rx="1.5" fill="none" stroke="#566573" stroke-width="1.5"/>'
-                 '<rect x="5" y="-1.5" width="2" height="3" fill="#566573"/><path d="M-3 -3 L-5 1 L-1 1 L-3 4"'
-                 ' fill="none" stroke="#e67e22" stroke-width="1.5"/>'),
-    "crater": '<text y="4.5" text-anchor="middle" font-size="12" fill="#5dade2">❄</text>',
+    "drill": ('<rect x="-7" y="-4" width="12" height="8" rx="1.5" fill="none" stroke="#566573" stroke-width="1.5"/>'
+              '<rect x="5" y="-1.5" width="2" height="3" fill="#566573"/><path d="M-3 -3 L-5 1 L-1 1 L-3 4"'
+              ' fill="none" stroke="#e67e22" stroke-width="1.5"/>'),
+    "freezer": '<text y="4.5" text-anchor="middle" font-size="12" fill="#5dade2">❄</text>',
 }
 
 
-def _robot_body(rid: str, kind: str) -> str:
-    color = ROBOT_COLORS.get(rid, "#7f8c8d")
+def _robot_body(rid: str, kind: str, color: str = "#7f8c8d") -> str:
     plate = (f'<rect x="-9" y="-8" width="15" height="9" rx="1.5" fill="#fdfefe" stroke="#2c3e50" stroke-width=".8"/>'
              f'<text x="-1.5" y="-1.2" text-anchor="middle" font-size="7.5" font-weight="700" '
              f'font-family="monospace" fill="#17202a">{rid}</text>')
@@ -239,27 +317,28 @@ CHARGE_PATTERN = (  # Franjas verdes que avanzan: la parte de la barra que se es
     'repeatCount="indefinite" additive="sum"/></pattern></defs>')
 
 
-def charge_progress(module: dict[str, Any]) -> float | None:
+def charge_progress(module: dict[str, Any], charge_hours: int = DEFAULT_CHARGE_HOURS) -> float | None:
     """Cuánto avanzó la carga de una reserva (0 a 1), o None si no está cargando. En el entorno la reserva queda llena
     de golpe cuando termina el timer; la barra muestra ese avance para que se vea que está cargando.
     """
     charge_left = module.get("charge_left")
     if charge_left is None:
         return None
-    return max(0.0, min(1.0, 1 - charge_left / CHARGE_DELAY))
+    return max(0.0, min(1.0, 1 - charge_left / max(charge_hours, 1)))
 
 
-def _gauge(mid: str, module: dict[str, Any], label: str, seen: bool) -> str:
+def _gauge(mid: str, module: dict[str, Any], label: str, seen: bool, layout: Layout | None = None) -> str:
+    layout = layout or ares_layout()
     level = max(0.0, min(float(module["level"]), 100.0))
     color = "#27ae60" if level >= 50 else "#f39c12" if level >= 20 else "#c0392b"
-    progress = charge_progress(module)
+    progress = charge_progress(module, layout.charge_hours.get(mid, DEFAULT_CHARGE_HOURS))
     charging = progress is not None
     text = f"{level:.0f}%" + (" ⚡" if charging else "") + ("" if seen else " ?")
     tooltip = (f"{label}: {level:.0f}%" + (f", cargando (llena en {module['charge_left']} h)" if charging else "")
                + ("" if seen else " (el robot no la ha visto)"))
     filled = 64 * level / 100
     parts = [f'<g opacity="{1 if seen else 0.45}"><title>{escape(tooltip)}</title>',
-             f'<g transform="translate(-44 0)">{MODULE_GLYPHS.get(mid, "")}</g>',
+             f'<g transform="translate(-44 0)">{MODULE_GLYPHS.get(layout.reserve_icons.get(mid, ""), "")}</g>',
              '<rect x="-34" y="-5" width="64" height="10" rx="3" fill="#fdfefe" stroke="#5d6d7e"/>']
     if not charging:
         parts.append(f'<rect x="-34" y="-5" width="{filled:.1f}" height="10" rx="3" fill="{color}"/>')
@@ -273,15 +352,15 @@ def _gauge(mid: str, module: dict[str, Any], label: str, seen: bool) -> str:
     return "".join(parts)
 
 
-def _road(a: str, b: str, cost: int | None, airlock: bool, known: bool) -> str:
-    (xa, ya), (xb, yb) = xy(a), xy(b)
+def _road(a: str, b: str, cost: int | None, airlock: bool, known: bool, layout: Layout) -> str:
+    (xa, ya), (xb, yb) = layout.xy(a), layout.xy(b)
     parts = [f'<g opacity="{1 if known else 0.28}">',
              f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="#c4ab8f" stroke-width="13" '
              f'stroke-linecap="round"/>',
              f'<line x1="{xa:.1f}" y1="{ya:.1f}" x2="{xb:.1f}" y2="{yb:.1f}" stroke="#fdfefe" stroke-width="1.6" '
              f'stroke-dasharray="7 7"/>']
     # Etiqueta del pasillo en su punto medio: sus horas y, si cruza una esclusa, la compuerta
-    at = LABEL_AT.get(frozenset((a, b)), 0.5)
+    at = layout.label_at.get(frozenset((a, b)), 0.5)
     mx, my = xa + (xb - xa) * at, ya + (yb - ya) * at
     text = "" if cost is None else f"{cost} h"
     if airlock:
@@ -299,7 +378,8 @@ def _road(a: str, b: str, cost: int | None, airlock: bool, known: bool) -> str:
     return "".join(parts)
 
 
-def _robot(rid: str, robot: dict[str, Any], label: str, kind: str, x: float, y: float, seen: bool) -> str:
+def _robot(rid: str, robot: dict[str, Any], label: str, kind: str, x: float, y: float, seen: bool,
+           color: str = "#7f8c8d") -> str:
     activity = robot.get("activity", "")
     moving = activity.startswith(("leaving for", "driving to"))
     lines = ('<path d="M-24 -6 h-7 M-25 0 h-10 M-24 6 h-7" stroke="#7f8c8d" stroke-width="1.6" '
@@ -309,17 +389,19 @@ def _robot(rid: str, robot: dict[str, Any], label: str, kind: str, x: float, y: 
         tooltip += " (el robot no lo ha visto)"
     badge = "" if seen else _question(16, -16)
     return (f'<g transform="translate({x:.1f} {y:.1f}) scale(1.3)" opacity="{1 if seen else 0.4}">'
-            f'<title>{escape(tooltip)}</title>{lines}{_robot_body(rid, kind)}{badge}</g>')
+            f'<title>{escape(tooltip)}</title>{lines}{_robot_body(rid, kind, color)}{badge}</g>')
 
 
 # ---------------------------------------------------------------------- el mapa completo
 
 def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[str], int] | None = None,
                airlocks: set[frozenset[str]] | None = None, labels: dict[str, dict[str, str]] | None = None,
-               estimate: dict[str, Any] | None = None, title: str = "") -> str:
+               estimate: dict[str, Any] | None = None, title: str = "", layout: Layout | None = None) -> str:
     """SVG de la colonia en un frame. `labels` trae el nombre y tipo de cada robot y el nombre de cada reserva;
     `estimate` (opcional), lo que creía la memoria del agente: sus robots fuera de lugar se dibujan punteados.
+    `layout`: el dibujo del mundo (por defecto, Colonia Ares).
     """
+    layout = layout or ares_layout()
     costs = costs or {}
     airlocks = airlocks or set()
     labels = labels or {}
@@ -334,28 +416,29 @@ def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[st
     if night:
         out.append(f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#1c2f6b" opacity=".36"/>')
 
-    for a, b in CORRIDORS:
+    for a, b in layout.corridors:
         edge = frozenset((a, b))
-        out.append(_road(a, b, costs.get(edge), edge in airlocks, edge in known.edges))
+        out.append(_road(a, b, costs.get(edge), edge in airlocks, edge in known.edges, layout))
 
     names = []  # Los nombres de los sectores van al final, encima de robots y jugador
-    for name, sector in SECTORS.items():
-        x, y = xy(name)
+    for name, sector in layout.sectors.items():
+        x, y = layout.xy(name)
         discovered = name in known.sectors
         base = ('fill="#d9ecf7" stroke="#8fb3c9"' if sector.pressurized else 'fill="#f0d3bb" stroke="#c4a184"')
         explored = "" if name in known.visited else (" (visto como salida, sin explorar)" if discovered
                                                      else " (el robot no lo ha descubierto)")
         out.append(f'<g transform="translate({x:.1f} {y:.1f})" opacity="{1 if discovered else 0.35}">'
                    f'<title>{escape(name + ": " + sector.description + explored)}</title>'
-                   f'<circle r="41" {base} stroke-width="2"/>{SECTOR_ICONS.get(name, "")}'
+                   f'<circle r="41" {base} stroke-width="2"/>{SECTOR_ICONS.get(sector.icon, GENERIC_SECTOR_ICON)}'
                    f'{"" if discovered else _question(31, -31)}</g>')
         names.append(f'<g transform="translate({x:.1f} {y:.1f})" opacity="{1 if discovered else 0.45}">'
                      f'{_label(name, 60)}</g>')
 
     for mid, module in frame["modules"].items():
-        x, y = xy(module["sector"])
+        x, y = layout.xy(module["sector"])
         label = labels.get("modules", {}).get(mid, mid)
-        out.append(f'<g transform="translate({x:.1f} {y + 80:.1f})">{_gauge(mid, module, label, mid in known.modules)}</g>')
+        gauge = _gauge(mid, module, label, mid in known.modules, layout)
+        out.append(f'<g transform="translate({x:.1f} {y + 80:.1f})">{gauge}</g>')
 
     slots: dict[str, int] = {}
 
@@ -363,27 +446,27 @@ def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[st
         i = slots.get(sector, 0)
         slots[sector] = i + 1
         dx, dy = ROBOT_SLOTS[i % len(ROBOT_SLOTS)]
-        x, y = xy(sector)
+        x, y = layout.xy(sector)
         return x + dx, y + dy
 
     robot_labels = labels.get("robots", {})
     for rid, robot in frame["robots"].items():
         label, kind = robot_labels.get(rid, (rid, ""))
         x, y = slot(robot["sector"])
-        out.append(_robot(rid, robot, label, kind, x, y, rid in known.robots))
+        out.append(_robot(rid, robot, label, kind, x, y, rid in known.robots, layout.robot_color(rid)))
 
     if estimate:
         for rid, believed in estimate.get("robots", {}).items():
             if rid not in frame["robots"] or believed["sector"] == frame["robots"][rid]["sector"]:
                 continue
             x, y = slot(believed["sector"])
-            color = ROBOT_COLORS.get(rid, "#555")
+            color = layout.robot_color(rid)
             out.append(f'<g transform="translate({x:.1f} {y:.1f})" opacity=".7"><title>La memoria cree que {rid} '
                        f'está aquí</title><rect x="-17" y="-12" width="34" height="22" rx="5" fill="none" '
                        f'stroke="{color}" stroke-width="2" stroke-dasharray="4 3"/>'
                        f'{_label(rid + "?", 4, size=10, weight=700, color=color)}</g>')
 
-    px, py = player_point(frame["player"])
+    px, py = player_point(frame["player"], layout)
     out.append(f'<g transform="translate({px:.1f} {py:.1f})"><title>TÚ: el robot de mantenimiento que manejas'
                f'</title>{PLAYER_ICON}</g>')
     out += names

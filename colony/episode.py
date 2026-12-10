@@ -90,7 +90,7 @@ class ColonyEpisode:
             answer = self.agent.answer_probe(probe["question"], self.observation)
             self.probes.append({
                 "step": self.steps,
-                **score_probe(probe, answer),
+                **score_probe(probe, answer, self.env.model.graph.nodes),
                 "trace": storable_trace(getattr(self.agent, "last_probe_trace", None)),
             })
 

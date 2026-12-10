@@ -276,7 +276,7 @@ def test_the_truth_log_shows_the_player_on_the_road_and_moving():
 def test_exploration_level_has_five_reserves_and_a_longer_horizon():
     env = ColonyEnv("keep_alive", 3, 0)
     env.reset()
-    assert len(env.model.modules) == 5 and env.horizon == missions.EXPLORE_HORIZON
+    assert len(env.model.modules) == 5 and env.horizon == 72
     rates = sorted(m.supply.consume.rate for m in env.model.modules.values())
-    assert rates == sorted(missions.EXPLORE_RATES)
+    assert rates == [0.5, 1.0, 1.5, 2.5, 4.0]
     assert all(m.sector == m.mid for m in env.model.modules.values())

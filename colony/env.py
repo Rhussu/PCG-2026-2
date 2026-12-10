@@ -1,6 +1,8 @@
 """`ColonyEnv`: la colonia como entorno de texto con API tipo gym.
 
-    obs, infos = env.reset(seed=7, mission="intercept", level=2)
+    env = ColonyEnv("intercept", 2)                     # un nivel de Colonia Ares (worlds/ares/intercept_L2.yaml)
+    env = ColonyEnv(world="worlds/mi_colonia.yaml")     # o cualquier mundo escrito en un archivo
+    obs, infos = env.reset(seed=7)
     obs, reward, done, infos = env.step("go to road to workshop")
 
 Cada acción cuesta ticks y el mundo avanza mientras tanto. El robot no conoce el mapa: lo descubre al percibir las
@@ -22,6 +24,7 @@ from typing import Any
 
 import networkx as nx
 
+from colony.config import ares_levels, ares_world, build_world, load_world
 from colony.missions import PART, RECHARGE_TICKS, Mission, get_mission
 from colony.text import render_observation
 from colony.world import ColonyModel, WorldSpec, format_clock
@@ -41,14 +44,21 @@ _NOTE = re.compile(r"\s*\([^()]*\)$")  # La nota de la lista, "go to road to ant
 
 class ColonyEnv:
     def __init__(self, mission: str = "intercept", level: int = 2, seed: int = 0, horizon: int | None = None,
-                 truth_log: str | Path | None = None) -> None:
+                 truth_log: str | Path | None = None, world: str | Path | None = None) -> None:
+        """Con `world` (un archivo de `worlds/`), la misión y el nivel salen del archivo; sin él, se juega el nivel
+        `level` de la misión `mission` en Colonia Ares.
+        """
+        self.world_path = Path(world) if world else None
         self.mission_id = mission
         self.level = int(level)
         self.seed = int(seed)
+        if self.world_path is not None:
+            config = load_world(self.world_path)
+            self.mission_id, self.level = config["mission"]["type"], int(config.get("level", 0))
         self.horizon_override = horizon
         self.truth_log_path = Path(truth_log) if truth_log else None
         self._log_file = None
-        self.mission: Mission = get_mission(mission)
+        self.mission: Mission = get_mission(self.mission_id)
         self.spec: WorldSpec | None = None
         self.model: ColonyModel | None = None
         self.flags: dict[str, Any] = {}
@@ -66,17 +76,18 @@ class ColonyEnv:
               level: int | None = None) -> tuple[str, dict[str, Any]]:
         if seed is not None:
             self.seed = int(seed)
+        if mission is not None or level is not None:
+            self.world_path = None  # Otra misión o nivel: de Colonia Ares
         if mission is not None:
             self.mission_id = mission
         if level is not None:
             self.level = int(level)
+        config = load_world(self._world_file())
+        self.mission_id, self.level = config["mission"]["type"], int(config.get("level", self.level))
         self.mission = get_mission(self.mission_id)
-        if self.level not in self.mission.levels:
-            raise ValueError(f"La misión '{self.mission_id}' no tiene nivel {self.level} "
-                             f"(niveles: {', '.join(map(str, self.mission.levels))}).")
-        self.spec = self.mission.build(self.seed, self.level)
+        self.spec = build_world(config, self.seed)
         self.model = ColonyModel(self.spec, seed=self.seed)
-        self.horizon = int(self.horizon_override or self.mission.horizon_for(self.level))
+        self.horizon = int(self.horizon_override or self.spec.horizon)
         self.objective = self.mission.objective(self.spec, self.horizon)
         self.flags = {}
         self.status = None
@@ -132,6 +143,26 @@ class ColonyEnv:
             self._log_file.close()
             self._log_file = None
 
+    def _world_file(self) -> Path:
+        if self.world_path is not None:
+            return self.world_path
+        get_mission(self.mission_id)
+        path = ares_world(self.mission_id, self.level)
+        if not path.exists():
+            raise ValueError(f"La misión '{self.mission_id}' no tiene nivel {self.level} "
+                             f"(niveles: {', '.join(map(str, ares_levels(self.mission_id)))}).")
+        return path
+
+    @property
+    def item(self) -> str:
+        """Lo que hay que entregar en intercept."""
+        return self.spec.mission.get("item", PART) if self.spec else PART
+
+    @property
+    def target(self) -> str | None:
+        """El robot que hay que interceptar (None si la misión no es intercept)."""
+        return self.spec.mission.get("target") if self.spec else None
+
     def oracle_rules(self) -> dict[str, Any]:
         """Las reglas verdaderas del mundo (copias), sin su estado: lo que recibe la sim con reglas oráculo. `focus`
         son las entidades que nombra el objetivo de la misión (las demás no aparecen en su resumen hasta verlas).
@@ -139,7 +170,7 @@ class ColonyEnv:
         assert self.spec is not None
         rules = self.spec.rules()
         rules["focus"] = {
-            "robots": ["M2"] if "give" in self.mission.actions else [],
+            "robots": [self.target] if "give" in self.mission.actions else [],
             "modules": [m.mid for m in self.spec.modules] if "recharge" in self.mission.actions else [],
         }
         return rules
@@ -204,7 +235,7 @@ class ColonyEnv:
         commands.append((WAIT_COMMAND, f"write the hours, from 1 to {MAX_WAIT}; for example 'wait 5'"))
         if "recharge" in self.mission.actions:
             commands += [(f"recharge {m.mid}", "") for m in model.modules_in(player.sector)]
-        if "give" in self.mission.actions and PART in player.carrying:
+        if "give" in self.mission.actions and self.item in player.carrying:
             commands += [(f"give part to {r.rid}", "") for r in model.robots_in(player.sector)]
         return commands
 
@@ -247,16 +278,16 @@ class ColonyEnv:
 
         if (match := _GIVE.match(command)) and "give" in self.mission.actions:
             robot = model.robots.get(match.group(1).upper())
-            if robot is None or robot.sector != player.sector or PART not in player.carrying:
+            if robot is None or robot.sector != player.sector or self.item not in player.carrying:
                 return self._invalid(command)
-            if robot.rid != "M2":
+            if robot.rid != self.target:
                 self._advance(GIVE_TICKS)
-                return f"{robot.label} does not need the spare part ({GIVE_TICKS} h).", True
-            player.carrying.remove(PART)
+                return f"{robot.label} does not need the {self.item} ({GIVE_TICKS} h).", True
+            player.carrying.remove(self.item)
             self.flags["delivered"] = True
             self.status = "won"
             self._advance(GIVE_TICKS)
-            return f"You gave the spare part to {robot.label} ({GIVE_TICKS} h).", True
+            return f"You gave the {self.item} to {robot.label} ({GIVE_TICKS} h).", True
 
         return self._invalid(command)
 
@@ -337,6 +368,7 @@ class ColonyEnv:
         return {
             **base,
             "sector": sector,
+            "description": self.spec.sectors[sector].description,
             "road": None,
             "exits": [
                 {"sector": n, "ticks": int(model.graph.edges[sector, n]["cost"]),

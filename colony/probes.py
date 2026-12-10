@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import random
 import re
+from collections.abc import Iterable
+from functools import cache
 from typing import Any
 
-from colony.world import SECTORS, ColonyModel
+from colony.world import ColonyModel
 from experiments.probes import normalize
 
 PROBES_PER_TYPE = 2
@@ -86,27 +88,35 @@ def _number(answer: str | None) -> float | None:
     return float(match.group()) if match else None
 
 
-def answered_sector(answer: str | None) -> str | None:
+@cache
+def _ares_sectors() -> tuple[str, ...]:
+    from colony.config import ARES_DIR, load_world
+    return tuple(load_world(ARES_DIR / "keep_alive_L3.yaml")["sectors"])
+
+
+def answered_sector(answer: str | None, sectors: Iterable[str] | None = None) -> str | None:
     """El sector que nombra la respuesta: la respuesta misma, o el único sector que aparece en ella
-    ("The answer is ice mine."). Si nombra dos o más, no hay respuesta clara (None).
+    ("The answer is ice mine."). Si nombra dos o más, no hay respuesta clara (None). `sectors`: los del mundo (por
+    defecto, los de Colonia Ares).
     """
     if answer is None:
         return None
+    names = tuple(sectors) if sectors is not None else _ares_sectors()
     text = normalize(answer)
-    if text in SECTORS:
+    if text in names:
         return text
-    named = [name for name in SECTORS if re.search(rf"\b{re.escape(name)}\b", text)]
+    named = [name for name in names if re.search(rf"\b{re.escape(name)}\b", text)]
     return named[0] if len(named) == 1 else None
 
 
-def score_probe(probe: dict[str, Any], answer: str | None) -> dict[str, Any]:
+def score_probe(probe: dict[str, Any], answer: str | None, sectors: Iterable[str] | None = None) -> dict[str, Any]:
     scored = {**probe, "answer": answer}
     if probe["type"] == "level":
         value = _number(answer)
         correct = value is not None and abs(value - probe["expected"]) <= LEVEL_TOLERANCE
         scored["error"] = None if value is None else round(abs(value - probe["expected"]), 2)
     else:
-        sector = answered_sector(answer)
+        sector = answered_sector(answer, sectors)
         scored["answered_sector"] = sector
         correct = sector == probe["expected"]
     scored.update(correct=correct, score=float(correct))
