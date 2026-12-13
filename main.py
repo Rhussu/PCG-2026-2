@@ -196,6 +196,10 @@ def main() -> int:
         from colony.calibration import run as run_calibration
 
         return run_calibration(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "colony-validate":
+        from colony.validation import run as run_validation
+
+        return run_validation(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "colony-batch":
         from colony.batch import run as run_batch
 
