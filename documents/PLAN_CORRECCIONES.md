@@ -1,6 +1,6 @@
 # Plan de corrección y continuación — PCG-2026-2
 
-> Documento de traspaso entre sesiones de trabajo. Última actualización: **9-dic-2026** (mundos desde archivos YAML, tormentas y keep_alive L4, manual de la colonia; ver "Cierre del semestre — avance del 9-dic" al final). Antes: ciclo de calibración de Colonia Ares, demo manual y storyboard de la presentación final.
+> Documento de traspaso entre sesiones de trabajo. Última actualización: **13-dic-2026** (generador de mundos y validación del entorno; ver "Generador de mundos y validación" al final). Antes, 9-dic (mundos desde archivos YAML, tormentas y keep_alive L4, manual de la colonia; ver "Cierre del semestre — avance del 9-dic" al final). Antes: ciclo de calibración de Colonia Ares, demo manual y storyboard de la presentación final.
 > Cada fase se trabaja en su propia sesión, de a poco, y se pregunta al usuario antes de cada decisión de diseño.
 
 ## Estado
@@ -571,3 +571,27 @@ Sobre la versión actual (`documents/latex/presentacion_final/`):
 - 12: cuadro "hoy" = "Entorno implementado y probado; una memoria-simulación de prueba muestra que se puede construir". Tabla limitación → paso: medir en Ares una memoria de cada tipo de la diapo 3 (textual, recuperación, simbólica y simulación); armar desde el archivo mundos cada vez más difíciles (más sectores, más cosas que seguir, cambios más rápidos) y ver en qué punto falla cada memoria. Sin manual ni nombres técnicos (AriGraph, RAG: de palabra si preguntan).
 - **Sin diapos de respaldo** (decisión del usuario): se borró `sections/05_respaldo.tex`. La versión final queda en 13 págs. y se dejó compilada en `documents/Presentacion_Final_PCG.pdf`.
 - Los scripts del scratchpad (gráfico de la diapo 10, capturas y video) se perdieron al apagarse el PC; habría que rehacerlos para regenerar esas figuras.
+
+### Generador de mundos y validación (13-dic, sin commit)
+**Pedido del usuario:** validar la colonia como entorno de pruebas: (1) dificultad con piso y techo, (3) fugas, atajos y diversidad, (4) estabilidad, reproducibilidad y costo. (2) Sensibilidad a la memoria: fuera por ahora; la brecha se informa, no es criterio.
+
+**Lo que fallaba en el Ares fijo:** esperar en el landing pad sin memoria entregaba el 100 % en 13,3 h (proyección 12,9), porque D1 y M2 cruzaban siempre ahí; un ciclo con el mapa aprendido dejaba 3,0 h en 0 (recorrido que explora, 9,3); un solo mapa y a lo más 285 partidas distintas en 1I; las reglas que recibe la simulación llevaban referencias a los robots verdaderos (`NetworkGrid` escribía en el grafo compartido; nadie las leía); el emparejamiento aproximado cambiaba `recharge antenna` por `recharge habitat`; la lista ofrecía `recharge X` mientras X cargaba.
+
+**Decisiones del usuario (13-dic):**
+- Generador por semilla, parecido a TextWorld, que **reemplaza** al Ares fijo. Hasta **20 sectores**, con nombres creativos (catálogo de 30).
+- Rutinas de los dos robots de la entrega sin ningún sector en común. Mundo aceptado si es resoluble y sin cruce; no se filtra por dificultad. Si una semilla no sirve, se prueban variantes; si ninguna, error.
+- Techo = muy buena aproximación en tiempo razonable (no hace falta el óptimo); también decide la viabilidad.
+- En mapas grandes las descargas son más lentas: `pace` (consumo ÷ ritmo, plazo × ritmo; 1,17 con 9 sectores y 1,72 con 20), igual para todas las semillas de una configuración.
+- Parser estricto en la colonia: perdona la forma, nunca cambia el destino ni el objeto. TextWorld no cambia.
+- Consumo **1 / 1,5 / 2 / 3 / 3,5 %/h** (antes 0,5 a 4): con una reserva mucho más rápida, quedarse junto a ella evitaba el 43 % de las horas en 0. Límites de la validación confirmados.
+
+**Resultado** (`test_results/colony_validation_final`, semillas 500–799, sin usar antes): **188 de 188 criterios**. Horas-reserva en 0 · % sin ninguna: 1K aleatorio 128,7 · 0 %, recorrido fijo 10,0 · 41 %, último visto 13,3 · 24 %, proyección 2,1 · 86 %, techo 0 · 100 %. 1I horas hasta entregar: aleatorio 55,9 (1 %), último visto 40,0 (67 %), proyección 17,7 (100 %), techo 12,2. Level 4: proyección 7,1 · 54 % y 39,3 h; techo 0 · 100 % y 13,8 h. Techo demostrado óptimo en el 100 % de 1K–2I, 94 % del 3 y 90 % del 4. Rechazo ≤ 1,3 % con 9 sectores; generar ≤ 0,3 s; paso p95 ≤ 0,3 ms.
+
+**Ojo:**
+- En horas, el recorrido fijo queda cerca del techo (puntaje 0,86–0,92 en los niveles con reservas): para separar memorias mira también el % de partidas sin ninguna hora en 0.
+- Ajustar con 0–99 y confirmar con otras semillas sirvió: 100–199 mostró que `full` superaba al techo (la poda no miraba la entrega) y en 200–499 salió una semilla más (faltaba recargar justo antes de que se vacíe). Las dos cosas se corrigieron en el planificador.
+- La política `projection` se quedaba esperando si no conocía el camino a ninguna parada; ahora explora.
+- Los replays de antes del 9-dic ya no se dibujan (su log no trae el mapa).
+- Presentación: las capturas, el gráfico de la diapo 10 y el video son del Ares fijo; "hay un solo mundo" (diapos 11 y 12) ya no es cierto.
+- Informe final: `documents/latex/informe_final/` (nuevo; sus figuras salen de `figuras.py`).
+- 314 tests (22 omitidos sin TextWorld).
