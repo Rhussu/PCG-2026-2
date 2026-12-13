@@ -1,0 +1,89 @@
+# Catálogo de Colonia Ares: las piezas con que el generador (`colony/generator.py`) arma cada mundo. Aquí no hay mapa
+# ni rutinas: cada semilla elige qué lugares, robots y reservas aparecen, y los conecta a su manera.
+#
+# Sectores. `pressurized`: un pasillo entre uno presurizado y uno exterior cruza una esclusa. `activity`: lo que hace un
+# robot cuando para ahí. `icon`: su ilustración (las familias `science`, `terrain`, `energy`, `industry` y `life` sirven
+# para los que no tienen una propia). Los nombres van en minúsculas y ninguno contiene a otro ("mine" e "ice mine"): así
+# ni el parser ni los sondeos los confunden. Los textos en inglés son los que lee el agente LLM.
+sectors:
+  # Vida
+  habitat:          {pressurized: true,  icon: habitat,          description: "the crew habitat, a pressurized module", activity: restocking supplies}
+  greenhouse:       {pressurized: true,  icon: greenhouse,       description: "the greenhouse, a pressurized module full of crops", activity: harvesting crops}
+  infirmary:        {pressurized: true,  icon: life,             description: "the infirmary, a quiet pressurized module with three beds", activity: delivering medicine}
+  algae farm:       {pressurized: true,  icon: life,             description: "the algae farm, rows of glowing green tanks", activity: skimming the tanks}
+  mushroom cellar:  {pressurized: true,  icon: life,             description: "the mushroom cellar, dug under the red soil", activity: collecting mushrooms}
+  # Trabajo
+  workshop:         {pressurized: true,  icon: workshop,         description: "the workshop, a pressurized module with the ice processor", activity: unloading ice}
+  foundry:          {pressurized: true,  icon: industry,         description: "the foundry, where regolith becomes steel", activity: pouring steel}
+  glassworks:       {pressurized: true,  icon: industry,         description: "the glassworks, which melts Martian sand into panes", activity: stacking glass panes}
+  rover garage:     {pressurized: true,  icon: industry,         description: "the rover garage, full of spare wheels", activity: changing wheels}
+  charging station: {pressurized: false, icon: charging station, description: "the charging station, a row of charging pads", activity: recharging}
+  landing pad:      {pressurized: false, icon: landing pad,      description: "the landing pad", activity: inspecting the pad}
+  # Energía y agua
+  solar plant:      {pressurized: false, icon: solar plant,      description: "the solar plant, rows of solar panels", activity: cleaning panels}
+  wind farm:        {pressurized: false, icon: energy,           description: "the wind farm, twelve slow turbines in thin air", activity: oiling the turbines}
+  reactor:          {pressurized: true,  icon: energy,           description: "the reactor, a humming dome behind thick walls", activity: reading the gauges}
+  oxygen works:     {pressurized: true,  icon: energy,           description: "the oxygen works, which splits the Martian air", activity: swapping filters}
+  water tower:      {pressurized: false, icon: energy,           description: "the water tower, wrapped in heating foil", activity: thawing the pipes}
+  ice mine:         {pressurized: false, icon: ice mine,         description: "the ice mine", activity: loading ice}
+  # Ciencia
+  antenna:          {pressurized: false, icon: antenna,          description: "the antenna that talks to Earth", activity: inspecting the dish}
+  observatory:      {pressurized: true,  icon: science,          description: "the observatory, with a telescope on its roof", activity: aligning the telescope}
+  seismic post:     {pressurized: false, icon: science,          description: "the seismic post, which listens for marsquakes", activity: downloading recordings}
+  weather mast:     {pressurized: false, icon: science,          description: "the weather mast, tall and full of sensors", activity: calibrating sensors}
+  core library:     {pressurized: true,  icon: science,          description: "the core library, shelves of drilled rock cores", activity: filing rock cores}
+  fossil dig:       {pressurized: false, icon: science,          description: "the fossil dig, a grid of careful trenches", activity: brushing the trenches}
+  # Terreno
+  crater:           {pressurized: false, icon: crater,           description: "the exploration crater", activity: collecting samples}
+  lava tube:        {pressurized: false, icon: terrain,          description: "the lava tube, a dark natural tunnel", activity: mapping the tunnel}
+  dune field:       {pressurized: false, icon: terrain,          description: "the dune field, where the sand moves every night", activity: clearing sand}
+  canyon overlook:  {pressurized: false, icon: terrain,          description: "the canyon overlook, at the edge of a deep cliff", activity: photographing the cliff}
+  dry riverbed:     {pressurized: false, icon: terrain,          description: "the dry riverbed, full of rounded stones", activity: sorting stones}
+  meteorite site:   {pressurized: false, icon: terrain,          description: "the meteorite site, a black rock in a ring of dust", activity: scanning the meteorite}
+  salt flats:       {pressurized: false, icon: terrain,          description: "the salt flats, white to the horizon", activity: scraping salt}
+
+# Robots de la colonia (no los maneja el agente). `night: rest`: de noche se detiene donde está (solo en los niveles
+# con noche). La rutina la arma el generador.
+robots:
+  M1: {label: Rover M1,  kind: mining rover,      color: "#c0392b"}
+  M2: {label: Rover M2,  kind: mining rover,      color: "#e67e22"}
+  D1: {label: Drone D1,  kind: maintenance drone, color: "#2980b9", night: rest}
+  E1: {label: Rover E1,  kind: explorer rover,    color: "#8e44ad", night: rest}
+  H1: {label: Hauler H1, kind: cargo hauler,      color: "#16a085"}
+  S1: {label: Drone S1,  kind: survey drone,      color: "#2c7a7b", night: rest}
+  W1: {label: Robot W1,  kind: welding robot,     color: "#7f8c8d"}
+  T1: {label: Tanker T1, kind: tanker rover,      color: "#b7950b"}
+
+# Reservas: una posible en cada sector. `night_factor`: de noche gasta su tasa por este factor (solo en los niveles con
+# noche). Cuánto tiene al empezar y cuánto gasta se sortea (`reserve_rules` en el archivo del mundo).
+reserves:
+  habitat:          {label: Habitat oxygen reserve,      sector: habitat,          icon: oxygen,  night_factor: 1.0}
+  greenhouse:       {label: Greenhouse water reserve,    sector: greenhouse,       icon: water,   night_factor: 0.75}
+  infirmary:        {label: Infirmary medicine fridge,   sector: infirmary,        icon: freezer, night_factor: 1.0}
+  algae farm:       {label: Algae farm nutrient tank,    sector: algae farm,       icon: water,   night_factor: 0.75}
+  mushroom cellar:  {label: Mushroom cellar humidifier,  sector: mushroom cellar,  icon: water,   night_factor: 1.0}
+  workshop:         {label: Workshop tool battery,       sector: workshop,         icon: battery, night_factor: 0.75}
+  foundry:          {label: Foundry furnace fuel,        sector: foundry,          icon: drill,   night_factor: 1.25}
+  glassworks:       {label: Glassworks kiln fuel,        sector: glassworks,       icon: drill,   night_factor: 1.25}
+  rover garage:     {label: Rover garage air supply,     sector: rover garage,     icon: oxygen,  night_factor: 1.0}
+  charging station: {label: Charging station battery,    sector: charging station, icon: battery, night_factor: 1.5}
+  landing pad:      {label: Landing pad beacon battery,  sector: landing pad,      icon: battery, night_factor: 1.5}
+  solar plant:      {label: Solar plant coolant,         sector: solar plant,      icon: water,   night_factor: 0.75}
+  wind farm:        {label: Wind farm lubricant,         sector: wind farm,        icon: water,   night_factor: 1.25}
+  reactor:          {label: Reactor coolant,             sector: reactor,          icon: water,   night_factor: 1.0}
+  oxygen works:     {label: Oxygen works buffer tank,    sector: oxygen works,     icon: oxygen,  night_factor: 1.0}
+  water tower:      {label: Water tower heater,          sector: water tower,      icon: water,   night_factor: 1.5}
+  ice mine:         {label: Ice mine drill battery,      sector: ice mine,         icon: drill,   night_factor: 1.25}
+  antenna:          {label: Antenna battery,             sector: antenna,          icon: battery, night_factor: 1.5}
+  observatory:      {label: Observatory sensor coolant,  sector: observatory,      icon: freezer, night_factor: 1.25}
+  seismic post:     {label: Seismic post battery,        sector: seismic post,     icon: battery, night_factor: 1.25}
+  weather mast:     {label: Weather mast battery,        sector: weather mast,     icon: battery, night_factor: 1.25}
+  core library:     {label: Core library dehumidifier,   sector: core library,     icon: freezer, night_factor: 1.0}
+  fossil dig:       {label: Fossil dig lamp battery,     sector: fossil dig,       icon: battery, night_factor: 1.5}
+  crater:           {label: Crater sample freezer,       sector: crater,           icon: freezer, night_factor: 0.75}
+  lava tube:        {label: Lava tube light battery,     sector: lava tube,        icon: battery, night_factor: 1.0}
+  dune field:       {label: Dune field sand pump,        sector: dune field,       icon: drill,   night_factor: 1.25}
+  canyon overlook:  {label: Canyon overlook camera,      sector: canyon overlook,  icon: battery, night_factor: 0.75}
+  dry riverbed:     {label: Dry riverbed probe battery,  sector: dry riverbed,     icon: battery, night_factor: 1.25}
+  meteorite site:   {label: Meteorite site scanner,      sector: meteorite site,   icon: battery, night_factor: 1.0}
+  salt flats:       {label: Salt flats brine pump,       sector: salt flats,       icon: water,   night_factor: 0.75}

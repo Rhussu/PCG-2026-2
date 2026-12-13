@@ -31,7 +31,7 @@ from typing import Any
 
 import networkx as nx
 
-from colony.config import ARES_WORLD, build_world, level_name, load_world, world_levels
+from colony.config import ARES_WORLD, build_world, level_name, load_world, merge, validate, world_levels
 from colony.manual import build_manual
 from colony.manual import settings as manual_settings
 from colony.missions import ITEM, RECHARGE_TICKS, Mission, get_mission, mission_id
@@ -57,10 +57,12 @@ _NOTE = re.compile(r"\s*\([^()]*\)$")  # La nota de la lista, "go to road to ant
 
 class ColonyEnv:
     def __init__(self, level: str | None = None, seed: int = 0, horizon: int | None = None,
-                 truth_log: str | Path | None = None, world: str | Path | None = None) -> None:
+                 truth_log: str | Path | None = None, world: str | Path | None = None,
+                 generate: dict[str, Any] | None = None) -> None:
         """El nivel `level` del mundo `world` (por defecto, Colonia Ares). Sin `level`: el primer nivel del mundo, o
-        el único si el mundo no tiene niveles.
+        el único si el mundo no tiene niveles. `generate` cambia cantidades del generador, como {"sectors": 15}.
         """
+        self.generate = dict(generate or {})
         self.world_path = Path(world) if world else ARES_WORLD
         if level is None and (levels := world_levels(self.world_path)):
             level = levels[0]
@@ -99,6 +101,9 @@ class ColonyEnv:
         self.mission_id = mission_id(config["mission"]["type"])
         self.level, self.level_title = config["level"], config["level_title"]
         self.mission = get_mission(self.mission_id)
+        if self.generate:
+            config = merge(config, {"generate": self.generate})
+            validate(config, f"{self.world_path.name} ({self.level_name})")
         self.spec = build_world(config, self.seed)
         manual = manual_settings(config)
         self.manual: dict[str, Any] | None = None if manual is None else {
@@ -283,7 +288,8 @@ class ColonyEnv:
                 commands.append((f"go to {sector}", f"{ticks} h{unexplored(sector)}"))
         commands.append((WAIT_COMMAND, f"write the hours, from 1 to {MAX_WAIT}; for example 'wait 5'"))
         if "recharge" in self.mission.actions:
-            commands += [(f"recharge {m.mid}", "") for m in model.modules_in(player.sector)]
+            commands += [(f"recharge {m.mid}", "") for m in model.modules_in(player.sector)
+                         if m.state["charge_left"] is None]  # Mientras carga, el entorno la rechazaría
         if self.delivers and player.road is None:
             if self.holder == PLAYER:
                 commands += [(f"give {self.item} to {r.rid}", "") for r in model.robots_in(player.sector)]

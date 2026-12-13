@@ -9,20 +9,23 @@ el replay): un sector se descubre al estar en él, junto con sus salidas; una re
 sector.
 
 Todo lo que depende del mundo (sectores, pasillos, posiciones, íconos y colores) viene en un `Layout`, armado desde el
-`WorldSpec` (en vivo) o desde las reglas del log (replay). Sin `Layout`, se dibuja Colonia Ares.
+`WorldSpec` (en vivo) o desde las reglas del log (replay). El lienzo crece con la cantidad de sectores, para que un
+mapa de 20 quede tan despejado como uno de 9.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
-from functools import cache
 from html import escape
 from typing import Any
 
 from colony.world import Sector, WorldSpec
 
-WIDTH, HEIGHT = 920, 760
-# Los sectores se reparten en este rectángulo del SVG (con Colonia Ares, 150 px por unidad en x y 140 en y)
-MAP_LEFT, MAP_RIGHT, MAP_TOP, MAP_BOTTOM = 110, 830, 108, 640
+WIDTH, HEIGHT = 920, 928  # El lienzo de un mundo de hasta BASE_SECTORS sectores (ver `Layout.width`)
+BASE_SECTORS = 9
+# Márgenes del lienzo: los sectores se reparten en lo que queda. Arriba va el reloj y abajo la leyenda: en un mundo
+# generado cualquier rincón puede tener un sector.
+MARGIN_LEFT, MARGIN_RIGHT, MARGIN_TOP, MARGIN_BOTTOM = 110, 90, 168, 226
 ROBOT_PALETTE = ["#c0392b", "#e67e22", "#2980b9", "#8e44ad", "#16a085", "#7f8c8d"]  # Robots sin `color` propio
 ROBOT_SLOTS = [(-60, -8), (60, -8), (-60, 28), (60, 28)]
 PLAYER_OFFSET = (0, -66)  # Sobre el sector: a los lados van los robots
@@ -48,13 +51,17 @@ class Layout:
         xs = [s.pos[0] for s in self.sectors.values()] or [0.0]
         ys = [s.pos[1] for s in self.sectors.values()] or [0.0]
         self._x0, self._x1, self._y0, self._y1 = min(xs), max(xs), min(ys), max(ys)
+        scale = max(1.0, math.sqrt(len(self.sectors) / BASE_SECTORS))
+        self.width, self.height = round(WIDTH * scale), round(HEIGHT * scale)
 
     def xy(self, sector: str) -> tuple[float, float]:
         """Posición del sector en el SVG: las coordenadas del archivo, estiradas al rectángulo del mapa."""
         x, y = self.sectors[sector].pos
         dx, dy = self._x1 - self._x0, self._y1 - self._y0
-        px = (MAP_LEFT + MAP_RIGHT) / 2 if dx == 0 else MAP_LEFT + (x - self._x0) / dx * (MAP_RIGHT - MAP_LEFT)
-        py = (MAP_TOP + MAP_BOTTOM) / 2 if dy == 0 else MAP_TOP + (self._y1 - y) / dy * (MAP_BOTTOM - MAP_TOP)
+        left, right = MARGIN_LEFT, self.width - MARGIN_RIGHT
+        top, bottom = MARGIN_TOP, self.height - MARGIN_BOTTOM
+        px = (left + right) / 2 if dx == 0 else left + (x - self._x0) / dx * (right - left)
+        py = (top + bottom) / 2 if dy == 0 else top + (self._y1 - y) / dy * (bottom - top)
         return px, py
 
     def robot_color(self, rid: str) -> str:
@@ -77,11 +84,10 @@ class Layout:
 
     @classmethod
     def from_rules(cls, rules: dict[str, Any]) -> Layout:
-        """Desde las reglas del log de una partida (`rules_dict`). Los logs anteriores a los mundos en archivo no
-        traen sectores: son de Colonia Ares.
-        """
+        """Desde las reglas del log de una partida (`rules_dict`)."""
         if "sectors" not in rules:
-            return ares_layout()
+            raise ValueError("Esta partida es de antes de los mundos en archivo (9-dic) y su log no trae el mapa: no se "
+                             "puede dibujar.")
         sectors = {name: Sector(name, bool(info["pressurized"]), tuple(info["pos"]), info["description"],
                                 info.get("icon", "")) for name, info in rules["sectors"].items()}
         charge = {mid: m["charge"]["duration"] for mid, m in rules.get("modules", {}).items()
@@ -93,23 +99,12 @@ class Layout:
                    charge_hours=charge)
 
 
-@cache
-def ares_layout() -> Layout:
-    """El dibujo de Colonia Ares: el mapa y las reservas de Level 1K y los colores de los robots de Level 1I."""
-    from dataclasses import replace
-
-    from colony.config import ARES_WORLD, build_world, load_world
-    reserves = Layout.from_spec(build_world(load_world(ARES_WORLD, "1K"), seed=0))
-    robots = build_world(load_world(ARES_WORLD, "1I"), seed=0)
-    return replace(reserves, robot_colors=dict(robots.robot_colors))
-
-
-def xy(sector: str, layout: Layout | None = None) -> tuple[float, float]:
+def xy(sector: str, layout: Layout) -> tuple[float, float]:
     """Posición del sector en el SVG."""
-    return (layout or ares_layout()).xy(sector)
+    return layout.xy(sector)
 
 
-def place_point(place: str | list[str] | None, layout: Layout | None = None) -> tuple[float, float] | None:
+def place_point(place: str | list[str] | None, layout: Layout) -> tuple[float, float] | None:
     """Un lugar del jugador: un sector (su centro) o un camino [a, b] (su punto medio)."""
     if place is None:
         return None
@@ -119,7 +114,7 @@ def place_point(place: str | list[str] | None, layout: Layout | None = None) -> 
     return (xa + xb) / 2, (ya + yb) / 2
 
 
-def player_point(player: dict[str, Any], layout: Layout | None = None) -> tuple[float, float]:
+def player_point(player: dict[str, Any], layout: Layout) -> tuple[float, float]:
     """Dónde dibujar al jugador: junto a su sector, en el medio de su camino o entre los dos lugares si se mueve.
     Acepta el formato viejo del log (tránsito entre dos sectores, sin `road`).
     """
@@ -130,7 +125,7 @@ def player_point(player: dict[str, Any], layout: Layout | None = None) -> tuple[
         return place_point(player["road"], layout)
     a, b = place_point(player.get("transit_from"), layout), place_point(player.get("transit_to"), layout)
     if a is None or b is None:
-        return a or b or (WIDTH / 2, HEIGHT / 2)
+        return a or b or (layout.width / 2, layout.height / 2)
     return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
 
 
@@ -170,7 +165,7 @@ def sector_at(frames: list[dict[str, Any]], i: int) -> str | None:
     return None
 
 
-def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None, layout: Layout | None = None,
+def knowledge_from(frames: list[dict[str, Any]], layout: Layout, upto: int | None = None,
                    map_known: bool = False) -> Knowledge:
     """Lo que sabe el robot hasta el frame `upto` (por defecto, el último). Con `map_known` (el manual trae el mapa)
     conoce todos los sectores y pasillos desde el inicio; lo que no vio es el estado (reservas y robots).
@@ -185,7 +180,7 @@ def knowledge_from(frames: list[dict[str, Any]], upto: int | None = None, layout
         known.visited.add(sector)
         known.modules |= {mid for mid, m in frame["modules"].items() if m["sector"] == sector}
         known.robots |= {rid for rid, r in frame["robots"].items() if r["sector"] == sector}
-    corridors = (layout or ares_layout()).corridors
+    corridors = layout.corridors
     known.edges = {frozenset(edge) for edge in corridors if map_known or set(edge) & known.visited}
     known.sectors = set(known.visited).union(*known.edges) if known.edges else set(known.visited)
     return known
@@ -256,6 +251,33 @@ GENERIC_SECTOR_ICON = f"""
         <rect x="-28" y="14" width="56" height="6" rx="2" fill="#9aa7b2"/>
         <line x1="10" y1="-8" x2="16" y2="-22" stroke="#4d5d6c" stroke-width="2"/><circle cx="16" cy="-23" r="3"
         fill="#e67e22"/><rect x="-6" y="2" width="12" height="12" rx="1" fill="#5d6d7e"/>"""
+
+# Íconos por familia del catálogo, para los sectores que no tienen una ilustración propia
+SECTOR_ICONS |= {
+    "life": f"""
+        <path d="M-26 14 V2 A26 22 0 0 1 26 2 V14 Z" fill="#eaf7ee" {_STROKE}/>
+        <path d="M0 12 C-2 2 -14 2 -14 -8 C-4 -8 0 -2 0 4 C0 -6 6 -12 15 -12 C15 -2 6 2 0 6" fill="#27ae60" {_STROKE}/>
+        <rect x="-30" y="14" width="60" height="6" rx="2" fill="#9aa7b2"/>""",
+    "industry": f"""
+        <path d="M-28 14 V-6 L-14 2 V-6 L0 2 V-6 L14 2 V-20 H24 V14 Z" fill="#d5dbdb" {_STROKE}/>
+        <rect x="-20" y="5" width="8" height="5" fill="#f5b041"/><rect x="-6" y="5" width="8" height="5" fill="#f5b041"/>
+        <path d="M19 -23 q4 -5 0 -9" fill="none" stroke="#99a3a4" stroke-width="3" stroke-linecap="round"/>
+        <rect x="-32" y="14" width="64" height="6" rx="2" fill="#9aa7b2"/>""",
+    "energy": f"""
+        <rect x="-18" y="-18" width="36" height="32" rx="7" fill="#d6eaf8" {_STROKE}/>
+        <path d="M4 -14 L-8 1 H0 L-4 11 L9 -5 H1 Z" fill="#f1c40f" stroke="#7d6608" stroke-width="1.2"/>
+        <path d="M-18 6 H-28 V14 M18 6 H28 V14" fill="none" stroke="#4d5d6c" stroke-width="3"/>
+        <rect x="-32" y="14" width="64" height="6" rx="2" fill="#9aa7b2"/>""",
+    "science": f"""
+        <path d="M-20 14 V2 A20 20 0 0 1 20 2 V14 Z" fill="#e8daef" {_STROKE}/>
+        <path d="M-2 -8 L16 -26 L23 -19 L6 -1 Z" fill="#5d6d7e" {_STROKE}/><circle cx="20" cy="-23" r="4" fill="#85c1e9"/>
+        <rect x="-5" y="4" width="10" height="10" rx="1" fill="#5d6d7e"/>
+        <rect x="-26" y="14" width="52" height="6" rx="2" fill="#9aa7b2"/>""",
+    "terrain": f"""
+        <path d="M-32 18 L-14 -14 L-4 2 L8 -22 L32 18 Z" fill="#cd8d63" {_STROKE}/>
+        <path d="M8 -22 L14 -11 L8 -7 L2 -12 Z M-14 -14 L-9 -5 L-15 -3 L-19 -6 Z" fill="#f0d3bb"/>
+        <ellipse cx="0" cy="18" rx="34" ry="4" fill="#b9774f"/>""",
+}
 
 # Glifo de cada reserva (junto a su medidor), según su `icon`
 MODULE_GLYPHS: dict[str, str] = {
@@ -335,8 +357,7 @@ def charge_progress(module: dict[str, Any], charge_hours: int = DEFAULT_CHARGE_H
     return max(0.0, min(1.0, 1 - charge_left / max(charge_hours, 1)))
 
 
-def _gauge(mid: str, module: dict[str, Any], label: str, seen: bool, layout: Layout | None = None) -> str:
-    layout = layout or ares_layout()
+def _gauge(mid: str, module: dict[str, Any], label: str, seen: bool, layout: Layout) -> str:
     level = max(0.0, min(float(module["level"]), 100.0))
     color = "#27ae60" if level >= 50 else "#f39c12" if level >= 20 else "#c0392b"
     progress = charge_progress(module, layout.charge_hours.get(mid, DEFAULT_CHARGE_HOURS))
@@ -425,27 +446,26 @@ def _robot(rid: str, robot: dict[str, Any], label: str, kind: str, x: float, y: 
 
 # ---------------------------------------------------------------------- el mapa completo
 
-def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[str], int] | None = None,
+def render_map(frame: dict[str, Any], known: Knowledge, layout: Layout, costs: dict[frozenset[str], int] | None = None,
                airlocks: set[frozenset[str]] | None = None, labels: dict[str, dict[str, str]] | None = None,
-               estimate: dict[str, Any] | None = None, title: str = "", layout: Layout | None = None) -> str:
+               estimate: dict[str, Any] | None = None, title: str = "") -> str:
     """SVG de la colonia en un frame. `labels` trae el nombre y tipo de cada robot y el nombre de cada reserva;
     `estimate` (opcional), lo que creía la memoria del agente: sus robots fuera de lugar se dibujan punteados.
-    `layout`: el dibujo del mundo (por defecto, Colonia Ares).
+    `layout`: el dibujo del mundo.
     """
-    layout = layout or ares_layout()
     costs = costs or {}
     airlocks = airlocks or set()
     labels = labels or {}
     night = frame.get("daylight") is False
-    out = [f'<svg viewBox="0 0 {WIDTH} {HEIGHT}" width="100%" xmlns="http://www.w3.org/2000/svg" '
-           f'font-family="system-ui, -apple-system, Segoe UI, sans-serif" style="max-width:{WIDTH}px;display:block">',
+    out = [f'<svg viewBox="0 0 {layout.width} {layout.height}" width="100%" xmlns="http://www.w3.org/2000/svg" '
+           f'font-family="system-ui, -apple-system, Segoe UI, sans-serif" style="max-width:{layout.width}px;display:block">',
            CHARGE_PATTERN,
-           f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#f5e6d3"/>',
+           f'<rect width="{layout.width}" height="{layout.height}" rx="14" fill="#f5e6d3"/>',
            '<ellipse cx="250" cy="300" rx="230" ry="60" fill="#efdcc5"/>'
            '<ellipse cx="700" cy="560" rx="200" ry="50" fill="#efdcc5"/>'
            '<ellipse cx="620" cy="190" rx="150" ry="36" fill="#efdcc5"/>']
     if night:
-        out.append(f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#1c2f6b" opacity=".36"/>')
+        out.append(f'<rect width="{layout.width}" height="{layout.height}" rx="14" fill="#1c2f6b" opacity=".36"/>')
 
     for a, b in layout.corridors:
         edge = frozenset((a, b))
@@ -519,13 +539,14 @@ def render_map(frame: dict[str, Any], known: Knowledge, costs: dict[frozenset[st
                f'{frame["hour"]:02d}:00</text>'
                f'<text x="58" y="52" font-size="14" fill="#566573" stroke="#fdfefe" stroke-width="3" '
                f'paint-order="stroke">{escape(title)}</text></g>')
-    out.append(_legend(storms="storms" in frame and bool(frame["storms"])))
+    out.append(_legend(layout, storms="storms" in frame and bool(frame["storms"])))
     out.append("</svg>")
     return "".join(out)
 
 
-def _legend(storms: bool = False) -> str:
-    x0, y0 = 652, 662 - (25 if storms else 0)  # Abajo a la derecha: el único rincón sin sectores
+def _legend(layout: Layout, storms: bool = False) -> str:
+    height = 86 + (25 if storms else 0)
+    x0, y0 = layout.width - 268, layout.height - height - 12
     items = [
         '<circle cx="8" cy="0" r="7" fill="#d9ecf7" stroke="#8fb3c9" stroke-width="1.5"/>'
         '<text x="22" y="4" font-size="13" fill="#2c3e50">presurizado</text>',
@@ -541,7 +562,6 @@ def _legend(storms: bool = False) -> str:
                      '<text x="22" y="4" font-size="13" fill="#2c3e50">cerrado por tormenta</text>')
     rows = "".join(f'<g transform="translate({12 + i * 122} 19)">{item}</g>' for i, item in enumerate(items[:2]))
     rows += "".join(f'<g transform="translate(12 {44 + i * 25})">{item}</g>' for i, item in enumerate(items[2:]))
-    height = 86 + (25 if storms else 0)
     return (f'<g transform="translate({x0} {y0})"><rect width="256" height="{height}" rx="10" fill="#fdfefe" '
             f'fill-opacity=".85" stroke="#d5c4b1"/>{rows}</g>')
 
@@ -710,8 +730,8 @@ def _live_robot(rid: str, seen: tuple[int, str, dict[str, Any]], now: int, x: fl
             f'</g>{badge}</g>')
 
 
-def _live_header(frame: dict[str, Any], subtitle: str, hours_left: int | None) -> str:
-    """Arriba al centro, bajo el borde: entre los sectores de la fila de arriba (no los tapa)."""
+def _live_header(frame: dict[str, Any], layout: Layout, subtitle: str, hours_left: int | None) -> str:
+    """Arriba al centro, en el margen que queda sobre el mapa."""
     night = frame.get("daylight") is False
     sky = ('<circle r="10" fill="#fde68a" stroke="#f5b301" stroke-width="2.5"/>' if not night else
            '<circle r="10.5" fill="#6f83a0"/><circle cx="5.5" cy="-4" r="9" fill="#ffffff"/>')
@@ -721,14 +741,14 @@ def _live_header(frame: dict[str, Any], subtitle: str, hours_left: int | None) -
         f'<rect x="{width - 108}" y="11" width="96" height="26" rx="13" fill="#f4f6f8" stroke="{LIVE["ring"]}"/>'
         f'<text x="{width - 60}" y="29" text-anchor="middle" font-size="12.5" font-weight="600" '
         f'fill="#4a5562">quedan {hours_left} h</text>')
-    return (f'<g transform="translate({WIDTH / 2 - width / 2:.0f} 10)">'
+    return (f'<g transform="translate({layout.width / 2 - width / 2:.0f} 10)">'
             f'<rect width="{width}" height="48" rx="13" fill="#ffffff" stroke="{LIVE["border"]}" filter="url(#soft)"/>'
             f'<g transform="translate(26 24)">{sky}</g>'
             f'<text x="46" y="21" font-size="15.5" font-weight="700" fill="{LIVE["text"]}">{escape(title)}</text>'
             f'<text x="46" y="38" font-size="11.5" fill="{LIVE["muted"]}">{escape(subtitle)}</text>{chip}</g>')
 
 
-def _live_legend(storms: bool) -> str:
+def _live_legend(layout: Layout, storms: bool) -> str:
     items = [
         f'<circle cx="8" cy="0" r="7" fill="{LIVE["pressurized"]}" stroke="#9cb8cc" stroke-width="1.5"/>'
         '<text x="22" y="4" font-size="12.5">presurizado</text>',
@@ -751,19 +771,18 @@ def _live_legend(storms: bool) -> str:
     cells = "".join(f'<g transform="translate({14 + (i % 2) * 118} {20 + (i // 2) * 24})" fill="{LIVE["text"]}">'
                     f'{item}</g>' for i, item in enumerate(items))
     height = 14 + rows * 24
-    return (f'<g transform="translate({WIDTH - 262} {HEIGHT - height - 14})"><rect width="248" height="{height}" '
+    return (f'<g transform="translate({layout.width - 262} {layout.height - height - 14})"><rect width="248" height="{height}" '
             f'rx="12" fill="#ffffff" fill-opacity=".92" stroke="{LIVE["border"]}" filter="url(#soft)"/>{cells}</g>')
 
 
-def render_live_map(frame: dict[str, Any], know: LiveKnowledge, layout: Layout | None = None, subtitle: str = "",
+def render_live_map(frame: dict[str, Any], know: LiveKnowledge, layout: Layout, subtitle: str = "",
                     hours_left: int | None = None) -> str:
     """SVG de la vista en vivo: solo lo que sabe el robot. De `frame` (la verdad) se usan solo la hora, el día o la
     noche y dónde está el jugador, que el robot siempre sabe; lo demás sale de `know`.
     """
-    layout = layout or ares_layout()
     night = frame.get("daylight") is False
     known = know.sectors
-    out = [f'<svg viewBox="0 0 {WIDTH} {HEIGHT}" width="100%" xmlns="http://www.w3.org/2000/svg" '
+    out = [f'<svg viewBox="0 0 {layout.width} {layout.height}" width="100%" xmlns="http://www.w3.org/2000/svg" '
            f'font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif" style="display:block">',
            CHARGE_PATTERN,
            '<defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">'
@@ -771,12 +790,12 @@ def render_live_map(frame: dict[str, Any], know: LiveKnowledge, layout: Layout |
            '<filter id="soft" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="2" '
            'stdDeviation="3" flood-color="#5b4a33" flood-opacity=".12"/></filter>'
            '<filter id="gray"><feColorMatrix type="saturate" values="0"/></filter></defs>',
-           f'<rect width="{WIDTH}" height="{HEIGHT}" rx="16" fill="{LIVE["paper"]}"/>',
-           f'<rect width="{WIDTH}" height="{HEIGHT}" rx="16" fill="url(#grid)"/>',
+           f'<rect width="{layout.width}" height="{layout.height}" rx="16" fill="{LIVE["paper"]}"/>',
+           f'<rect width="{layout.width}" height="{layout.height}" rx="16" fill="url(#grid)"/>',
            '<g fill="#efe3d2" opacity=".55"><ellipse cx="250" cy="300" rx="230" ry="60"/>'
            '<ellipse cx="700" cy="560" rx="200" ry="50"/><ellipse cx="620" cy="190" rx="150" ry="36"/></g>']
     if night:
-        out.append(f'<rect width="{WIDTH}" height="{HEIGHT}" rx="16" fill="#1c2f6b" opacity=".16"/>')
+        out.append(f'<rect width="{layout.width}" height="{layout.height}" rx="16" fill="#1c2f6b" opacity=".16"/>')
 
     for a, b in layout.corridors:
         if frozenset((a, b)) in know.edges:
@@ -827,7 +846,7 @@ def render_live_map(frame: dict[str, Any], know: LiveKnowledge, layout: Layout |
                        f'sobre {escape(storm["sector"])}: cierra sus caminos ({storm.get("ticks_left", "?")} h más)'
                        f'</title>{STORM_ICON}</g>')
     out += names
-    out.append(_live_header(frame, subtitle, hours_left))
-    out.append(_live_legend(storms=bool(know.storms or know.closed)))
+    out.append(_live_header(frame, layout, subtitle, hours_left))
+    out.append(_live_legend(layout, storms=bool(know.storms or know.closed)))
     out.append("</svg>")
     return "".join(out)

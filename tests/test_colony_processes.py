@@ -2,13 +2,14 @@ import random
 
 import pytest
 
-from colony.config import ARES_WORLD, build_world, load_world
+from ares_fijo import ARES_FIJO, fixed_env
+from colony.config import build_world, load_world
 from colony.processes import Consume, Cycle, DayNight, Stop, Supply, Timer
 
 
 def routes():
     """Las rutinas de los robots de Colonia Ares (Level 1I: con esclusas y robots en movimiento)."""
-    spec = build_world(load_world(ARES_WORLD, "1I"), seed=0)
+    spec = build_world(load_world(ARES_FIJO, "1I"), seed=0)
     return {robot.rid: robot.cycle for robot in spec.robots}
 
 
@@ -129,16 +130,16 @@ def test_night_drains_at_its_own_rate_and_robots_rest_until_sunrise():
 
 
 def test_level_2_turns_the_night_on_and_the_agent_sees_a_robot_resting():
-    from colony.env import ColonyEnv
+
     from sim.belief import SimBelief
 
-    from tests.test_colony_manual import ARES_MANUAL
+    from test_colony_manual import ARES_MANUAL
 
-    env = ColonyEnv("2K", 0, world=ARES_MANUAL)
+    env = fixed_env("2K", 0, world=ARES_MANUAL)
     env.reset()
     assert any(m.supply.consume.varies for m in env.model.modules.values())
     assert "% per hour at night" in env.manual["text"]
-    env = ColonyEnv("2I", 0)
+    env = fixed_env("2I", 0)
     _, infos = env.reset()
     belief = SimBelief(env.oracle_rules())
     belief.ingest(infos["perception"])
@@ -162,9 +163,9 @@ def test_level_2_turns_the_night_on_and_the_agent_sees_a_robot_resting():
 
 
 def test_night_rules_need_a_day_and_night(tmp_path):
-    from colony.config import ARES_WORLD, WorldConfigError
+    from colony.config import WorldConfigError
 
     path = tmp_path / "sin_noche.yaml"
-    path.write_text(f"extends: {ARES_WORLD}\nlevels:\n  1I: {{robots: {{D1: {{night: rest}}}}}}\n", encoding="utf-8")
+    path.write_text(f"extends: {ARES_FIJO}\nlevels:\n  1I: {{robots: {{D1: {{night: rest}}}}}}\n", encoding="utf-8")
     with pytest.raises(WorldConfigError, match="no tiene 'daynight'"):
         load_world(path, "1I")

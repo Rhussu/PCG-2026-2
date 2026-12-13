@@ -78,6 +78,7 @@ class WorldSpec:
     reserve_icons: dict[str, str] = field(default_factory=dict)  # Solo para dibujar
     robot_colors: dict[str, str] = field(default_factory=dict)  # Solo para dibujar
     storms: list[StormSpec] = field(default_factory=list)
+    generation: dict[str, Any] = field(default_factory=dict)  # Cómo se generó (variante, ritmo, rechazos); solo al log
 
     def rules(self) -> dict[str, Any]:
         """Reglas verdaderas, sin estado inicial: procesos de cada entidad, mapa y reloj (copias)."""
@@ -110,6 +111,7 @@ class WorldSpec:
             "reserve_icons": self.reserve_icons,
             "robot_colors": self.robot_colors,
             "storms": {t.sid: {"label": t.label, **t.cycle.to_dict()} for t in self.storms},
+            **({"generation": self.generation} if self.generation else {}),
         }
 
 
@@ -320,6 +322,6 @@ class ColonyModel(mesa.Model):
         }
 
 
-def seeded_rng(seed: int, salt: str) -> random.Random:
+def seeded_rng(seed: int | str, salt: str) -> random.Random:
     """Generador independiente por uso, para que agregar un uso no cambie los demás."""
     return random.Random(f"{seed}:{salt}")

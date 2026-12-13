@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import random
+import re
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +175,13 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
     sectors = config.get("sectors")
     if not isinstance(sectors, dict) or not sectors:
         raise WorldConfigError(f"{name}: falta 'sectors' (los lugares del mapa).")
+    if "generate" in config:  # Un catálogo y cantidades: el mundo de cada semilla se valida al generarlo
+        from colony.generator import check
+        check(config, errors)
+        _check_names(config, errors)
+        if errors:
+            raise WorldConfigError(f"{name}: " + "\n  ".join(["el mundo tiene errores:", *errors]))
+        return
     for sector, info in sectors.items():
         if not isinstance(info, dict):
             errors.append(f"sectors.{sector}: debe ser un mapa (pressurized, pos, description...).")
@@ -302,8 +310,24 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
             if "goal" in mission or "threshold" in mission:
                 errors.append("mission.goal y mission.threshold ya no existen: keep_alive se mide en horas-reserva "
                               "en 0 y siempre llega al plazo.")
+    _check_names(config, errors)
     if errors:
         raise WorldConfigError(f"{name}: " + "\n  ".join(["el mundo tiene errores:", *errors]))
+
+
+def _check_names(config: dict[str, Any], errors: list[str]) -> None:
+    """Los nombres que se escriben en los comandos: el entorno los lee en minúsculas (los robots, en mayúsculas)."""
+    for key in ("sectors", "reserves"):
+        for name in config.get(key) or {}:
+            if not re.fullmatch(r"[a-z0-9]+(?: [a-z0-9]+)*", str(name)):
+                errors.append(f"{key}.{name}: usa minúsculas, números y espacios simples (es parte de los comandos).")
+    for rid in config.get("robots") or {}:
+        if not re.fullmatch(r"[A-Z0-9_]+", str(rid)):
+            errors.append(f"robots.{rid}: usa mayúsculas y números, sin espacios (es parte de los comandos).")
+    mission = config.get("mission")
+    item = mission.get("item") if isinstance(mission, dict) else None
+    if isinstance(item, str) and item != " ".join(item.lower().split()):
+        errors.append(f"mission.item: usa minúsculas y espacios simples, y se dio {item!r}.")
 
 
 def _check_range(value: Any, where: str, errors: list[str], minimum: int = 1) -> None:
@@ -398,7 +422,7 @@ def night_clock(config: dict[str, Any]) -> NightClock | None:
                       int(daynight.get("sunset", 18)))
 
 
-def _robots(config: dict[str, Any], graph: nx.Graph, seed: int) -> list[RobotSpec]:
+def _robots(config: dict[str, Any], graph: nx.Graph, seed: int | str) -> list[RobotSpec]:
     rng = seeded_rng(seed, "robots")
     clock = night_clock(config)
     default_mode = config.get("robot_mode", "routine")
@@ -419,14 +443,15 @@ def _robots(config: dict[str, Any], graph: nx.Graph, seed: int) -> list[RobotSpe
     return robots
 
 
-def _modules(config: dict[str, Any], seed: int) -> list[ModuleSpec]:
+def _modules(config: dict[str, Any], seed: int | str) -> list[ModuleSpec]:
     reserves = config.get("reserves") or {}
     rules = config.get("reserve_rules") or {}
     clock = night_clock(config)
     used = list(rules.get("use", list(reserves)))
     own = [[reserves[mid].get(key) for mid in used] for key in ("start", "drain", "charge_hours")]
     starts = assign(own[0], rules.get("start"), seeded_rng(seed, "modules"))
-    rates = assign(own[1], rules.get("drain"), seeded_rng(seed, "rates"))
+    pace = float(config.get("pace", 1))  # Un mundo generado grande gasta más lento (ver `colony.generator`)
+    rates = [round(float(r) / pace, 2) for r in assign(own[1], rules.get("drain"), seeded_rng(seed, "rates"))]
     modules = []
     for i, mid in enumerate(used):
         info = reserves[mid]
@@ -443,7 +468,7 @@ def _draw(value: Any, rng: random.Random) -> int:
     return rng.randint(value[0], value[1]) if isinstance(value, list) else int(value)
 
 
-def _storms(config: dict[str, Any], graph: nx.Graph, seed: int) -> list[StormSpec]:
+def _storms(config: dict[str, Any], graph: nx.Graph, seed: int | str) -> list[StormSpec]:
     """Cada tormenta con su rutina: una ruta fija, o una caminata al azar por sectores vecinos sin repetir (con su
     generador propio, `storms`, para no cambiar los demás sorteos). Al final de la ruta, `calm` horas sin tormenta.
     """
@@ -474,7 +499,18 @@ def _storms(config: dict[str, Any], graph: nx.Graph, seed: int) -> list[StormSpe
 
 
 def build_world(config: dict[str, Any], seed: int) -> WorldSpec:
-    """El mundo de una semilla: reglas y estado inicial, listos para `ColonyModel`."""
+    """El mundo de una semilla: reglas y estado inicial, listos para `ColonyModel`. Si el archivo trae `generate`, lo
+    arma el generador (`colony.generator`).
+    """
+    if "generate" in config:
+        from colony.generator import expand
+        config = expand(config, seed)
+    return build_explicit(config, seed)
+
+
+def build_explicit(config: dict[str, Any], seed: int | str) -> WorldSpec:
+    """Un mundo con todo dicho (mapa, rutinas, reservas y misión), sin generador."""
+    seed = config.get("draw", seed)  # Un mundo generado sortea con su variante de la semilla
     graph = build_graph(config)
     daynight = config.get("daynight")
     sectors = {
@@ -501,4 +537,5 @@ def build_world(config: dict[str, Any], seed: int) -> WorldSpec:
                        for mid in (config.get("reserve_rules") or {}).get("use", config.get("reserves") or {})},
         robot_colors={rid: info["color"] for rid, info in (config.get("robots") or {}).items() if "color" in info},
         storms=_storms(config, graph, seed),
+        generation=dict(config.get("generation") or {}),
     )

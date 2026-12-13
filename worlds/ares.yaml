@@ -1,145 +1,64 @@
-# Colonia Ares: el mundo y sus niveles en un solo archivo.
+# Colonia Ares: un mundo distinto por cada semilla, con sus niveles en un solo archivo.
 #
-# Arriba está el mundo completo (mapa, robots, reservas, el robot del agente y el manual). Abajo, en `levels`, cada
-# nivel dice qué partes del mundo funcionan: es un cambio sobre el mundo (mezcla profunda: un mapa se combina clave a
-# clave, una lista o un valor se reemplaza entero y `null` borra la clave). Un nivel puede partir de otro con
-# `extends: <nivel>`. Se elige con `-l 1K` (o `--level`); se muestra como "Level 1K".
+# `generate` dice las cantidades (sectores, robots, reservas) y `colony/generator.py` arma con cada semilla una colonia
+# viable: elige los lugares de `catalogo.yaml`, los conecta, inventa las rutinas de los robots y comprueba con un
+# planificador que se pueda jugar bien. La misma semilla da siempre el mismo mundo.
+#
+# Cada nivel (`levels`) es un cambio sobre lo de arriba (mezcla profunda: un mapa se combina clave a clave, una lista o
+# un valor se reemplaza entero y `null` borra la clave) y puede partir de otro con `extends`. Se elige con `-l 1K`.
 #
 # Los niveles son una escalera de lo que la memoria tiene que seguir (decisión del usuario, 9-dic):
 #   Level 1K  mantener las reservas: se gastan solas, cada una a su ritmo (sin robots).
 #   Level 1I  entrega: llevar una pieza de un robot a otro; los dos siguen su rutina (sin reservas).
-#   Level 2K  1K de día y de noche: de noche cada reserva gasta distinto (`night_factor`).
-#   Level 2I  1I de día y de noche: de noche algunos robots se detienen a descansar (`night: rest`).
+#   Level 2K  1K de día y de noche: de noche cada reserva gasta distinto (`night_factor` en el catálogo).
+#   Level 2I  1I de día y de noche: de noche algunos robots se detienen a descansar (`night: rest` en el catálogo).
 #   Level 3   2K y 2I a la vez.
 #   Level 4   3 con tormentas que cierran caminos.
 # Ningún nivel se gana o se pierde: se mide en horas-reserva en 0 y en horas hasta entregar (`colony/outcome.py`).
 # La entrega termina la partida en 1I y 2I; en 3 y 4 la partida sigue hasta el plazo.
 #
-# Para crear una colonia nueva: copia este archivo, cambia el mapa, los robots, las reservas y los niveles, y córrela
-# con `python main.py colony --world worlds/<tu_colonia>.yaml -l <nivel> -a random` o mírala con
-# `COLONY_WORLD=worlds/<tu_colonia>.yaml solara run colony/viz.py`. Un archivo sin `levels` es un mundo de un solo
-# nivel (como `worlds/ejemplos/base_lunar.yaml`).
+# Para otra colonia: copia este archivo y cambia las cantidades o el catálogo. También se puede escribir un mundo a mano,
+# con su mapa y sus rutinas, sin `generate` (ver `worlds/ejemplos/base_lunar.yaml`). Se corre con
+# `python main.py colony --world worlds/<tu_colonia>.yaml -l <nivel> -a random`.
 #
-# Valores que se sortean con la semilla de la partida (así cada semilla es un mundo distinto, pero reproducible):
-#   {random: [a, b]}      un entero entre a y b (ambos incluidos), sorteado para cada entidad;
-#   {shuffle: [x, y, z]}  se reparten esos valores entre las entidades, en un orden al azar (uno por entidad);
-#   start: random         (robots) la fase de su rutina al empezar;
-#   parked_at: random     (robots estacionados) una de las paradas de su rutina.
-# Cada clase de sorteo usa su propio generador (robots, reservas, consumo, tormentas): cambiar uno no cambia los demás.
-#
-# Los textos en inglés (descripciones, etiquetas, actividades) son los que lee el agente LLM.
+# Valores que se sortean con la semilla:
+#   {random: [a, b]}      un entero entre a y b (ambos incluidos), sorteado para cada reserva;
+#   {shuffle: [x, y, z]}  se reparten esos valores en un orden al azar (si hay más o menos reservas que valores, se
+#                         reparten sobre el mismo rango).
 
+extends: catalogo.yaml
 name: Colonia Ares
+
+generate:
+  sectors: 9              # Cuántos lugares: de 3 a 20
+  extra_corridors: 0.35   # Pasillos además de los que conectan todo, como fracción de los sectores (0 = un árbol)
+  robots: 4
+  reserves: 5
+  routine:                # Las rutinas de los robots
+    stops: [2, 3]         # Cuántas paradas
+    hours: [2, 6]         # Horas en cada una
+    reach: 6              # Horas de viaje, a lo más, entre una parada y la siguiente
+  pace: auto              # En un mapa grande las reservas gastan más lento y el plazo es más largo (un número lo fija)
+  attempts: 50            # Variantes de la semilla que se prueban antes de dar un error
 
 clock:
   start_hour: 6            # El tick 0 es el sol 1 a esta hora
 
-# Sectores: los lugares del mapa. `pressurized` dice si es un módulo presurizado (un pasillo entre uno presurizado y
-# uno exterior cruza una esclusa). `pos` es solo para dibujar el mapa (x hacia la derecha, y hacia arriba). `icon` es
-# una de las ilustraciones de la visualización: habitat, greenhouse, workshop, charging station, solar plant,
-# antenna, landing pad, crater, ice mine (si falta, se dibuja un ícono genérico).
-sectors:
-  habitat:          {pressurized: true,  pos: [0.0, 1.0],   icon: habitat,          description: "the crew habitat, a pressurized module"}
-  greenhouse:       {pressurized: true,  pos: [-1.6, 1.9],  icon: greenhouse,       description: "the greenhouse, a pressurized module full of crops"}
-  workshop:         {pressurized: true,  pos: [1.6, 1.9],   icon: workshop,         description: "the workshop, a pressurized module with the ice processor"}
-  charging station: {pressurized: false, pos: [0.0, -0.4],  icon: charging station, description: "the charging station, a row of charging pads"}
-  solar plant:      {pressurized: false, pos: [-2.0, -0.4], icon: solar plant,      description: "the solar plant, rows of solar panels"}
-  antenna:          {pressurized: false, pos: [-1.6, -1.9], icon: antenna,          description: "the antenna that talks to Earth"}
-  landing pad:      {pressurized: false, pos: [0.6, -1.9],  icon: landing pad,      description: "the landing pad"}
-  crater:           {pressurized: false, pos: [2.4, -1.2],  icon: crater,           description: "the exploration crater"}
-  ice mine:         {pressurized: false, pos: [2.8, 0.6],   icon: ice mine,         description: "the ice mine"}
-
-# Pasillos: [sector, sector], o {between: [a, b], hours: N, label_at: f} para fijar sus horas o dónde va la etiqueta
-# de horas en el mapa (fracción desde el primer sector; por defecto 0.5).
-corridors:
-  - [habitat, greenhouse]
-  - [habitat, workshop]
-  - {between: [habitat, charging station], label_at: 0.72}   # Vertical: al medio caería bajo el medidor del hábitat
-  - [workshop, ice mine]
-  - [greenhouse, solar plant]
-  - [charging station, solar plant]
-  - [charging station, landing pad]
-  - [solar plant, antenna]
-  - [landing pad, antenna]
-  - [landing pad, crater]
-  - [crater, ice mine]
-
-# Horas de un pasillo que no las fija: `hours`, o `airlock_hours` si cruza una esclusa y `airlocks` está activo.
-# Las esclusas son parte del mapa: están activas en todos los niveles y el manual las dice.
+# Horas de un pasillo: `hours`, o `airlock_hours` si cruza una esclusa.
 travel:
   hours: 2
   airlock_hours: 3
 airlocks: true
 
-# Robots de la colonia (no los maneja el agente). `routine` son sus paradas: sector, horas y qué hace ahí; el viaje
-# entre paradas se agrega solo (camino más corto). `mode: routine` los mueve por su rutina; `mode: parked` los deja
-# quietos en `parked_at`. `robot_mode` es el modo de los que no dicen el suyo.
 robot_mode: routine
-robots:
-  M1:
-    label: Rover M1
-    kind: mining rover
-    color: "#c0392b"
-    start: random
-    parked_at: random
-    routine:
-      - {sector: ice mine, hours: 4, activity: loading ice}
-      - {sector: workshop, hours: 3, activity: unloading ice}
-  M2:
-    label: Rover M2
-    kind: mining rover
-    color: "#e67e22"
-    start: random
-    parked_at: random
-    routine:
-      - {sector: ice mine, hours: 3, activity: loading ice}
-      - {sector: charging station, hours: 4, activity: recharging}
-  D1:
-    label: Drone D1
-    kind: maintenance drone
-    color: "#2980b9"
-    start: random
-    parked_at: random
-    routine:
-      - {sector: solar plant, hours: 2, activity: cleaning panels}
-      - {sector: antenna, hours: 2, activity: inspecting the dish}
-      - {sector: landing pad, hours: 1, activity: inspecting the pad}
-      - {sector: charging station, hours: 2, activity: recharging}
-  E1:
-    label: Rover E1
-    kind: explorer rover
-    color: "#8e44ad"
-    start: random
-    parked_at: random
-    routine:
-      - {sector: landing pad, hours: 6, activity: waiting for the next trip}
-      - {sector: crater, hours: 5, activity: collecting samples}
 
-# Reservas que se pueden usar (cada nivel elige cuáles en `reserve_rules.use`; ninguna si no la nombra). `icon` es el
-# dibujo junto a su barra.
-reserves:
-  greenhouse: {label: Greenhouse water reserve, sector: greenhouse, icon: water}
-  habitat:    {label: Habitat oxygen reserve,   sector: habitat,    icon: oxygen}
-  antenna:    {label: Antenna battery,          sector: antenna,    icon: battery}
-  ice mine:   {label: Ice mine drill battery,   sector: ice mine,   icon: drill}
-  crater:     {label: Crater sample freezer,    sector: crater,     icon: freezer}
-
-reserve_rules:
-  use: []
-
-# El robot que maneja el agente: dónde empieza y qué lleva.
+# El robot que maneja el agente: dónde empieza (ese sector está en todos los mundos) y qué lleva.
 player:
   start: habitat
   carrying: []
 
-# El manual de la colonia (`colony/manual.py`): se entrega al llegar y se puede releer con read_manual. Trae solo
-# reglas (el mapa con sus esclusas, las rutinas de los robots, cómo se gasta y se recarga cada reserva, las
-# tormentas, el día y la noche), nunca el estado: dónde está cada robot ahora o cuánto le queda a cada reserva hay
-# que ir a verlo. Así todas las memorias parten sabiendo lo mismo y la comparación mide cómo siguen el estado.
-#
-# Por defecto Ares no trae manual (decisión del usuario, 10-dic): el agente descubre todo por sí mismo (el mapa y sus
-# pasillos al recorrerlos, las rutinas, las reservas y las tormentas al verlas). Para entregarlo, cambia `false` por
-# el bloque de abajo (o quita de `contents` lo que no quieras darle):
+# El manual de la colonia (`colony/manual.py`): solo reglas (el mapa, las rutinas, cómo se gasta cada reserva, las
+# tormentas), nunca el estado. Por defecto no hay (decisión del usuario, 10-dic): el agente descubre todo. Para darlo:
 #   manual:
 #     contents: [map, robots, reserves, storms]   # Qué trae
 #     show: first_turn                            # first_turn | every_turn | never
@@ -151,51 +70,38 @@ manual: false
 levels:
   1K:
     title: Mantener las reservas
-    robots: null                         # Sin robots: solo las reservas
+    generate: {robots: 0}
     reserve_rules:
-      use: [greenhouse, habitat, antenna, ice mine, crater]
       start: {random: [80, 100]}
-      drain: {shuffle: [0.5, 1.0, 1.5, 2.5, 4.0]}   # % por hora
+      # % por hora, antes del ritmo (`pace`). Con una reserva mucho más rápida que las demás bastaría quedarse junto a ella
+      drain: {shuffle: [1.0, 1.5, 2.0, 3.0, 3.5]}
       charge_hours: 3                    # Quedan llenas 3 h después de conectarlas
     mission:
       type: keep_alive
-      horizon: 72
+      horizon: 72                        # Horas, antes de aplicar el ritmo
 
   1I:
     title: Llevar la pieza de un robot a otro
-    robot_mode: routine
+    generate: {reserves: 0}
     mission:
-      type: deliver
-      item: spare part                   # La lleva el dron D1 y la necesita el rover M2
-      from: D1                           # Se recoge con 'take spare part from D1' (en el sector de D1)
-      to: M2                             # Se entrega con 'give spare part to M2' (en el sector de M2)
+      type: deliver                      # El generador elige quién la lleva y quién la necesita
+      item: spare part
       horizon: 48
 
   2K:
     title: Mantener las reservas, de día y de noche
     extends: 1K
     daynight: {sol_length: 24, sunrise: 6, sunset: 18}
-    # De noche cada reserva gasta su tasa por `night_factor` (1 = igual; 2 = el doble). El manual lo dice.
-    reserves:
-      antenna:  {night_factor: 1.5}      # Sin sol, la batería de la antena no recibe carga de los paneles
-      habitat:  {night_factor: 1.0}      # La tripulación respira igual
-      greenhouse: {night_factor: 0.75}   # De noche las plantas transpiran menos
-      ice mine: {night_factor: 1.25}     # Los calefactores del taladro trabajan más con el frío
-      crater:   {night_factor: 0.75}     # El congelador de muestras gasta menos con el frío de la noche
 
   2I:
     title: Llevar la pieza de un robot a otro, de día y de noche
     extends: 1I
     daynight: {sol_length: 24, sunrise: 6, sunset: 18}
-    # `night: rest`: de noche el robot se detiene donde está y descansa; al amanecer sigue su rutina desde ahí
-    # (`work`, por defecto, la sigue de noche). El manual lo dice.
-    robots:
-      D1: {night: rest}                  # El dron funciona con energía solar
-      E1: {night: rest}                  # El explorador no sale de noche
 
   "3":
     title: Reservas y entrega a la vez, de día y de noche
     extends: [2K, 2I]                    # Las dos partes juntas (se mezclan en orden)
+    generate: {robots: 4, reserves: 5}
     mission:
       type: [keep_alive, deliver]        # La entrega no termina la partida: sigue hasta el plazo
       horizon: 72

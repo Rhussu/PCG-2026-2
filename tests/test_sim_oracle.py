@@ -4,6 +4,7 @@ import networkx as nx
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
+from ares_fijo import fixed_env
 from agente.config import AgentConfig
 from agente.factory import create_agent, get_available_agents
 from agente.sim_memory_agent import SimOracleAgent
@@ -49,7 +50,7 @@ def random_walk(env: ColonyEnv, rng: random.Random, steps: int):
 def test_projection_matches_the_truth_for_everything_seen():
     for level in ("1I", "1K", "2K", "2I", "4"):
         for seed in range(6):
-            env = ColonyEnv(level, seed)
+            env = fixed_env(level, seed)
             rng = random.Random(seed)
             belief = None
             for perception in random_walk(env, rng, 30):
@@ -65,7 +66,7 @@ def test_projection_matches_the_truth_for_everything_seen():
 
 
 def test_predict_matches_the_future_truth():
-    env = ColonyEnv("1I", 3)
+    env = fixed_env("1I", 3)
     _, infos = env.reset()
     env.step("go to road to workshop")
     env.step("go to workshop")
@@ -80,7 +81,7 @@ def test_predict_matches_the_future_truth():
 
 
 def test_belief_knows_nothing_it_did_not_perceive():
-    env = ColonyEnv("1I", 2)
+    env = fixed_env("1I", 2)
     _, infos = env.reset()
     assert env.model.robots["M2"].sector != "habitat"  # No lo ve al empezar
     belief = SimBelief(env.oracle_rules())
@@ -94,7 +95,7 @@ def test_belief_knows_nothing_it_did_not_perceive():
 
 
 def test_sim_tools_explain_errors_instead_of_raising():
-    env = ColonyEnv("1I", 0)
+    env = fixed_env("1I", 0)
     env.reset()
     belief = SimBelief(env.oracle_rules())
     assert call_sim_tool(belief, "predict", {"entity": "Rover Z9", "hours": 2})[0] == "rejected"
@@ -121,7 +122,7 @@ def test_agent_queries_the_simulation_and_then_acts():
         calls(("predict", {"entity": "M2", "hours": 4})),
         calls(("execute_action", {"command": "wait 3"})),
     )
-    env = ColonyEnv("1I", 7)
+    env = fixed_env("1I", 7)
     episode = ColonyEpisode(agent, env, max_steps=1)
     episode.run()
 
@@ -142,7 +143,7 @@ def test_last_round_only_offers_the_action():
         calls(("execute_action", {"command": "wait 1"})),
         rounds=2,
     )
-    env = ColonyEnv("1I", 7)
+    env = fixed_env("1I", 7)
     ColonyEpisode(agent, env, max_steps=1).run()
     assert agent._llm.offered[-1] == {"execute_action"}
     assert agent.get_metrics()["sim_budget_exhausted"] == 1
@@ -154,7 +155,7 @@ def test_episode_probes_the_memory_against_the_truth():
         responses.append(calls(("execute_action", {"command": "wait 6"})))
         responses += [calls(("answer_question", {"answer": "unknown"}))] * 6
     agent = agent_with(*responses)
-    env = ColonyEnv("1K", 7)  # La entrega no tiene reservas: aquí hay sondeos de niveles
+    env = fixed_env("1K", 7)  # La entrega no tiene reservas: aquí hay sondeos de niveles
     episode = ColonyEpisode(agent, env, max_steps=3, probe_every=1, probe_seed=7)
     episode.run()
     assert episode.probes, "debería haber sondeos sobre lo percibido"
@@ -166,7 +167,7 @@ def test_episode_probes_the_memory_against_the_truth():
 
 
 def test_probes_only_ask_about_what_was_perceived_and_score_against_the_truth():
-    env = ColonyEnv("1I", 4)
+    env = fixed_env("1I", 4)
     _, infos = env.reset()
     tracker = PerceptionTracker()
     tracker.observe(infos["perception"])
@@ -212,7 +213,7 @@ from sim.belief import SnapshotBelief  # noqa: E402
 
 def test_bound_for_a_robot_never_seen_holds_for_its_true_phase():
     for seed in range(8):
-        env = ColonyEnv("1I", seed)
+        env = fixed_env("1I", seed)
         env.reset()
         belief = SimBelief(env.oracle_rules())
         text = belief.next_visit("M2", "charging station")
@@ -223,9 +224,9 @@ def test_bound_for_a_robot_never_seen_holds_for_its_true_phase():
 
 
 def test_never_seen_reserve_gets_what_the_rules_guarantee():
-    from tests.test_colony_manual import ARES_MANUAL
+    from test_colony_manual import ARES_MANUAL
 
-    env = ColonyEnv("1K", 0, world=ARES_MANUAL)
+    env = fixed_env("1K", 0, world=ARES_MANUAL)
     _, infos = env.reset()
     belief = SimBelief(env.oracle_rules())
     belief.ingest(infos["perception"])
@@ -237,7 +238,7 @@ def test_never_seen_reserve_gets_what_the_rules_guarantee():
 
 
 def test_margin_uses_the_known_route():
-    env = ColonyEnv("1K", 0)
+    env = fixed_env("1K", 0)
     _, infos = env.reset()
     belief = SimBelief(env.oracle_rules())
     belief.ingest(infos["perception"])
@@ -255,7 +256,7 @@ def test_margin_uses_the_known_route():
 
 
 def test_snapshot_keeps_what_it_saw_without_projecting():
-    env = ColonyEnv("1K", 0)
+    env = fixed_env("1K", 0)
     _, infos = env.reset()
     snap = SnapshotBelief()
     snap.ingest(infos["perception"])
@@ -276,7 +277,7 @@ def test_episode_feeds_each_perception_to_the_memory():
         calls(("execute_action", {"command": "go to greenhouse"})),
         calls(("execute_action", {"command": "wait 3"})),
     ], received=[], offered=[])
-    env = ColonyEnv("1K", 0)
+    env = fixed_env("1K", 0)
     episode = ColonyEpisode(agent, env, max_steps=3)
     episode.run()
     # Vio el invernadero al llegar (tick 2) y no lo volvió a ver: esperó ahí mismo, así que lo ve en su última
@@ -295,7 +296,7 @@ def test_factory_creates_the_snapshot_control():
 
 
 def test_probes_are_marked_discriminative_when_the_last_seen_answer_is_wrong():
-    env = ColonyEnv("1K", 0)
+    env = fixed_env("1K", 0)
     _, infos = env.reset()
     tracker = PerceptionTracker()
     tracker.observe(infos["perception"])
@@ -312,9 +313,9 @@ def test_probes_are_marked_discriminative_when_the_last_seen_answer_is_wrong():
 
 
 def test_time_budget_names_the_reserve_that_runs_out_first():
-    from tests.test_colony_manual import ARES_MANUAL
+    from test_colony_manual import ARES_MANUAL
 
-    env = ColonyEnv("1K", 0, world=ARES_MANUAL)
+    env = fixed_env("1K", 0, world=ARES_MANUAL)
     _, infos = env.reset()
     belief = SimBelief(env.oracle_rules())
     belief.ingest(infos["perception"])
@@ -345,7 +346,7 @@ def _arrival_lines_match_a_hand_computation(belief: SimBelief) -> None:
 
 
 def test_budget_on_arrival_counts_the_trip_and_the_way_back():
-    env = ColonyEnv("1K", 8)
+    env = fixed_env("1K", 8)
     _, infos = env.reset()
     belief = SimBelief(env.oracle_rules())
     belief.ingest(infos["perception"])
@@ -372,7 +373,7 @@ def test_colony_turn_shows_the_mission_once_and_not_inside_observations():
     agent = ClassicMemoryAgent(OFFLINE)
     agent._llm = FakeToolModel(responses=[calls(("execute_action", {"command": "wait 1"}))] * 3, received=[],
                                offered=[])
-    env = ColonyEnv("1K", 0)
+    env = fixed_env("1K", 0)
     episode = ColonyEpisode(agent, env, max_steps=3)
     episode.run()
     human = agent._llm.received[-1][1].content

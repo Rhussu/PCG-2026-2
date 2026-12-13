@@ -1,4 +1,5 @@
 """Level 1K discrimina memorias: lo comprueban políticas fijas sin LLM (horas-reserva en 0)."""
+from ares_fijo import ARES_FIJO
 from colony.calibration import POLICIES, calibrate, parse_seeds
 
 SEEDS = range(25)
@@ -6,7 +7,7 @@ SEEDS = range(25)
 
 def test_level_1k_needs_projection():
     results = calibrate("1K", SEEDS, ("idle", "memoryless", "tour", "snapshot_guess", "snapshot_learn",
-                                                "projection", "full"))
+                                                "projection", "full"), world=ARES_FIJO)
     clean = {name: r["clean_rate"] for name, r in results.items()}  # Partidas sin ninguna hora en 0
     zero = {name: r["zero_hours"] for name, r in results.items()}  # Horas-reserva en 0 (menos es mejor)
     assert clean["full"] >= 0.9 and zero["full"] <= 0.5, (clean, zero)  # Se puede no vaciar ninguna
@@ -25,7 +26,7 @@ def test_parse_seeds_and_policy_names():
 
 
 def test_level_1i_needs_projection_to_find_the_robots():
-    results = calibrate("1I", range(25), ("idle", "memoryless", "tour", "snapshot_learn", "projection", "full"))
+    results = calibrate("1I", range(25), ("idle", "memoryless", "tour", "snapshot_learn", "projection", "full"), world=ARES_FIJO)
     hours = {name: r["delivery_hours"] for name, r in results.items()}  # Horas hasta entregar (menos es mejor)
     rate = {name: r["delivered_rate"] for name, r in results.items()}
     assert rate["full"] == 1.0 and rate["projection"] >= 0.95, rate
@@ -35,7 +36,7 @@ def test_level_1i_needs_projection_to_find_the_robots():
 
 
 def test_level_2k_night_makes_the_last_seen_level_worse():
-    results = calibrate("2K", range(25), ("snapshot_learn", "projection", "full"))
+    results = calibrate("2K", range(25), ("snapshot_learn", "projection", "full"), world=ARES_FIJO)
     zero = {name: r["zero_hours"] for name, r in results.items()}
     clean = {name: r["clean_rate"] for name, r in results.items()}
     assert clean["full"] >= 0.9 and clean["projection"] >= 0.9, clean

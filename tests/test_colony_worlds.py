@@ -184,7 +184,7 @@ def test_any_world_is_drawn_and_replayed_with_its_own_layout():
     env.reset()
     env.step("go to road to lab")
     layout = Layout.from_spec(env.spec)
-    svg = render_map(env.model.snapshot(), knowledge_from(env.truth, layout=layout), layout=layout)
+    svg = render_map(env.model.snapshot(), knowledge_from(env.truth, layout), layout)
     assert "regolith mine" in svg and "habitat" not in svg
     replayed = Layout.from_rules(env.spec.rules_dict())
     assert replayed.corridors == layout.corridors and replayed.xy("lab") == layout.xy("lab")

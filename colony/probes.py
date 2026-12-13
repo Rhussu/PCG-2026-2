@@ -97,7 +97,7 @@ def _ares_sectors() -> tuple[str, ...]:
 def answered_sector(answer: str | None, sectors: Iterable[str] | None = None) -> str | None:
     """El sector que nombra la respuesta: la respuesta misma, o el único sector que aparece en ella
     ("The answer is ice mine."). Si nombra dos o más, no hay respuesta clara (None). `sectors`: los del mundo (por
-    defecto, los de Colonia Ares).
+    defecto, todos los del catálogo de Colonia Ares).
     """
     if answer is None:
         return None

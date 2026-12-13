@@ -3,9 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from ares_fijo import ARES_FIJO, fixed_env
 from colony.calibration import Forecast, calibrate
 from colony.config import WorldConfigError, load_world
-from colony.env import ColonyEnv
+
 from sim.belief import SimBelief, SnapshotBelief
 
 # Un camino recto: a — b — c — d. La tormenta pasa 3 h sobre c, 2 h sobre d y descansa 5 h (periodo 10).
@@ -38,7 +39,7 @@ def line(tmp_path) -> Path:
 
 
 def test_a_storm_closes_the_roads_of_its_sector_and_is_seen_from_next_door(line):
-    env = ColonyEnv(world=line, seed=0)
+    env = fixed_env(world=line, seed=0)
     obs, infos = env.reset()
     assert env.model.storm_sectors() == {"c"}
     assert "go to road to c" not in infos["admissible_commands"] and "go to road to a" in infos["admissible_commands"]
@@ -53,7 +54,7 @@ def test_a_storm_closes_the_roads_of_its_sector_and_is_seen_from_next_door(line)
 
 
 def test_on_the_road_the_robot_can_still_get_off(line):
-    env = ColonyEnv(world=line, seed=0)
+    env = fixed_env(world=line, seed=0)
     env.reset()
     env.step("wait 5")  # la tormenta pasa a d (tick 3) y descansa desde el tick 5: todo abierto
     assert env.model.storm_sectors() == set()
@@ -65,7 +66,7 @@ def test_on_the_road_the_robot_can_still_get_off(line):
 
 
 def test_the_simulation_projects_a_storm_it_saw_and_the_snapshot_does_not(line):
-    env = ColonyEnv(world=line, seed=0)
+    env = fixed_env(world=line, seed=0)
     _, infos = env.reset()
     sim, snap = SimBelief(env.oracle_rules()), SnapshotBelief()
     sim.ingest(infos["perception"])
@@ -83,7 +84,7 @@ def test_the_simulation_projects_a_storm_it_saw_and_the_snapshot_does_not(line):
 
 
 def test_the_forecast_waits_for_a_closed_road(line):
-    env = ColonyEnv(world=line, seed=0)
+    env = fixed_env(world=line, seed=0)
     env.reset()
     storm = env.model.storms["S1"]
     forecast = Forecast([(storm.cycle, dict(storm.state))])
@@ -103,7 +104,7 @@ def test_storm_routes_are_validated(tmp_path):
 
 def test_level_4_with_storms_still_needs_projection():
     results = calibrate("4", range(25), ("idle", "memoryless", "tour", "snapshot_learn", "projection",
-                                                     "full"))
+                                                     "full"), world=ARES_FIJO)
     clean = {name: r["clean_rate"] for name, r in results.items()}  # Partidas sin ninguna hora en 0
     zero = {name: r["zero_hours"] for name, r in results.items()}  # Horas-reserva en 0 (menos es mejor)
     # Level 4 junta reservas, entrega, noche y tormentas: aun sabiéndolo todo, los desvíos para entregar (que no usan

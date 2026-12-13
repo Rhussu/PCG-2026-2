@@ -119,8 +119,12 @@ class ColonyViz(mesa.Model):
                               "aprieta RESET. Mientras, se muestra una partida en vivo.")
                 self.source = "live"
             else:
-                self._load_replay(header, session)
-                return
+                try:
+                    self._load_replay(header, session)
+                    return
+                except ValueError as exc:  # Un log viejo, sin el mapa
+                    self.error = f"{exc} Mientras, se muestra una partida en vivo."
+                    self.source = "live"
         self._start_live(str(level), int(seed), world.strip())
 
     def _load_replay(self, header: dict[str, Any], session: dict[str, Any] | None) -> None:
@@ -203,7 +207,7 @@ class ColonyViz(mesa.Model):
         return {b if a == sector else a for a, b in self.layout.corridors if sector in (a, b)}
 
     def knowledge(self) -> Knowledge:
-        return knowledge_from(self.frames, self.index, self.layout, self.map_known)
+        return knowledge_from(self.frames, self.layout, self.index, self.map_known)
 
     def past_decisions(self) -> list[dict[str, Any]]:
         return [d for d in self.decisions if d["tick"] <= self.tick]
@@ -330,8 +334,8 @@ def ColonyMap(model: ColonyViz):
     update_counter.get()
     decision = model.current_decision()
     estimate = (decision or {}).get("estimate") if decision and decision["tick"] == model.tick else None
-    svg = render_map(model.frame, model.knowledge(), model.costs, model.airlocks, model.labels, estimate,
-                     model.title, model.layout)
+    svg = render_map(model.frame, model.knowledge(), model.layout, model.costs, model.airlocks, model.labels, estimate,
+                     model.title)
     solara.HTML(tag="div", unsafe_innerHTML=svg, style={"width": "100%"})
 
 

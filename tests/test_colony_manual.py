@@ -4,11 +4,12 @@ releer con `read_manual` (la misma herramienta para todos los agentes LLM).
 import re
 from pathlib import Path
 
+from ares_fijo import ARES_FIJO, fixed_env
 from agente.classic_memory_agent import ClassicMemoryAgent
 from agente.config import AgentConfig
 from agente.sim_memory_agent import SimOracleAgent, SimSnapshotAgent
-from colony.config import ARES_WORLD, build_world, load_world
-from colony.env import ColonyEnv
+from colony.config import build_world, load_world
+
 from colony.episode import ColonyEpisode
 from colony.manual import build_manual
 from tests.test_sim_oracle import OFFLINE, FakeToolModel, calls
@@ -17,12 +18,12 @@ ARES_MANUAL = Path(__file__).parent / "fixtures" / "ares_manual.yaml"  # Ares co
 
 
 def test_the_manual_has_the_rules_but_never_the_state():
-    spec = build_world(load_world(ARES_WORLD, "4"), seed=8)
+    spec = build_world(load_world(ARES_FIJO, "4"), seed=8)
     text = build_manual(spec)
     for needle in ("MAP", "RESERVES", "STORMS", "drains 4% per hour", "Dust storm S1",
                    "ice mine 3 h (airlock)", "daylight from 06:00 to 18:00"):
         assert needle in text, needle
-    assert "Rover M2" in build_manual(build_world(load_world(ARES_WORLD, "1I"), seed=8))
+    assert "Rover M2" in build_manual(build_world(load_world(ARES_FIJO, "1I"), seed=8))
     # Nada del estado: ni niveles iniciales ni dónde está cada robot o tormenta ahora
     for module in spec.modules:
         assert f"{module.level:g}%" not in text
@@ -33,7 +34,7 @@ def test_the_manual_has_the_rules_but_never_the_state():
 
 def test_ares_has_no_manual_by_default_and_the_agent_discovers_everything():
     for level in ("1K", "1I", "2K", "2I", "3", "4"):
-        env = ColonyEnv(level, 1)
+        env = fixed_env(level, 1)
         obs, infos = env.reset()
         assert "COLONY MANUAL" not in obs and infos["manual"] is None and not env.map_known, level
         assert "unexplored" in " ".join(infos["command_notes"].values()), level
@@ -41,7 +42,7 @@ def test_ares_has_no_manual_by_default_and_the_agent_discovers_everything():
 
 def test_with_the_manual_every_level_hands_over_the_map():
     for level in ("1K", "1I", "2K", "2I", "3", "4"):
-        env = ColonyEnv(level, 1, world=ARES_MANUAL)
+        env = fixed_env(level, 1, world=ARES_MANUAL)
         obs, infos = env.reset()
         assert obs.startswith("COLONY MANUAL") and env.map_known and env.oracle_rules()["known_map"], level
         # Sabe lo que existe (todos los pasillos), pero no el estado: nada "unexplored" en la lista
@@ -51,15 +52,15 @@ def test_with_the_manual_every_level_hands_over_the_map():
 
 def test_worlds_without_manual_discover_the_map(tmp_path):
     world = tmp_path / "sin_manual.yaml"
-    world.write_text(f"extends: {ARES_WORLD}\nmanual: null\n", encoding="utf-8")
-    env = ColonyEnv("1K", 1, world=world)
+    world.write_text(f"extends: {ARES_FIJO}\nmanual: null\n", encoding="utf-8")
+    env = fixed_env("1K", 1, world=world)
     obs, infos = env.reset()
     assert "COLONY MANUAL" not in obs and infos["manual"] is None and not env.oracle_rules()["known_map"]
     assert "unexplored" in " ".join(infos["command_notes"].values())
 
 
 def test_first_turn_puts_it_in_the_first_observation_only():
-    env = ColonyEnv("1K", seed=1, world=ARES_MANUAL)
+    env = fixed_env("1K", seed=1, world=ARES_MANUAL)
     obs, infos = env.reset()
     assert obs.startswith("COLONY MANUAL (Colonia Ares)") and "reread it at any time with read_manual" in obs
     assert infos["manual"]["show"] == "first_turn" and infos["manual"]["consult"]
@@ -75,7 +76,7 @@ def classic(*responses):
 
 def test_any_agent_can_reread_the_manual_and_then_act():
     agent = classic(calls(("read_manual", {})), calls(("execute_action", {"command": "wait 2"})))
-    env = ColonyEnv("1K", seed=1, world=ARES_MANUAL)
+    env = fixed_env("1K", seed=1, world=ARES_MANUAL)
     episode = ColonyEpisode(agent, env, max_steps=1)
     episode.run()
     assert episode.transcript[-1]["tick"] == 2 and agent.manual_reads == 1
@@ -90,7 +91,7 @@ def test_the_simulation_agent_reads_it_in_its_rounds_and_it_is_not_a_query():
     agent = SimOracleAgent(AgentConfig(**{**OFFLINE.__dict__, "sim_max_tool_rounds": 3}))
     agent._llm = FakeToolModel(responses=[calls(("read_manual", {})), calls(("execute_action", {"command": "wait 1"}))],
                                received=[], offered=[])
-    env = ColonyEnv("4", seed=8, world=ARES_MANUAL)
+    env = fixed_env("4", seed=8, world=ARES_MANUAL)
     ColonyEpisode(agent, env, max_steps=1).run()
     assert agent.manual_reads == 1 and agent.sim_queries == 0
     # Con el mapa en el manual, la memoria ya conoce todos los pasillos
@@ -102,7 +103,7 @@ def test_the_snapshot_gets_a_round_to_read_it_too():
     agent = SimSnapshotAgent(OFFLINE)
     agent._llm = FakeToolModel(responses=[calls(("read_manual", {})), calls(("execute_action", {"command": "wait 1"}))],
                                received=[], offered=[])
-    env = ColonyEnv("4", seed=8, world=ARES_MANUAL)
+    env = fixed_env("4", seed=8, world=ARES_MANUAL)
     episode = ColonyEpisode(agent, env, max_steps=1)
     episode.run()
     assert agent.manual_reads == 1 and episode.transcript[-1]["tick"] == 1
@@ -110,9 +111,9 @@ def test_the_snapshot_gets_a_round_to_read_it_too():
 
 def test_every_turn_puts_it_in_each_message_and_without_consult_there_is_no_tool(tmp_path):
     world = tmp_path / "every.yaml"
-    world.write_text(f"extends: {ARES_WORLD}\nmanual: {{show: every_turn, consult: false}}\n", encoding="utf-8")
+    world.write_text(f"extends: {ARES_FIJO}\nmanual: {{show: every_turn, consult: false}}\n", encoding="utf-8")
     agent = classic(calls(("execute_action", {"command": "wait 1"})), calls(("execute_action", {"command": "wait 1"})))
-    env = ColonyEnv("1K", world=world, seed=1)
+    env = fixed_env("1K", world=world, seed=1)
     ColonyEpisode(agent, env, max_steps=2).run()
     assert all(offered == {"execute_action"} for offered in agent._llm.offered)
     for messages in agent._llm.received:

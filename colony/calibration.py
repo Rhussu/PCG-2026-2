@@ -35,7 +35,6 @@ solo esquivan los caminos cerrados que tienen a la vista.
 from __future__ import annotations
 
 import argparse
-import heapq
 import itertools
 import random
 from collections import Counter
@@ -47,13 +46,15 @@ import networkx as nx
 
 from colony.config import WorldConfigError, level_name
 from colony.env import MAX_WAIT, PLAYER, ColonyEnv
-from colony.missions import CHARGE_DELAY, RECHARGE_TICKS
+from colony.missions import CHARGE_DELAY, RECHARGE_TICKS, charge_hours
+from colony.planner import Forecast, best_cycle
 from sim.belief import SimBelief, SnapshotBelief
 
 RECHARGE_AT = 85  # Recarga un módulo que ve bajo este nivel
 SAFETY = 2  # Horas de holgura que se reserva al planificar
 GUESS_RATE = 2.0  # Tasa supuesta (%/h) cuando no se conoce la de una reserva
 PLAN_DEPTH = 4  # Reservas por plan de visitas
+PLAN_WIDTH = 6  # Reservas que entran al plan: las que se vacían antes (con más, las permutaciones se disparan)
 POLICIES = ("idle", "random", "memoryless", "tour", "snapshot_guess", "snapshot_learn", "projection", "projection_noisy",
             "full")
 NOISE = 0.15  # Fracción de decisiones al azar de `projection_noisy` (la tasa de error que se vio en qwen3.5:4b)
@@ -72,6 +73,7 @@ class ReserveView:
     left: float
     rate: float
     charging: bool
+    delay: int = CHARGE_DELAY  # Horas que tarda en llenarse (lo dice el objetivo de la misión)
 
 
 class LevelRecord:
@@ -108,56 +110,6 @@ class LevelRecord:
 
 # ---------------------------------------------------------------------- pronóstico de tormentas y viajes
 
-class Forecast:
-    """Dónde estarán las tormentas dentro de `t` horas, desde el estado de cada una ahora (su rutina y su fase)."""
-
-    def __init__(self, storms: list[tuple[Any, dict[str, Any]]]) -> None:
-        self.storms = storms
-        self._cache: dict[int, frozenset[str]] = {}
-        self._earliest: dict[tuple[int, str, int], dict[str, tuple[int, str | None, int]]] = {}
-
-    def stormy(self, t: int) -> frozenset[str]:
-        if t not in self._cache:
-            self._cache[t] = frozenset(
-                sector for cycle, state in self.storms
-                if (sector := cycle.locate(cycle.advance(state, t)).sector) is not None)
-        return self._cache[t]
-
-    def departure(self, a: str, b: str, t: int, limit: int = 48) -> int | None:
-        """La primera hora desde `t` en que se puede subir al camino a–b (ninguno de sus extremos con tormenta)."""
-        for when in range(t, t + limit + 1):
-            stormy = self.stormy(when)
-            if a not in stormy and b not in stormy:
-                return when
-        return None
-
-    def earliest(self, graph: nx.Graph, src: str, t0: int) -> dict[str, tuple[int, str | None, int]]:
-        """Llegada más temprana a cada sector saliendo de `src` a la hora `t0`, esperando donde haga falta: sector ->
-        (hora de llegada, primer pasillo de la ruta, hora en que se sube a él). Dijkstra con tiempos que dependen de
-        la hora (esperar nunca hace llegar antes, así que es exacto).
-        """
-        key = (id(graph), src, int(t0))
-        if key in self._earliest:
-            return self._earliest[key]
-        best: dict[str, tuple[int, str | None, int]] = {src: (int(t0), None, int(t0))}
-        heap = [(int(t0), src)]
-        while heap:
-            t, node = heapq.heappop(heap)
-            if t > best[node][0]:
-                continue
-            for nxt in graph.neighbors(node):
-                depart = self.departure(node, nxt, t)
-                if depart is None:
-                    continue
-                arrive = depart + int(graph.edges[node, nxt]["cost"])
-                if nxt not in best or arrive < best[nxt][0]:
-                    hop, hop_depart = (nxt, depart) if node == src else best[node][1:]
-                    best[nxt] = (arrive, hop, hop_depart)
-                    heapq.heappush(heap, (arrive, nxt))
-        self._earliest[key] = best
-        return best
-
-
 def _travel(dist: dict[str, dict[str, float]], graph: nx.Graph | None, forecast: Forecast | None):
     """Horas de viaje de `a` a `b` saliendo a la hora `t`: con pronóstico, contando esperas y rodeos."""
     if forecast is None or not forecast.storms:
@@ -172,6 +124,11 @@ def _travel(dist: dict[str, dict[str, float]], graph: nx.Graph | None, forecast:
 def _module_sectors(env: ColonyEnv) -> dict[str, str]:
     """Dónde está cada módulo: lo dice el objetivo de la misión."""
     return {m.mid: m.sector for m in env.spec.modules}
+
+
+def _with_delay(env: ColonyEnv, views: dict[str, ReserveView]) -> dict[str, ReserveView]:
+    delay = charge_hours(env.spec) or 0
+    return {mid: replace(view, delay=delay) for mid, view in views.items()}
 
 
 def _true_view(env: ColonyEnv, mid: str) -> ReserveView:
@@ -206,7 +163,7 @@ def plan_slack(here: str, seq: tuple[str, ...], views: dict[str, ReserveView],
         if view.left - t <= 0:
             dead[mid] = view.left - t
         t += RECHARGE_TICKS
-        refilled[mid] = t + (CHARGE_DELAY - RECHARGE_TICKS)
+        refilled[mid] = t + max(0, view.delay - RECHARGE_TICKS)
         pos = view.sector
     worst = float("inf")
     for mid, view in views.items():
@@ -225,6 +182,8 @@ def best_plan(here: str, views: dict[str, ReserveView], dist: dict[str, dict[str
     a igual holgura, la más corta.
     """
     targets = [mid for mid, view in views.items() if not view.charging]
+    if len(targets) > PLAN_WIDTH:
+        targets = sorted(targets, key=lambda mid: (views[mid].left, mid))[:PLAN_WIDTH]
     best: list[str] = []
     best_key: tuple[float, float] | None = None
     for seq in itertools.permutations(targets, min(PLAN_DEPTH, len(targets))):
@@ -380,10 +339,7 @@ def tour(env, infos, state) -> str:
         return heading(env, state, min(unexplored)[1]) if unexplored else "wait 1"
     if "order" not in state:
         # El mejor ciclo por los sectores de los módulos (con el mapa ya descubierto)
-        first, rest = order[0], order[1:]
-        best = min(itertools.permutations(rest),
-                   key=lambda p: sum(dist[a][b] for a, b in zip((first, *p), (*p, first))))
-        state["order"] = [first, *best]
+        state["order"] = best_cycle(order, dist)
     order = state["order"]
     i = state.get("next", 0)
     if here == order[i % len(order)]:
@@ -401,6 +357,7 @@ def snapshot(learn: bool) -> Policy:
         if command := en_route(env, state):
             return command
         views = {mid: v for mid in sectors if (v := record.view(mid, sectors[mid], now, learn)) is not None}
+        views = _with_delay(env, views)
         dist = _nav_dist(env)
         state.update(views=views, dist=dist)
         return plan_keep_alive(env, infos, views, dist, _unexplored(env, dist), lambda s: heading(env, state, s))
@@ -416,6 +373,7 @@ def projection(env, infos, state) -> str:
     if command := en_route(env, state):
         return command
     views = {mid: v for mid in _module_sectors(env) if (v := _sim_view(belief, mid)) is not None}
+    views = _with_delay(env, views)
     dist = _nav_dist(env)
     state.update(views=views, dist=dist)
     travel = _travel(dist, env.nav_graph(), state["forecast"])
@@ -429,7 +387,7 @@ def full(env, infos, state) -> str:
     if command := en_route(env, state, model.graph):
         return command
     dist = dict(nx.all_pairs_dijkstra_path_length(model.graph, weight="cost"))
-    views = {mid: _true_view(env, mid) for mid in _module_sectors(env)}
+    views = _with_delay(env, {mid: _true_view(env, mid) for mid in _module_sectors(env)})
     state.update(views=views, dist=dist)
     travel = _travel(dist, model.graph, state["forecast"])
     return plan_keep_alive(env, infos, views, dist, [], lambda s: heading(env, state, s, model.graph), travel)
@@ -533,11 +491,17 @@ def _sweep(env, infos, state, rid: str) -> str:
 
 
 def _wait_on_routine(env, infos, state, rid: str) -> str:
-    """Sabe su rutina pero no dónde está: lo espera en el sector de su rutina más cercano."""
+    """Sabe su rutina pero no dónde está: lo espera en el sector de su rutina más cercano. Si todavía no descubrió el
+    camino a ninguno, explora.
+    """
     belief = state.setdefault("belief", SimBelief(env.oracle_rules()))
     stops = {stop.sector for stop in belief.robots[rid]["cycle"].waypoints()}
     dist = _nav_dist(env)[env.model.player.sector]
-    sector = min(stops, key=lambda s: (dist.get(s, float("inf")), s))
+    reachable = [s for s in stops if s in dist]
+    if not reachable:
+        unexplored = _unexplored(env, {env.model.player.sector: dist})
+        return heading(env, state, min(unexplored)[1]) if unexplored else "wait 1"
+    sector = min(reachable, key=lambda s: (dist[s], s))
     return "wait 6" if sector == env.model.player.sector else heading(env, state, sector)
 
 
@@ -635,8 +599,8 @@ POLICY_FUNCS: dict[str, Policy] = {
 # ---------------------------------------------------------------------- correr y resumir
 
 def play(level: str | None, seed: int, policy: Policy, max_steps: int = 200,
-         world: str | None = None) -> dict[str, Any]:
-    env = ColonyEnv(level, seed, world=world)
+         world: str | None = None, generate: dict[str, Any] | None = None) -> dict[str, Any]:
+    env = ColonyEnv(level, seed, world=world, generate=generate)
     _, infos = env.reset()
     state: dict[str, Any] = {}
     steps = 0
