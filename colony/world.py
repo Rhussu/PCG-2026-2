@@ -214,7 +214,7 @@ class ColonyModel(mesa.Model):
     def __init__(self, spec: WorldSpec, seed: int | None = None) -> None:
         super().__init__(rng=seed)
         self.spec = spec
-        self.graph = spec.graph
+        self.graph = spec.graph.copy()  # NetworkGrid guarda sus agentes en los nodos: las reglas (`spec.graph`) quedan limpias
         self.grid = NetworkGrid(self.graph)
         self.tick = 0
         self.daynight = spec.daynight

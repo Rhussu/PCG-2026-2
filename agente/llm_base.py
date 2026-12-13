@@ -171,7 +171,8 @@ class LLMAgentBase(BaseAgent):
         tool_args = self._find_action_call(response)
         proposed = self.extract_command(response)
         if mode == "admissible":
-            chosen_action, parse_status = self.match_command(proposed, infos["admissible_commands"])
+            chosen_action, parse_status = self.match_command(
+                proposed, infos["admissible_commands"], strict=self.config.environment == "colony")
         else:
             # Texto libre: el comando va tal cual al entorno (solo se quitan comillas, prefijos y punto final)
             chosen_action, parse_status = self._strip_command_text(proposed), "free"

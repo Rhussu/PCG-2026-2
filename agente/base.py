@@ -106,11 +106,18 @@ class BaseAgent(ABC):
         return re.sub(r"\s*\([^()]*\)$", "", text)
 
     @staticmethod
-    def match_command(raw_text: str, valid_commands: list[str]) -> tuple[str, str]:
+    def _plain_form(text: str) -> str:
+        """El comando sin artículos ni espacios de más, para comparar solo lo que pide."""
+        return " ".join(word for word in text.lower().split() if word != "the")
+
+    @staticmethod
+    def match_command(raw_text: str, valid_commands: list[str], strict: bool = False) -> tuple[str, str]:
         """Mapea la salida del LLM a un comando válido y retorna (comando, parse_status).
         parse_status: 'exact' si el texto completo es el comando, 'fuzzy' si hubo que extraerlo o
         aproximarlo, 'unmatched' si no calza con ninguno (se retorna el texto limpio tal cual, sin fallback).
         Elimina bloques <think>...</think> de modelos de razonamiento (qwen3, deepseek-r1).
+        Con `strict` (la colonia) solo perdona la forma (mayúsculas, comillas, "the", la nota de la lista, "wait 5
+        hours"): nunca cambia el destino ni el objeto que pidió el LLM. Lo que no calza va tal cual al entorno.
         """
         cleaned = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL).strip()
         if not cleaned:
@@ -137,6 +144,13 @@ class BaseAgent(ABC):
                 return valid_lower_map[line.lower()], "fuzzy"
             if filled := fill_template(line, valid_commands):
                 return filled, "fuzzy"
+
+        if strict:
+            by_form = {BaseAgent._plain_form(cmd): cmd for cmd in valid_commands}
+            for line in lines:
+                if (form := BaseAgent._plain_form(line)) in by_form and not PLACEHOLDER.search(form):
+                    return by_form[form], "fuzzy"
+            return lines[0], "unmatched"
 
         candidate = lines[0]
         candidate_lower = candidate.lower()

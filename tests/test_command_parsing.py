@@ -63,3 +63,24 @@ def test_a_template_command_takes_the_number_written():
     assert match("Wait 12 h.", commands) == ("wait 12", "exact")
     assert match("I'll rest a bit.\nwait 3 hours", commands) == ("wait 3", "fuzzy")
     assert match("wait five", commands)[1] == "unmatched"
+
+
+COLONY = ["go to road to greenhouse", "go to road to charging station", "recharge habitat", "wait <hours>"]
+
+
+def strict(raw: str) -> tuple[str, str]:
+    return BaseAgent.match_command(raw, COLONY, strict=True)
+
+
+def test_strict_forgives_the_form():
+    assert strict('"Recharge Habitat."') == ("recharge habitat", "exact")
+    assert strict("go to the road to the greenhouse")[0] == "go to road to greenhouse"
+    assert strict("go to road to greenhouse (1 h onto the road, then 1 h to arrive)")[0] == "go to road to greenhouse"
+    assert strict("wait 5 hours")[0] == "wait 5"
+    assert strict("I will go there.\nrecharge the habitat")[0] == "recharge habitat"
+
+
+def test_strict_never_changes_the_target():
+    for command in ("recharge antenna", "go to road to antenna", "go to greenhouse", "recharge", "wait", "wait five"):
+        assert strict(command) == (command, "unmatched")
+        assert BaseAgent.match_command(command, COLONY)[0] != ""  # TextWorld conserva su emparejamiento aproximado

@@ -122,6 +122,8 @@ def play_one(settings: dict[str, Any], agent_type: str, agent_config: dict[str, 
     from agente.factory import create_agent
 
     config = AgentConfig.from_dict(agent_config)
+    if agent_type == "random" and config.agent_seed is None:
+        config.agent_seed = int(settings["seed"])  # Sin AGENT_SEED, la de la partida: se puede repetir
     agent = create_agent(agent_type, config)
     session_id = session_id or new_session_id()
     out_dir.mkdir(parents=True, exist_ok=True)

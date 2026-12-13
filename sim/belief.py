@@ -277,7 +277,8 @@ class SimBelief(PerceivedMemory):
         if kind == "module":
             raise SimError("next_visit only works with robots and storms; use predict for module reserves.")
         if sector not in self.graph:
-            raise SimError(f"Unknown sector '{sector}'. Sectors: {', '.join(sorted(self.graph.nodes))}.")
+            known = sorted({s for edge in self.edges for s in edge} | ({self.sector} if self.sector else set()))
+            raise SimError(f"Unknown sector '{sector}'. Sectors you know: {', '.join(known)}.")
         group, seen_group = (self.robots, self.robot_seen) if kind == "robot" else (self.storms, self.storm_seen)
         label = group[rid]["label"]
         cycle: Cycle = group[rid]["cycle"]
