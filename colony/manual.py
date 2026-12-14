@@ -2,7 +2,7 @@
 
 Es lo que le entregan al robot al llegar: el mapa, las rutinas de los robots, cómo se gastan y recargan las reservas,
 las tormentas y el día y la noche. Trae **solo reglas, nunca estado**: no dice en qué parte de su rutina está cada
-robot o tormenta ni el nivel de cada reserva; eso hay que observarlo. Así todos los agentes pueden partir sabiendo
+robot ni el nivel de cada reserva, y de una tormenta solo los rangos; lo demás hay que observarlo. Así todos los agentes pueden partir sabiendo
 cómo funciona la colonia y la comparación mide cómo llevan el estado en el tiempo.
 
 En el archivo del mundo:
@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from colony.missions import RECHARGE_TICKS
-from colony.processes import Cycle, RestingCycle, Supply
+from colony.processes import Cycle, RestingCycle, Supply, WanderRules
 from colony.world import WorldSpec
 
 CONTENTS = ("map", "robots", "reserves", "storms")
@@ -66,9 +66,12 @@ def describe_routine(cycle: Cycle) -> str:
             f"one full loop every {cycle.period} {hours}, repeated forever{night}")
 
 
-def describe_storm(cycle: Cycle) -> str:
-    legs = [f"over the {s.sector} for {s.ticks} h" if s.sector else f"calm for {s.ticks} h" for s in cycle.stops]
-    return f"{' -> '.join(legs)}, then again; one full loop every {cycle.period} h"
+def describe_storm(rules: WanderRules) -> str:
+    def span(bounds: tuple[int, int]) -> str:
+        return f"{bounds[0]}" if bounds[0] == bounds[1] else f"{bounds[0]} to {bounds[1]}"
+    return (f"it appears over any sector, without warning; it stays {span(rules.hours)} h over each sector and crosses "
+            f"{span(rules.sectors)} neighboring sectors before it vanishes; then it is calm for {span(rules.calm)} h. It "
+            "follows no route and no schedule")
 
 
 def describe_supply(supply: Supply) -> str:
@@ -115,7 +118,7 @@ def build_manual(spec: WorldSpec, contents: list[str] | tuple[str, ...] = CONTEN
         lines.append("STORMS (while a storm is over a sector, every road into or out of that sector is closed; you "
                      "can see a storm from its sector and from the sectors next to it):")
         for storm in spec.storms:
-            lines.append(f"- {storm.label}: {describe_storm(storm.cycle)}.")
+            lines.append(f"- {storm.label}: {describe_storm(storm.wander.rules)}.")
     if spec.daynight is not None:
         lines.append(f"DAY AND NIGHT: daylight from {spec.daynight.sunrise:02d}:00 to {spec.daynight.sunset:02d}:00.")
     return "\n".join(lines)

@@ -15,7 +15,7 @@ import mesa
 import networkx as nx
 from mesa.space import NetworkGrid
 
-from colony.processes import Cycle, CycleView, DayNight, Supply
+from colony.processes import Cycle, CycleView, DayNight, Supply, Wander
 
 
 @dataclass(frozen=True)
@@ -47,14 +47,13 @@ class ModuleSpec:
 
 @dataclass
 class StormSpec:
-    """Una tormenta: recorre sectores con una rutina (`Cycle`; los tramos de calma no tienen sector). Mientras está
-    sobre un sector, los caminos que llegan o salen de él están cerrados.
+    """Una tormenta: aparece al azar y recorre unos sectores (`Wander`). Mientras está sobre uno, los caminos que llegan
+    o salen de él están cerrados.
     """
 
     sid: str  # "S1"
     label: str  # "Dust storm S1"
-    cycle: Cycle
-    phase: int
+    wander: Wander
 
 
 @dataclass
@@ -81,7 +80,9 @@ class WorldSpec:
     generation: dict[str, Any] = field(default_factory=dict)  # Cómo se generó (variante, ritmo, rechazos); solo al log
 
     def rules(self) -> dict[str, Any]:
-        """Reglas verdaderas, sin estado inicial: procesos de cada entidad, mapa y reloj (copias)."""
+        """Reglas verdaderas, sin estado inicial: procesos de cada entidad, mapa y reloj (copias). De las tormentas, solo
+        los rangos: su recorrido no se puede saber.
+        """
         return {
             "graph": self.graph.copy(),
             "robots": {r.rid: {"label": r.label, "kind": r.kind, "cycle": copy.deepcopy(r.cycle)} for r in self.robots},
@@ -89,7 +90,7 @@ class WorldSpec:
                         for m in self.modules},
             "daynight": copy.deepcopy(self.daynight),
             "start_hour": self.start_hour,
-            "storms": {t.sid: {"label": t.label, "cycle": copy.deepcopy(t.cycle)} for t in self.storms},
+            "storms": {t.sid: {"label": t.label, "rules": t.wander.rules} for t in self.storms},
         }
 
     def rules_dict(self) -> dict[str, Any]:
@@ -110,7 +111,7 @@ class WorldSpec:
                           for a, b in self.graph.graph.get("corridors") or self.graph.edges],
             "reserve_icons": self.reserve_icons,
             "robot_colors": self.robot_colors,
-            "storms": {t.sid: {"label": t.label, **t.cycle.to_dict()} for t in self.storms},
+            "storms": {t.sid: {"label": t.label, **t.wander.to_dict()} for t in self.storms},
             **({"generation": self.generation} if self.generation else {}),
         }
 
@@ -188,26 +189,27 @@ class PlayerRobot(mesa.Agent):
 
 
 class Storm(mesa.Agent):
-    """Una tormenta que avanza por su rutina un tick por paso. No ocupa la grilla: solo cierra caminos."""
+    """Una tormenta. No ocupa la grilla: solo cierra caminos."""
 
     def __init__(self, model: ColonyModel, spec: StormSpec) -> None:
         super().__init__(model)
         self.sid = spec.sid
         self.label = spec.label
-        self.cycle = spec.cycle
-        self.state: dict[str, Any] = {"phase": spec.phase, "t": model.tick}
-
-    @property
-    def view(self) -> CycleView:
-        return self.cycle.locate(self.state)
+        self.wander = spec.wander
+        self.state: dict[str, Any] = {"t": model.tick}
 
     @property
     def sector(self) -> str | None:
         """El sector sobre el que está, o None si está en calma."""
-        return self.view.sector
+        return self.wander.locate(self.state)[0]
+
+    @property
+    def ticks_left(self) -> int:
+        """Horas que le quedan ahí (o de calma). Solo para el log: ningún agente lo ve."""
+        return self.wander.locate(self.state)[1]
 
     def step(self) -> None:
-        self.state = self.cycle.advance(self.state, 1)
+        self.state = self.wander.advance(self.state, 1)
 
 
 class ColonyModel(mesa.Model):
@@ -299,10 +301,7 @@ class ColonyModel(mesa.Model):
                 mid: {"sector": m.sector, "level": round(m.level, 2), "charge_left": m.state["charge_left"]}
                 for mid, m in self.modules.items()
             },
-            "storms": {
-                sid: {"sector": v.sector, "activity": v.activity, "ticks_left": v.ticks_left, "phase": t.state["phase"]}
-                for sid, t in self.storms.items() for v in [t.view]
-            },
+            "storms": {sid: {"sector": t.sector, "ticks_left": t.ticks_left} for sid, t in self.storms.items()},
         }
 
     def _player_snapshot(self) -> dict[str, Any]:

@@ -49,7 +49,7 @@ def _storm_lines(perception: dict[str, Any]) -> list[str]:
         seen = []
         for storm in storms:
             where = "right here" if storm["sector"] == here else f"over the {storm['sector']}"
-            seen.append(f"{storm['label']} {where}, it moves on in {storm['ticks_left']} h.")
+            seen.append(f"{storm['label']} {where}.")
         lines.append("STORMS IN SIGHT: " + " ".join(seen))
     closed = perception.get("closed_roads") or []
     if closed:

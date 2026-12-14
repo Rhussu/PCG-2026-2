@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import random
 from abc import ABC, abstractmethod
+from bisect import bisect_right
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -39,11 +40,9 @@ class Process(ABC):
 
 @dataclass(frozen=True)
 class Stop:
-    """Un tramo de una rutina: `ticks` horas en `sector` haciendo `activity`. Una tormenta en calma no está en ningún
-    sector (`sector` None).
-    """
+    """Un tramo de una rutina: `ticks` horas en `sector` haciendo `activity`."""
 
-    sector: str | None
+    sector: str
     ticks: int
     activity: str
 
@@ -246,6 +245,87 @@ class RestingCycle(Process):
 
     def to_dict(self) -> dict[str, Any]:
         return {**self.cycle.to_dict(), "primitive": self.primitive, "night": "rest", "clock": self.clock.to_dict()}
+
+
+@dataclass(frozen=True)
+class WanderRules:
+    """Lo que se puede saber de algo que aparece al azar (una tormenta): solo rangos [mínimo, máximo]. Cuántos sectores
+    recorre en cada aparición, cuántas horas pasa sobre cada uno y cuántas horas de calma hay entre una y la siguiente.
+    """
+
+    sectors: tuple[int, int]
+    hours: tuple[int, int]
+    calm: tuple[int, int]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"primitive": Wander.primitive, "sectors": list(self.sectors), "hours": list(self.hours),
+                "calm": list(self.calm)}
+
+
+class Wander(Process):
+    """Apariciones al azar (primitiva `random`): en cada una se sortean de nuevo el sector donde aparece, por qué vecinos
+    sigue (sin repetir), cuánto dura sobre cada uno y la calma hasta la siguiente. No hay ciclo: haber visto una no dice
+    dónde ni cuándo será la próxima.
+
+    El recorrido sale de `rng`, así que la misma semilla lo repite exacto y no depende de lo que haga el agente. Estado:
+    `t`, la hora de la partida. El recorrido es parte del mundo verdadero: a un agente solo se le dan las `rules`.
+    """
+
+    primitive = "random"
+
+    def __init__(self, rules: WanderRules, neighbors: dict[str, list[str]], rng: random.Random) -> None:
+        self.rules = rules
+        self.neighbors = neighbors
+        self._rng = rng
+        self._ends: list[int] = []  # Hora en que termina cada tramo
+        self._sectors: list[str | None] = []  # Sobre qué sector (None: calma)
+        self._add(None, rng.randint(0, rules.calm[1]))  # La primera puede llegar en cualquier momento
+
+    @classmethod
+    def scripted(cls, rules: WanderRules, legs: list[tuple[str | None, int]]) -> Wander:
+        """Un recorrido dado, [(sector o None, horas), ...], y después calma para siempre (para los tests y la
+        validación).
+        """
+        wander = cls(rules, {}, random.Random(0))
+        wander._ends, wander._sectors = [], []
+        for sector, hours in (*legs, (None, 10 ** 9)):
+            wander._add(sector, hours)
+        return wander
+
+    def _add(self, sector: str | None, hours: int) -> None:
+        if hours > 0:
+            self._ends.append((self._ends[-1] if self._ends else 0) + hours)
+            self._sectors.append(sector)
+
+    def _appear(self) -> None:
+        """Sortea la aparición siguiente y la calma que la sigue."""
+        rng, rules = self._rng, self.rules
+        path = [rng.choice(list(self.neighbors))]
+        for _ in range(rng.randint(*rules.sectors) - 1):
+            options = [n for n in self.neighbors[path[-1]] if n not in path]
+            if not options:
+                break
+            path.append(rng.choice(options))
+        for sector in path:
+            self._add(sector, rng.randint(*rules.hours))
+        self._add(None, rng.randint(*rules.calm))
+
+    def initial_state(self, rng: random.Random) -> dict[str, Any]:
+        return {"t": 0}
+
+    def advance(self, state: dict[str, Any], dt: int) -> dict[str, Any]:
+        return {"t": int(state["t"]) + int(dt)}
+
+    def locate(self, state: dict[str, Any]) -> tuple[str | None, int]:
+        """(sector o None si hay calma, horas que le quedan al tramo)."""
+        t = int(state["t"])
+        while not self._ends or t >= self._ends[-1]:
+            self._appear()
+        index = bisect_right(self._ends, t)
+        return self._sectors[index], self._ends[index] - t
+
+    def to_dict(self) -> dict[str, Any]:
+        return self.rules.to_dict()  # El recorrido no es un parámetro: sale de la semilla
 
 
 class Consume(Process):

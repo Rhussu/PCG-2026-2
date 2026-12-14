@@ -11,7 +11,8 @@ no, lo descubre al percibir las salidas de cada sector. Se mueve un pasillo a la
 - Desde un sector, `go to road to X` lo sube al camino hacia un sector vecino X (ENTER_TICKS horas).
 - Desde el camino, `go to X` o `go to <de donde vino>` lo baja en ese extremo: el resto del pasillo (1 h, o 2 h si
   el pasillo cruza una esclusa). El total por pasillo es su costo (2 h, o 3 h con esclusa).
-- `wait <hours>` espera las horas que se le indiquen (1 a MAX_WAIT) y se corta si llega un robot a su sector.
+- `wait <hours>` espera las horas que se le indiquen (1 a MAX_WAIT) y se corta si llega un robot a su sector o si una
+  tormenta a la vista llega, se mueve o se va.
 - En la entrega: `take <item> from X` recoge el objeto del robot X y `give <item> to Y` se lo da al robot Y (los dos en
   el sector del jugador; 1 h cada uno).
 
@@ -318,10 +319,9 @@ class ColonyEnv:
             hours = int(match.group(1))
             if not 1 <= hours <= MAX_WAIT:
                 return self._invalid(command)
-            waited, arrived = self._advance(hours, interrupt_on_arrival=True)
-            if arrived:
-                names = ", ".join(model.robots[rid].label for rid in arrived)
-                return f"You waited {waited} h; the wait was interrupted because {names} arrived.", True
+            waited, reasons = self._advance(hours, watching=True)
+            if reasons:
+                return f"You waited {waited} h; the wait was interrupted because {' and '.join(reasons)}.", True
             return f"You waited {waited} h.", True
 
         if (match := _RECHARGE.match(command)) and "recharge" in self.mission.actions:
@@ -404,25 +404,42 @@ class ColonyEnv:
     def _invalid(command: str) -> tuple[str, bool]:
         return f"Nothing happens: '{command}' is not a valid command here (no time passed).", False
 
-    def _advance(self, ticks: int, interrupt_on_arrival: bool = False) -> tuple[int, list[str]]:
-        """Avanza el mundo hasta `ticks` ticks. Se corta si la misión termina (el plazo) o, con `interrupt_on_arrival`,
-        si llega un robot al sector del jugador.
+    def _advance(self, ticks: int, watching: bool = False) -> tuple[int, list[str]]:
+        """Avanza el mundo hasta `ticks` ticks. Se corta si la misión termina (el plazo) o, con `watching` (al esperar),
+        si llega un robot al sector del jugador o cambia algo en las tormentas que ve. Retorna las horas y los motivos.
         """
         model = self._require_model()
         sector = model.player.sector
         for elapsed in range(1, ticks + 1):
             before = {r.rid for r in model.robots_in(sector)}
+            storms = self._storms_in_sight() if watching else []
             model.step()
             self._record_tick()
             if self.status is None:
                 self.status = self.mission.status(model, self.horizon, self.flags)
             if self.status is not None:
                 return elapsed, []
-            if interrupt_on_arrival:
+            if watching:
                 arrived = sorted({r.rid for r in model.robots_in(sector)} - before)
-                if arrived:
-                    return elapsed, arrived
+                reasons = [f"{', '.join(model.robots[rid].label for rid in arrived)} arrived"] if arrived else []
+                if reasons := reasons + self._storm_changes(storms, self._storms_in_sight()):
+                    return elapsed, reasons
         return ticks, []
+
+    @staticmethod
+    def _storm_changes(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[str]:
+        """Qué cambió en las tormentas a la vista, sin decir a dónde fue una que se perdió de vista."""
+        then, now = ({s["sid"]: s for s in storms} for storms in (before, after))
+        changes = []
+        for sid in sorted(then | now):
+            a, b = then.get(sid), now.get(sid)
+            if a is None:
+                changes.append(f"{b['label']} arrived over the {b['sector']}")
+            elif b is None:
+                changes.append(f"{a['label']} left the {a['sector']}")
+            elif a["sector"] != b["sector"]:
+                changes.append(f"{a['label']} moved from the {a['sector']} to the {b['sector']}")
+        return changes
 
     # ------------------------------------------------------------------ percepción
 
@@ -445,7 +462,7 @@ class ColonyEnv:
             return {**base, "sector": None, "exits": [], "robots": [], "modules": [],
                     "road": {"from": start, "to": end, "ticks": self.arrive_ticks(start, end),
                              "airlock": self._corridor(start, end)[1]},
-                    "storms": self._storms_in_sight({start, end}), "closed_roads": []}
+                    "storms": self._storms_in_sight(), "closed_roads": []}
         return {
             **base,
             "sector": sector,
@@ -465,19 +482,19 @@ class ColonyEnv:
                 {"mid": m.mid, "label": m.label, "level": int(round(m.level)), "charge_left": m.state["charge_left"]}
                 for m in model.modules_in(sector)
             ],
-            "storms": self._storms_in_sight({sector, *model.graph.neighbors(sector)}),
+            "storms": self._storms_in_sight(),
             "closed_roads": sorted(n for n in model.graph.neighbors(sector) if model.road_closed(sector, n)),
         }
 
-    def _storms_in_sight(self, places: set[str]) -> list[dict[str, Any]]:
-        """Las tormentas sobre `places` (el sector del robot y sus vecinos, o los extremos de su camino): una tormenta
-        es grande y se ve desde el sector de al lado.
+    def _storms_in_sight(self) -> list[dict[str, Any]]:
+        """Las tormentas sobre el sector del robot y sus vecinos, o sobre los extremos de su camino: una tormenta es
+        grande y se ve desde el sector de al lado. Se ve que está, no cuánto le queda.
         """
         model = self._require_model()
-        return [
-            {"sid": t.sid, "label": t.label, "sector": v.sector, "activity": v.activity, "ticks_left": v.ticks_left}
-            for t in sorted(model.storms.values(), key=lambda t: t.sid) for v in [t.view] if v.sector in places
-        ]
+        player = model.player
+        places = set(player.road) if player.road else {player.sector, *model.graph.neighbors(player.sector)}
+        return [{"sid": t.sid, "label": t.label, "sector": t.sector}
+                for t in sorted(model.storms.values(), key=lambda t: t.sid) if t.sector in places]
 
     def _observe(self, feedback: str) -> str:
         self._perception = self.perceive()

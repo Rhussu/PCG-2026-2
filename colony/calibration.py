@@ -28,9 +28,9 @@ desvía a entregar solo si, contando el desvío, el plan de recargas todavía de
 las reservas, solo desvíos cortos).
 
 Con tormentas (Level 4), `projection` y `full` planifican con un pronóstico (`Forecast`): el viaje depende de la
-hora de salida, porque un camino cerrado obliga a esperar o a rodear. `full` usa las tormentas verdaderas; `projection`,
-las que su simulación proyecta desde lo que vio (una tormenta nunca vista no entra). Las demás no saben de tormentas:
-solo esquivan los caminos cerrados que tienen a la vista.
+hora de salida, porque un camino cerrado obliga a esperar o a rodear. Una tormenta
+no se puede predecir: las dos cuentan solo las que vieron y suponen que duran lo que suelen durar. Las demás no saben de
+tormentas: solo esquivan los caminos cerrados que tienen a la vista.
 """
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ from colony.config import WorldConfigError, level_name
 from colony.env import MAX_WAIT, PLAYER, ColonyEnv
 from colony.missions import CHARGE_DELAY, RECHARGE_TICKS, charge_hours
 from colony.planner import Forecast, best_cycle
+from colony.storms import StormWatch
 from sim.belief import SimBelief, SnapshotBelief
 
 RECHARGE_AT = 85  # Recarga un módulo que ve bajo este nivel
@@ -112,7 +113,7 @@ class LevelRecord:
 
 def _travel(dist: dict[str, dict[str, float]], graph: nx.Graph | None, forecast: Forecast | None):
     """Horas de viaje de `a` a `b` saliendo a la hora `t`: con pronóstico, contando esperas y rodeos."""
-    if forecast is None or not forecast.storms:
+    if forecast is None or not forecast.active:
         return lambda a, b, t: dist[a][b]
 
     def travel(a: str, b: str, t: float) -> float:
@@ -239,7 +240,7 @@ def step_toward(env: ColonyEnv, target: str, graph: nx.Graph | None = None, fore
     """
     graph = env.nav_graph() if graph is None else graph
     player = env.model.player
-    if forecast is not None and forecast.storms:
+    if forecast is not None and forecast.active:
         return _step_with_forecast(env, target, graph, forecast)
     if player.road is not None:
         def hours(end: str) -> float:
@@ -367,9 +368,7 @@ def snapshot(learn: bool) -> Policy:
 def projection(env, infos, state) -> str:
     belief = state.setdefault("belief", SimBelief(env.oracle_rules()))
     _feed(belief, infos)
-    # Las tormentas que la simulación sigue, proyectadas a ahora (las nunca vistas no se conocen)
-    state["forecast"] = Forecast([(belief.storms[sid]["cycle"], belief._storm_state(sid, belief.now))
-                                  for sid in belief.storm_seen])
+    state["forecast"] = Forecast.assumed(belief.storm_watch.closed_until(), belief.now)
     if command := en_route(env, state):
         return command
     views = {mid: v for mid in _module_sectors(env) if (v := _sim_view(belief, mid)) is not None}
@@ -381,9 +380,13 @@ def projection(env, infos, state) -> str:
 
 
 def full(env, infos, state) -> str:
-    """Mapa y estado verdaderos (tormentas incluidas). Mantiene el destino elegido hasta llegar, para no oscilar."""
+    """Mapa y estado verdaderos, salvo las tormentas: de esas, las que ve. Mantiene el destino elegido hasta llegar, para
+    no oscilar.
+    """
     model = env.model
-    state["forecast"] = Forecast([(t.cycle, dict(t.state)) for t in model.storms.values()])
+    watch = state.setdefault("watch", StormWatch({s.sid: s.wander.rules for s in env.spec.storms}))
+    watch.ingest(infos["perception"])
+    state["forecast"] = Forecast.assumed(watch.closed_until(), model.tick)
     if command := en_route(env, state, model.graph):
         return command
     dist = dict(nx.all_pairs_dijkstra_path_length(model.graph, weight="cost"))

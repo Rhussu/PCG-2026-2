@@ -6,8 +6,9 @@
 
 Deja `test_results/colony_validation_<id>/` con `validation.json` (todos los números) y `validation.md` (las tablas y si
 cada criterio se cumple). Los bloques:
-- `dificultad`: piso (aleatorio) y techo (`colony.planner`, con todo a la vista y jugado en el entorno), con las demás
-  políticas fijas en medio. El puntaje normalizado es 0 para el aleatorio y 1 para el techo.
+- `dificultad`: piso (aleatorio) y techo (`colony.planner`, jugado en el entorno), con las demás políticas fijas en medio.
+  El puntaje normalizado es 0 para el aleatorio y 1 para el techo. El techo lo conoce todo menos las tormentas: en los
+  niveles que las tienen no es una cota, y se le pide ganar en promedio y resolver al menos STORM_SOLVED.
 - `fugas`: cambiar lo que el robot no ve no cambia lo que recibe el agente; el texto no nombra sectores que no conoce;
   el agente recibe solo los infos permitidos; las reglas no llevan objetos vivos del mundo.
 - `atajos`: bots que ganarían si los mundos se repitieran o se resolvieran esperando en un lugar.
@@ -46,7 +47,8 @@ from colony.calibration import POLICY_FUNCS, _deliver_now, en_route, heading, pa
 from colony.config import world_levels
 from colony.env import PLAYER, ColonyEnv
 from colony.episode import AGENT_INFO_KEYS, ColonyEpisode
-from colony.planner import play_plan, solve
+from colony.planner import play_ceiling
+from colony.processes import Wander
 from sim.belief import SimBelief
 
 BLOCKS = ("dificultad", "fugas", "atajos", "diversidad", "tamano", "determinismo", "reglas", "costo")
@@ -59,6 +61,7 @@ MAX_STEPS = 400  # De sobra para cualquier plazo: aquí no se mide el tope de de
 METRICS = ("reserve_hours_at_zero", "delivery_hours")  # Menos es mejor
 
 # Umbrales de los criterios
+STORM_SOLVED = 0.80  # Con tormentas el techo no las conoce hasta verlas: no siempre se puede salvar la partida
 RANDOM_DELIVERED = 0.05
 SHORTCUT_SCORE = 0.30
 UNIQUE_WORLDS = 0.99
@@ -82,16 +85,12 @@ def _percentile(values: list[float], q: float) -> float:
 # ---------------------------------------------------------------------- partidas
 
 def ceiling(level: str, seed: int, world: str | None = None, generate: dict[str, Any] | None = None) -> dict[str, Any]:
-    """El techo de una semilla: el plan con información completa, jugado en el entorno."""
+    """El techo de una semilla, jugado en el entorno (`colony.planner.play_ceiling`)."""
     env = ColonyEnv(level, seed, world=world, generate=generate)
     env.reset()
-    plan = solve(env.spec, env.horizon, beam=CEILING_BEAM)
-    outcome = play_plan(env, plan)
-    played = (outcome.get("reserve_hours_at_zero"), outcome["delivery_hours"] if outcome.get("delivered") else None)
-    if played != (plan.zero_hours, plan.delivery_hours):
-        raise RuntimeError(f"El plan de {level} s{seed} prometía {(plan.zero_hours, plan.delivery_hours)} y dio {played}.")
-    return {**outcome, "solved": plan.solved, "proven": plan.proven, "horizon": env.horizon,
-            "zero_bound": plan.zero_bound, "delivery_bound": plan.delivery_bound}
+    top = play_ceiling(env, beam=CEILING_BEAM)
+    return {**top.outcome, "solved": top.solved, "proven": top.proven, "horizon": env.horizon,
+            "zero_bound": top.zero_bound, "delivery_bound": top.delivery_bound}
 
 
 def camp(place: str):
@@ -121,13 +120,13 @@ def best_camp(level: str, seed: int, world: str | None = None) -> dict[str, Any]
 
 
 def replay(level: str, seed: int, other: int, world: str | None = None) -> dict[str, Any]:
-    """Juega en `seed` el plan óptimo de `other`, de memoria: lo que no calza, el entorno lo rechaza."""
+    """Juega en `seed` lo que hizo el techo en `other`, de memoria: lo que no calza, el entorno lo rechaza."""
     source = ColonyEnv(level, other, world=world)
     source.reset()
-    plan = solve(source.spec, source.horizon)
+    commands = play_ceiling(source).commands
     env = ColonyEnv(level, seed, world=world)
     env.reset()
-    for at, command in plan.commands:
+    for at, command in commands:
         while env.model.tick < at and not env.done:
             env.step(f"wait {min(24, at - env.model.tick)}")
         if env.done:
@@ -198,11 +197,19 @@ def check_difficulty(pool, level: str, seeds: list[int], world: str | None) -> t
     gaps = [g["delivery_hours"] - g["delivery_bound"] for g in top if g.get("delivery_bound") is not None]
     info = {"policies": table, "horizon": top[0]["horizon"], "ceiling_solved": _mean([float(g["solved"]) for g in top]),
             "ceiling_proven": _mean([float(g["proven"]) for g in top]), "ceiling_delivery_gap": _mean(gaps),
-            "ceiling_beaten_by": dict(beaten)}
-    criteria = [criterion("dificultad", "el techo resuelve la partida", level, info["ceiling_solved"], "= 100 %",
-                          info["ceiling_solved"] == 1.0),
-                criterion("dificultad", "ninguna política supera al techo", level, sum(beaten.values()), "= 0 partidas",
-                          not beaten)]
+            "ceiling_beaten_by": dict(beaten), "storms": bool(_config(world, level).get("storms"))}
+    if info["storms"]:
+        better = [f"{name}: {m}" for name in POLICIES for m in METRICS
+                  if m in table[name] and table[name][m]["mean"] < table[CEILING][m]["mean"]]
+        criteria = [criterion("dificultad", "el techo resuelve la partida", level, info["ceiling_solved"],
+                              f"≥ {STORM_SOLVED:.0%}", info["ceiling_solved"] >= STORM_SOLVED),
+                    criterion("dificultad", "ninguna política supera al techo en promedio", level, len(better),
+                              "= 0 medias", not better)]
+    else:
+        criteria = [criterion("dificultad", "el techo resuelve la partida", level, info["ceiling_solved"], "= 100 %",
+                              info["ceiling_solved"] == 1.0),
+                    criterion("dificultad", "ninguna política supera al techo", level, sum(beaten.values()),
+                              "= 0 partidas", not beaten)]
     if "clean_rate" in table["random"]:
         criteria.append(criterion("dificultad", "el aleatorio no salva ninguna partida", level,
                                   table["random"]["clean_rate"], "= 0 %", table["random"]["clean_rate"] == 0))
@@ -255,8 +262,12 @@ def scramble_hidden(env: ColonyEnv, rng: random.Random) -> int:
         if here is None or robot.sector != here:
             changed += elsewhere(robot, {here})
     for storm in model.storms.values():
-        if storm.sector not in near:
-            changed += elsewhere(storm, near)
+        # Todo su futuro y lo que le queda donde está (aunque se la vea); si no está a la vista, también dónde está
+        hidden = [None, *(s for s in sorted(model.graph.nodes) if s not in near)]
+        sector = storm.sector if storm.sector in near else rng.choice(hidden)
+        storm.wander = Wander.scripted(storm.wander.rules, [
+            (sector, model.tick + rng.randint(1, 8)), (rng.choice(sorted(model.graph.nodes)), rng.randint(1, 8))])
+        changed += 1
     for module in model.modules.values():
         if here is None or module.sector != here:
             module.state = {**module.state, "level": rng.uniform(1, 100), "charge_left": rng.choice([None, 1, 2])}
@@ -379,7 +390,8 @@ def _world_facts(task: tuple) -> dict[str, Any]:
     spec = env.spec
     rules = spec.rules_dict()
     generation = rules.pop("generation", {})
-    state = [[r.phase for r in spec.robots], [m.level for m in spec.modules], [s.phase for s in spec.storms]]
+    state = [[r.phase for r in spec.robots], [m.level for m in spec.modules], 
+             [[s.wander.locate({"t": t})[0] for t in range(spec.horizon)] for s in spec.storms]]
     edges = sorted(sorted(e) for e in spec.graph.edges)
     plain = nx.Graph(list(spec.graph.edges))
     nx.set_node_attributes(plain, {n: str(d) for n, d in plain.degree}, "degree")
@@ -412,6 +424,7 @@ def check_diversity(pool, level: str, count: int, world: str | None) -> tuple[di
 
 def check_sizes(pool, level: str, seeds: list[int], world: str | None) -> tuple[dict[str, Any], list[dict]]:
     info, criteria = {}, []
+    needed = STORM_SOLVED if _config(world, level).get("storms") else 1.0
     for size in SIZES:
         generate = {"sectors": size}
         facts = list(pool.map(_world_facts, [(level, s, world, generate) for s in seeds], chunksize=2))
@@ -428,7 +441,8 @@ def check_sizes(pool, level: str, seeds: list[int], world: str | None) -> tuple[
         lost = max(table["random"].get("clean_rate", 0), table["idle"].get("clean_rate", 0),
                    table["idle"].get("delivered_rate", 0))
         criteria.append(criterion("tamano", f"con {size} sectores el techo resuelve y el piso no", level,
-                                  [solved, lost], "100 % y 0 %", solved == 1.0 and lost == 0))
+                                  [solved, lost], f"{'≥ ' if needed < 1 else ''}{needed:.0%} y 0 %".replace("%", " %").replace("  ", " "),
+                                  solved >= needed and lost == 0))
     return info, criteria
 
 
@@ -442,9 +456,7 @@ def fingerprint(level: str, seed: int, world: str | None = None) -> str:
         observation, infos = env.reset()
         digest.update(json.dumps([env.spec.rules_dict(), env.objective, observation]).encode())
         if name == CEILING:
-            plan = solve(env.spec, env.horizon)
-            digest.update(json.dumps(plan.commands).encode())
-            play_plan(env, plan)
+            digest.update(json.dumps(play_ceiling(env).commands).encode())
         else:
             state: dict[str, Any] = {}
             for _ in range(MAX_STEPS):
@@ -703,6 +715,11 @@ def render(report: dict[str, Any]) -> str:
                       *_policy_rows(info["policies"]), "",
                       f"Techo demostrado como óptimo en {info['ceiling_proven']:.0%} de las semillas"
                       + (f"; su entrega queda en promedio a {gap:.1f} h de la cota inferior." if gap is not None else ".")]
+            if info.get("storms"):
+                games = info["policies"][CEILING]["games"]
+                beaten = ", ".join(f"{NAMES[name]} {count / games:.0%}" for name, count in info["ceiling_beaten_by"].items())
+                lines += ["", f"El techo no conoce las tormentas hasta verlas: resuelve el {info['ceiling_solved']:.0%} de las "
+                          f"partidas y no es una cota. Partidas en que otra política lo supera: {beaten or 'ninguna'}."]
     if "atajos" in blocks:
         lines += ["", "## Atajos"]
         for level, info in blocks["atajos"].items():

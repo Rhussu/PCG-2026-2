@@ -24,7 +24,7 @@ from typing import Any
 import networkx as nx
 import yaml
 
-from colony.processes import Consume, Cycle, DayNight, NightClock, RestingCycle, Stop, Supply, Timer
+from colony.processes import Consume, Cycle, DayNight, NightClock, RestingCycle, Stop, Supply, Timer, Wander, WanderRules
 from colony.world import ModuleSpec, RobotSpec, Sector, StormSpec, WorldSpec, seeded_rng
 
 WORLDS_DIR = Path(__file__).resolve().parents[1] / "worlds"
@@ -276,7 +276,7 @@ def validate(config: dict[str, Any], name: str = "mundo") -> None:
         errors.append(f"{', '.join(night_rules)}: hay reglas de noche pero el mundo no tiene 'daynight'.")
 
     for sid, storm in (config.get("storms") or {}).items():
-        _check_storm(sid, storm, sectors, errors)
+        _check_storm(sid, storm, errors)
     from colony.manual import validate as validate_manual
     validate_manual(config.get("manual"), errors)
 
@@ -340,31 +340,21 @@ def _check_range(value: Any, where: str, errors: list[str], minimum: int = 1) ->
         errors.append(f"{where}: debe ser un entero o [mínimo, máximo] (al menos {minimum}), y se dio {value!r}.")
 
 
-def _check_storm(sid: str, storm: Any, sectors: dict[str, Any], errors: list[str]) -> None:
+# De una tormenta se dan rangos (o un número fijo): sectores por aparición, horas sobre cada uno y calma entre medio
+STORM_RANGES = {"sectors": [1, 3], "hours": [2, 5], "calm": [4, 24]}
+
+
+def _check_storm(sid: str, storm: Any, errors: list[str]) -> None:
     where = f"storms.{sid}"
     if not isinstance(storm, dict):
-        errors.append(f"{where}: debe ser un mapa (label, route, calm...).")
+        errors.append(f"{where}: debe ser un mapa (label, sectors, hours, calm).")
         return
-    route = storm.get("route")
-    if isinstance(route, dict) and set(route) == {"random"}:
-        spec = route["random"] or {}
-        _check_range(spec.get("stops", 3), f"{where}.route.random.stops", errors)
-        _check_range(spec.get("hours", [3, 6]), f"{where}.route.random.hours", errors)
-    elif isinstance(route, list) and route:
-        names = []
-        for j, stop in enumerate(route):
-            if not isinstance(stop, dict) or stop.get("sector") not in sectors:
-                errors.append(f"{where}.route[{j}]: el sector no está en 'sectors'.")
-            elif not isinstance(stop.get("hours"), int) or stop["hours"] < 1:
-                errors.append(f"{where}.route[{j}].hours: debe ser un entero de al menos 1.")
-            else:
-                names.append(stop["sector"])
-        if len(set(names)) != len(names):
-            errors.append(f"{where}.route: una tormenta no pasa dos veces por el mismo sector en su ruta.")
-    else:
-        errors.append(f"{where}.route: debe ser una lista de paradas ({{sector, hours}}) o {{random: {{...}}}}.")
-    if "calm" in storm:
-        _check_range(storm["calm"], f"{where}.calm", errors, minimum=0)
+    for key in storm:
+        if key not in ("label", *STORM_RANGES):
+            errors.append(f"{where}.{key}: no existe (claves: label, {', '.join(STORM_RANGES)}). Las tormentas aparecen al "
+                          "azar: no tienen ruta ni periodo.")
+    for key, default in STORM_RANGES.items():
+        _check_range(storm.get(key, default), f"{where}.{key}", errors)
 
 
 # ---------------------------------------------------------------------- construcción
@@ -463,38 +453,17 @@ def _modules(config: dict[str, Any], seed: int | str) -> list[ModuleSpec]:
     return modules
 
 
-def _draw(value: Any, rng: random.Random) -> int:
-    """Un entero fijo, o uno sorteado si es [mínimo, máximo]."""
-    return rng.randint(value[0], value[1]) if isinstance(value, list) else int(value)
-
-
 def _storms(config: dict[str, Any], graph: nx.Graph, seed: int | str) -> list[StormSpec]:
-    """Cada tormenta con su rutina: una ruta fija, o una caminata al azar por sectores vecinos sin repetir (con su
-    generador propio, `storms`, para no cambiar los demás sorteos). Al final de la ruta, `calm` horas sin tormenta.
+    """Cada tormenta con su recorrido al azar. Cada una tiene su propio generador (`storms:<id>`): agregar otra no cambia
+    las demás ni los otros sorteos.
     """
-    rng = seeded_rng(seed, "storms")
+    neighbors = {name: sorted(graph.neighbors(name)) for name in graph.nodes}
     storms = []
     for sid, info in (config.get("storms") or {}).items():
-        route = info["route"]
-        if isinstance(route, dict):
-            spec = route["random"] or {}
-            stops, hours = _draw(spec.get("stops", 3), rng), spec.get("hours", [3, 6])
-            path = [rng.choice(list(graph.nodes))]
-            while len(path) < stops:
-                options = [n for n in graph.neighbors(path[-1]) if n not in path]
-                if not options:
-                    break
-                path.append(rng.choice(options))
-            legs = [Stop(sector, _draw(hours, rng), "raging") for sector in path]
-        else:
-            legs = [Stop(stop["sector"], int(stop["hours"]), "raging") for stop in route]
-        calm = _draw(info.get("calm", 0), rng)
-        if calm > 0:
-            legs.append(Stop(None, calm, "calm"))
-        cycle = Cycle(legs)
-        start = info.get("start", "random")
-        phase = rng.randrange(cycle.period) if start == "random" else int(start) % cycle.period
-        storms.append(StormSpec(sid, info.get("label", f"Storm {sid}"), cycle, phase))
+        ranges = {key: info.get(key, default) for key, default in STORM_RANGES.items()}
+        rules = WanderRules(**{key: tuple(v) if isinstance(v, list) else (v, v) for key, v in ranges.items()})
+        storms.append(StormSpec(sid, info.get("label", f"Storm {sid}"),
+                                Wander(rules, neighbors, seeded_rng(seed, f"storms:{sid}"))))
     return storms
 
 
