@@ -83,7 +83,7 @@ La forma más directa de darle memoria a un LLM es poner el historial en su vent
   \item[OE1.] Implementar las piezas del mundo (temporizadores, ciclos, consumo, día y noche, tormentas) y armar mundos desde un archivo de configuración.
   \item[OE2.] Construir un primer mundo, Colonia Ares, con niveles de dificultad creciente, percepción parcial, interfaz de texto y registro del estado verdadero.
   \item[OE3.] Construir la memoria-simulación con las mismas piezas, alimentada solo por lo percibido.
-  \item[OE4.] Implementar un algoritmo con información completa que sirva de techo, es decir, de referencia del mejor resultado posible en cada partida.
+  \item[OE4.] Implementar un algoritmo con información completa que sirva de techo, es decir, de referencia de un muy buen resultado en cada partida.
 \end{description}
 
 Al final del semestre se agregó la \textbf{validación del entorno} como banco de pruebas (sección~\ref{sec:validacion}). Evaluar si un agente LLM juega bien, o si una memoria supera a otra, queda fuera del alcance: es el tema de la memoria de título.
@@ -161,11 +161,11 @@ Un ABM representa un sistema como un conjunto de entidades, cada una con su \tex
   \item \textbf{Ciclo:} una rutina que se repite (un robot que va de un lugar a otro).
   \item \textbf{Consumo:} una reserva que baja a su propio ritmo.
   \item \textbf{Día y noche:} cambia el consumo y detiene a algunos robots.
-  \item \textbf{Tormenta:} recorre el mapa y cierra los caminos del lugar donde está.
+  \item \textbf{Tormenta:} aparece al azar, cruza de uno a tres sectores vecinos y cierra los caminos del lugar donde está. El robot la ve, pero no sabe cuánto le queda.
   \item \textbf{Espacio:} sectores unidos por pasillos que cuesta horas recorrer.
 \end{itemize}
 
-Cada pieza separa sus reglas de su estado, y avanzar es una función pura: avanzar $a+b$ horas da lo mismo que avanzar $a$ y después $b$. Gracias a eso, la misma pieza sirve para el mundo, que avanza hora a hora, y para la memoria, que salta desde la última observación hasta el presente (figura~\ref{fig:arquitectura}).
+Cada pieza separa sus reglas de su estado, y avanzar es una función pura: avanzar $a+b$ horas da lo mismo que avanzar $a$ y después $b$. Gracias a eso, la misma pieza sirve para el mundo, que avanza hora a hora, y para la memoria, que salta desde la última observación hasta el presente (figura~\ref{fig:arquitectura}). La tormenta es la excepción: no sigue un ciclo, así que la memoria no puede proyectarla y solo sabe hasta cuándo podría seguir donde la vio. Su recorrido depende solo de la semilla: si se repite un mundo, la tormenta se comporta exactamente igual.
 
 \begin{figure}[h]
 \centering
@@ -199,7 +199,7 @@ El archivo de configuración no describe un mapa, sino cantidades: cuántos sect
 \begin{enumerate}
   \item elige los sectores de un catálogo de 30 lugares (invernadero, tubo de lava, observatorio\dots), los ubica y los conecta con pasillos que no se cruzan;
   \item asigna reservas e inventa las rutinas de los robots;
-  \item comprueba que el mundo sea \textbf{viable}: un planificador con información completa debe evitar que alguna reserva llegue a cero y entregar dentro del plazo. Además, los dos robots de la entrega no pueden pasar nunca por un mismo sector.
+  \item comprueba que el mundo sea \textbf{viable}: un planificador que lo conoce todo, incluso las tormentas futuras, debe evitar que alguna reserva llegue a cero y entregar dentro del plazo. Además, los dos robots de la entrega no pueden pasar nunca por un mismo sector.
 \end{enumerate}
 Si el mundo no sirve, prueba la variante siguiente de la misma semilla, siempre en el mismo orden. Así, una semilla produce siempre el mismo mundo.
 
@@ -235,7 +235,7 @@ El agente maneja un robot de mantenimiento en una colonia en Marte. Solo percibe
 1I & Dos robots con rutina: llevar un repuesto de uno a otro & Horas hasta entregar \\
 2K, 2I & Lo mismo, de día y de noche & Igual \\
 3 & Reservas y entrega a la vez & Las dos \\
-4 & El nivel 3 con una tormenta que cierra caminos & Las dos \\
+4 & El nivel 3 con tormentas al azar que cierran caminos & Las dos \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -278,17 +278,19 @@ Un entorno puede parecer exigente y resolverse con un truco. Antes de usarlo par
 
 \subsection{Método}
 
-\textbf{Piso y techo.} El piso es un agente que elige comandos al azar. El techo es un planificador que conoce todo el mundo, incluidas las posiciones futuras de los robots. En la entrega su búsqueda es exacta. Con reservas usa una búsqueda aproximada, acompañada de una cota de lo mejor que se podría lograr: si la alcanza, el plan es óptimo. Sus planes se ejecutan en el entorno, y en un mundo pequeño, con los tres tipos de misión, dieron lo mismo que una búsqueda exhaustiva. Con ambos extremos se define un puntaje que vale 0 para el aleatorio y 1 para el techo.
+\textbf{Piso y techo.} El piso es un agente que elige comandos al azar. El techo es un planificador que conoce todo el mundo, incluidas las posiciones futuras de los robots. Busca primero que las reservas pasen el menor tiempo posible en 0 y, a igualdad, entregar lo antes posible. No se afirma que sus planes sean óptimos: es una aproximación muy buena que se calcula en poco tiempo. Sus planes se ejecutan en el entorno, de modo que el techo es siempre un resultado jugado. Como comprobación, en un mundo pequeño y con los tres tipos de misión dio lo mismo que probar todas las acciones posibles. Con ambos extremos se define un puntaje que vale 0 para el aleatorio y 1 para el techo.
+
+\textbf{El techo con tormentas.} En el nivel 4 el techo no conoce las tormentas. Planifica como si no hubiera, se entera de una cuando el robot la ve, igual que un agente, y calcula de nuevo su ruta desde donde está. Es la referencia de un escenario realista y no una cota: con suerte, otra política puede superarlo en una partida. Por eso ahí se le exige superar a todas las políticas en promedio y resolver al menos el 80\,\% de las partidas.
 
 \textbf{Políticas intermedias.} Entre el piso y el techo se ubican reglas fijas que se diferencian en lo que recuerdan: ninguna memoria, un recorrido fijo, lo último visto y la proyección con la memoria-simulación.
 
-\textbf{Semillas separadas.} Las cantidades del mundo se ajustaron con las semillas 0 a 99 y se contrastaron con otras hasta la 499. Los resultados de este informe usan las semillas \textbf{500 a 799}, que no intervinieron en ninguna decisión. Los límites de cada criterio se fijaron antes de esta corrida. En total se cumplen \textbf{188 de 188 criterios}.
+\textbf{Semillas separadas.} Las cantidades del mundo se ajustaron con las semillas 0 a 99 y se contrastaron con otras hasta la 499. Los resultados de este informe usan las semillas \textbf{500 a 799}, que no intervinieron en ninguna decisión. Las tormentas pasaron a ser al azar después de esa corrida, y el nivel 4 se volvió a medir con semillas también nuevas, de la \textbf{800 a la 1099}. Los límites de cada criterio se fijaron antes de cada corrida. En total se cumplen \textbf{188 de 188 criterios}.
 
 \subsection{Dificultad}
 
 \begin{table}[h]
 \centering\small
-\caption{Resultados por política (300 semillas, 9 sectores). Media y, para las reservas, porcentaje de partidas sin ninguna hora en 0; para la entrega, porcentaje de partidas en que se entrega. El plazo es de 84~h (56~h en 1I).}
+\caption{Resultados por política (300 semillas por nivel, 9 sectores). Media y, para las reservas, porcentaje de partidas sin ninguna hora en 0; para la entrega, porcentaje de partidas en que se entrega. El plazo es de 84~h (56~h en 1I).}
 \label{tab:dificultad}
 \begin{tabular}{l rr rr rrrr}
 \toprule
@@ -296,19 +298,21 @@ Un entorno puede parecer exigente y resolverse con un truco. Antes de usarlo par
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-9}
 \textbf{Política} & h en 0 & sin & h entrega & entr. & h en 0 & sin & h entrega & entr. \\
 \midrule
-Aleatorio (piso) & 128,7 & 0\,\% & 55,9 & 1\,\% & 134,8 & 0\,\% & 83,4 & 2\,\% \\
-Sin memoria & 76,0 & 0\,\% & 40,6 & 59\,\% & 82,6 & 0\,\% & 66,5 & 44\,\% \\
-Recorrido fijo & 10,0 & 41\,\% & 40,3 & 68\,\% & 19,4 & 19\,\% & 47,1 & 83\,\% \\
-Último visto & 13,3 & 24\,\% & 40,0 & 67\,\% & 20,1 & 10\,\% & 46,2 & 80\,\% \\
-Proyección & 2,1 & 86\,\% & 17,7 & 100\,\% & 7,1 & 54\,\% & 39,3 & 89\,\% \\
-\textbf{Planificador (techo)} & \textbf{0,0} & \textbf{100\,\%} & \textbf{12,2} & \textbf{100\,\%} & \textbf{0,0} & \textbf{100\,\%} & \textbf{13,8} & \textbf{100\,\%} \\
+Aleatorio (piso) & 128,7 & 0\,\% & 55,9 & 1\,\% & 133,9 & 0\,\% & 82,6 & 4\,\% \\
+Sin memoria & 76,0 & 0\,\% & 40,6 & 59\,\% & 85,6 & 0\,\% & 65,4 & 45\,\% \\
+Recorrido fijo & 10,0 & 41\,\% & 40,3 & 68\,\% & 20,4 & 17\,\% & 49,5 & 81\,\% \\
+Último visto & 13,3 & 24\,\% & 40,0 & 67\,\% & 21,7 & 10\,\% & 46,7 & 80\,\% \\
+Proyección & 2,1 & 86\,\% & 17,7 & 100\,\% & 8,1 & 42\,\% & 40,7 & 87\,\% \\
+\textbf{Planificador (techo)} & \textbf{0,0} & \textbf{100\,\%} & \textbf{12,2} & \textbf{100\,\%} & \textbf{0,7} & \textbf{90\,\%} & \textbf{13,2} & \textbf{100\,\%} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-El piso y el techo quedan bien separados en todos los niveles (tabla~\ref{tab:dificultad}). El aleatorio no salva ninguna partida y casi nunca entrega. El techo resuelve todas, y ninguna política lo supera en ninguna semilla. El plan es óptimo demostrado en el 100\,\% de las partidas de los niveles 1K, 1I, 2K y 2I, en el 94\,\% del nivel 3 y en el 90\,\% del nivel 4. En estos dos últimos, la entrega queda en promedio a menos de una hora de la cota.
+El piso y el techo quedan bien separados en todos los niveles (tabla~\ref{tab:dificultad}). El aleatorio no salva ninguna partida y casi nunca entrega. Del 1K al 3, el techo resuelve todas las partidas, sin que ninguna reserva llegue a 0, y ninguna política lo supera en ninguna semilla. En el nivel 3, que combina las dos tareas, su entrega tarda en promedio media hora más que la que el mismo planificador consigue cuando solo tiene que entregar.
 
-La tabla también deja ver un matiz importante para quien use el entorno. Medido en horas, un recorrido fijo ya queda cerca del techo en los niveles con reservas (puntaje de 0,86 a 0,92). La diferencia entre memorias aparece con más claridad en el porcentaje de partidas sin ninguna hora en 0 (41\,\% contra 86\,\% en 1K) y en la entrega. Conviene informar las dos medidas.
+En el nivel 4 las tormentas sorprenden también al techo: entrega siempre, pero en el 10\,\% de las partidas alguna reserva llega a 0. Aun así supera a todas las políticas en promedio y en las dos medidas. La que más se le acerca también conoce el mundo completo menos las tormentas, pero no planifica a largo plazo (3,4 horas en 0 y 19,1 hasta entregar), y le gana en el 6\,\% de las partidas.
+
+La tabla también deja ver un matiz importante para quien use el entorno. Medido en horas, un recorrido fijo ya queda cerca del techo en los niveles con reservas (puntaje de 0,85 a 0,92). La diferencia entre memorias aparece con más claridad en el porcentaje de partidas sin ninguna hora en 0 (41\,\% contra 86\,\% en 1K) y en la entrega. Conviene informar las dos medidas.
 
 \subsection{Fugas y atajos}
 
@@ -321,7 +325,7 @@ La tabla también deja ver un matiz importante para quien use el entorno. Medido
 \textbf{Prueba} & \textbf{Casos} & \textbf{Resultado} \\
 \midrule
 Cambiar al azar todo lo que el robot no ve no altera lo que recibe el agente & 7.157 & 0 fallas \\
-El texto no nombra lugares que el robot no tendría cómo conocer & 66.193 & 0 fallas \\
+El texto no nombra lugares que el robot no tendría cómo conocer & 66.252 & 0 fallas \\
 El agente recibe solo los datos permitidos & 1.800 & 0 fallas \\
 Las reglas que usa la memoria no contienen objetos del mundo verdadero & 1.800 & 0 fallas \\
 \midrule
@@ -331,20 +335,20 @@ Atajo: repetir de memoria la solución de otra semilla & 1.800 & menos de 0 \\
 \end{tabularx}
 \end{table}
 
-La primera prueba es la más exigente: en un momento cualquiera se altera todo lo oculto (niveles, posiciones de robots, tormentas y consumos) y se comprueba que el mensaje para el agente sea idéntico. Para confirmar que las pruebas sirven, se introdujeron a propósito fugas de estado, de nombres y de objetos, y las tres fueron detectadas.
+La primera prueba es la más exigente: en un momento cualquiera se altera todo lo oculto (niveles, posiciones de robots, consumos y tormentas, incluido cuánto le queda a una que está a la vista) y se comprueba que el mensaje para el agente sea idéntico. Para confirmar que las pruebas sirven, se introdujeron a propósito fugas de estado, de nombres y de objetos, y las tres fueron detectadas.
 
-\textbf{Diversidad.} En 1.000 semillas por nivel, los 1.000 mundos y los 1.000 mapas resultaron distintos. Se usan los 30 sectores del catálogo y las 56 combinaciones posibles de robots en la entrega. El generador descartó a lo más el 1,3\,\% de las variantes.
+\textbf{Diversidad.} En 1.000 semillas por nivel, los 1.000 mundos y los 1.000 mapas resultaron distintos. Se usan los 30 sectores del catálogo y las 56 combinaciones posibles de robots en la entrega. El generador descartó a lo más el 1,6\,\% de las variantes.
 
-\textbf{Tamaño.} Con 6, 9, 15 y 20 sectores (20 semillas por tamaño y nivel), el techo resuelve todas las partidas y el piso ninguna, con un rechazo de 5\,\% o menos. La tarea se vuelve más exigente para una estrategia simple: en la entrega, el puntaje del recorrido fijo baja de 0,57 con 6 sectores a 0,06 con 20, mientras que el de la proyección se mantiene entre 0,77 y 0,86.
+\textbf{Tamaño.} Con 6, 9, 15 y 20 sectores (20 semillas por tamaño y nivel), el techo resuelve todas las partidas hasta el nivel 3 y entre el 80 y el 95\,\% en el 4. En ningún tamaño un robot quieto, o uno que actúa al azar, termina una partida sin reservas en 0. El generador rechaza el 9\,\% de las variantes o menos. La tarea se vuelve más exigente para una estrategia simple: en la entrega, el puntaje del recorrido fijo baja de 0,57 con 6 sectores a 0,06 con 20, mientras que el de la proyección se mantiene entre 0,77 y 0,86.
 
 \subsection{Estabilidad, reproducibilidad y costo}
 
 \begin{itemize}
   \item \textbf{Determinismo.} La misma semilla produce la misma partida, observación por observación, en tres procesos independientes (20 semillas por nivel, 0 diferencias).
-  \item \textbf{Comandos.} Los 40.344 comandos ofrecidos que se probaron fueron aceptados. Ninguno de los 340.423 textos inválidos rompió el entorno, gastó tiempo ni cambió el estado.
-  \item \textbf{Intérprete.} Perdona la forma (mayúsculas, comillas, artículos), pero en 507.128 casos nunca cambió una acción por otra.
+  \item \textbf{Comandos.} Los 41.124 comandos ofrecidos que se probaron fueron aceptados. Ninguno de los 345.656 textos inválidos rompió el entorno, gastó tiempo ni cambió el estado.
+  \item \textbf{Intérprete.} Perdona la forma (mayúsculas, comillas, artículos), pero en 517.874 casos nunca cambió una acción por otra.
   \item \textbf{Reglas.} En 134.173 horas simuladas no hubo estados incoherentes, como niveles fuera de rango o robots que saltan entre sectores no conectados.
-  \item \textbf{Costo.} Un paso tarda menos de 0,4~ms (percentil 95), y generar un mundo, 0,3~s o menos, incluso con 20 sectores. Una partida completa toma unos 15~ms de cómputo, así que el tiempo de un experimento lo determinará el LLM. El mensaje de un turno ocupa entre 500 y 1.200 \emph{tokens} estimados, sin contar el historial. Una partida requiere unas 60 decisiones con 9 sectores y 95 con 20 en los niveles con reservas.
+  \item \textbf{Costo.} Un paso tarda menos de 0,4~ms (percentil 95), y generar un mundo, 0,5~s o menos, incluso con 20 sectores. Una partida completa toma unos 15~ms de cómputo, así que el tiempo de un experimento lo determinará el LLM. El mensaje de un turno ocupa entre 500 y 1.200 \emph{tokens} estimados, sin contar el historial. Una partida requiere unas 60 decisiones con 9 sectores y 95 con 20 en los niveles con reservas.
 \end{itemize}
 
 \subsection{Qué encontró la validación}
@@ -384,10 +388,10 @@ Las reglas entregadas a la memoria contenían referencias al mundo verdadero, au
 \textbf{Limitaciones:}
 \begin{itemize}
   \item \textbf{No se evalúan agentes LLM.} La validación muestra que el entorno exige lo que pretende exigir, no que una memoria ayude a un LLM.
-  \item \textbf{La memoria-simulación recibe las reglas verdaderas.} Es una cota superior de lo que puede lograr una memoria de este tipo. Un agente real tendría que aprender esas reglas.
+  \item \textbf{La memoria-simulación recibe las reglas verdaderas.} Es la condición más favorable para una memoria de este tipo. Un agente real tendría que aprender esas reglas.
   \item \textbf{La sensibilidad a la memoria no se validó como criterio.} Las diferencias de la tabla~\ref{tab:dificultad} son un indicio, obtenido con políticas fijas.
-  \item \textbf{El techo es aproximado en los niveles 3 y 4.} En 6 a 10\,\% de las partidas no se pudo demostrar que el plan sea óptimo.
-  \item \textbf{El mundo es determinista y de una sola temática.} Las rutinas no tienen imprevistos, y el atajo de quedarse en un lugar, aunque bajo el límite, no es nulo.
+  \item \textbf{El techo es una aproximación.} Podrían existir planes mejores, sobre todo en los niveles 3 y 4. En el 4, además, no conoce las tormentas: es una referencia exigente, no el mejor resultado posible.
+  \item \textbf{El mundo tiene pocos imprevistos y una sola temática.} Solo las tormentas son impredecibles: las rutinas y los consumos siguen siempre sus reglas. El atajo de quedarse en un lugar, aunque bajo el límite, no es nulo.
 \end{itemize}
 
 % ======================================================================

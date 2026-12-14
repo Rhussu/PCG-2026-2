@@ -96,12 +96,10 @@ def maps() -> None:
     for size, level, seed in MAPS:
         env = ColonyEnv(level, seed, generate={"sectors": size})
         env.reset()
-        layout, graph, model = Layout.from_spec(env.spec), env.model.graph, env.model
-        svg = render_map(model.snapshot(), knowledge_from(env.truth, layout, map_known=True), layout,
-                         {frozenset(e): graph.edges[e]["cost"] for e in graph.edges},
-                         {frozenset(e) for e in graph.edges if graph.edges[e]["airlock"]},
-                         {"robots": {r.rid: (r.label, r.kind) for r in model.robots.values()},
-                          "modules": {m.mid: m.label for m in model.modules.values()}})
+        layout = Layout.from_spec(env.spec)
+        know = knowledge_from(env.truth, layout, map_known=True)
+        know.visited = set(layout.sectors)  # El mapa completo, no lo que ha recorrido el robot
+        svg = render_map(env.model.snapshot(), know, layout, truth=True, subtitle=f"{env.level_name} · semilla {seed}")
         page = HERE / "figs" / f"mapa_{size}.html"
         page.write_text(f"<body style='margin:0'><div style='width:{layout.width}px'>{svg}</div>", encoding="utf-8")
         subprocess.run(["google-chrome", "--headless=new", "--disable-gpu", "--hide-scrollbars",

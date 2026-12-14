@@ -595,3 +595,28 @@ Sobre la versión actual (`documents/latex/presentacion_final/`):
 - Presentación: las capturas, el gráfico de la diapo 10 y el video son del Ares fijo; "hay un solo mundo" (diapos 11 y 12) ya no es cierto.
 - Informe final: `documents/latex/informe_final/` (nuevo; sus figuras salen de `figuras.py`).
 - 314 tests (22 omitidos sin TextWorld).
+
+### Tormentas al azar e interfaz con un solo diseño (13-dic, sin commit)
+**Pedido del usuario:** que las tormentas sean impredecibles (antes la semilla sorteaba la ruta, pero se repetía en ciclo), volver a medir piso y techo del Level 4, y reestructurar la interfaz, donde quedaron cosas mal con los mundos generados.
+
+**Decisiones del usuario (13-dic):**
+- Tormentas sin sector ni periodo fijos; la misma semilla repite exactamente la misma. Que no duren demasiado ni aparezcan demasiado seguido.
+- El robot ve que la tormenta está ahí, **no cuánto le queda**. `wait` se corta si una tormenta a la vista llega, se mueve o se va.
+- El **techo no conoce las tormentas**: se entera cuando el robot la ve y recalcula. Es el techo de un escenario realista, no una cota.
+- Límites del Level 4 (fijados tras medir 0–99 y antes de confirmar): ninguna política supera al techo en promedio y el techo resuelve ≥ 80 %. Los demás niveles siguen en 100 % y ninguna partida superada.
+- Se quitó el test del Ares fijo que exigía mínimos en el Level 4.
+- Interfaz: En vivo y Replay con un solo diseño.
+
+**Hecho — tormentas:**
+- Pieza `Wander` (`colony/processes.py`): cada aparición sortea lugar, vecinos, horas y calma. En el archivo solo van rangos: `sectors: [1, 3]`, `hours: [2, 5]`, `calm: [4, 24]` (activa cerca de un tercio del tiempo). `route` ya no existe. Las reglas que recibe un agente llevan solo los rangos.
+- `colony/storms.py` (`StormWatch`): lo que se puede suponer de una tormenta vista. La memoria-simulación ya no la proyecta: dice hasta cuándo puede seguir ahí y después que no se sabe.
+- `play_ceiling` (`colony/planner.py`): planifica sin tormentas y recalcula desde la mitad de la partida (`Situation`). Supone que una tormenta dura el promedio (4 h) y recarga con 3 o 6 h de margen si eso no atrasa la entrega más de 2 h; elegido con 0–99. El generador sigue aceptando un mundo si existe un plan que lo resuelve **conociendo** las tormentas.
+- Los niveles 1K–3 no cambiaron (mundos, partidas y planes idénticos en 30 semillas por nivel).
+
+**Resultado del Level 4** (`test_results/colony_validation_l4`, semillas 800–1099, sin usar antes): **32 de 32 criterios**. Horas-reserva en 0 · % sin ninguna · horas hasta entregar · % entregado: aleatorio 133,9 · 0 % · 82,6 · 4 %; recorrido fijo 20,4 · 17 % · 49,5 · 81 %; último visto 21,7 · 10 % · 46,7 · 80 %; proyección 8,1 · 42 % · 40,7 · 87 %; información completa sin planificar 3,4 · 55 % · 19,1 · 99 %; **techo 0,7 · 90 % · 13,2 · 100 %**. Otra política supera al techo en el 1–6 % de las partidas.
+
+**Hecho — interfaz** (`colony/viz.py`, `colony/viz_map.py`): un solo mapa (`render_map`: lo que sabe el robot, o la verdad con `truth=True`) y tarjetas comunes. Replay ya no usa `SolaraViz`: controles propios (decisión anterior/siguiente, reproducir, velocidad), lista de partidas de `test_results/` y un interruptor entre la verdad y lo que sabía el agente. Corregido: etiquetas de horas encima de nombres y medidores, "Día" de madrugada en los niveles sin noche, colores de reservas que cambiaban, manchas descentradas en mapas grandes, la tormenta que tapaba al robot, los cierres desde un camino, el tema oscuro. Partida nueva con cantidad de sectores y cualquier semilla. El gráfico de reservas es SVG (matplotlib atrasaba la reproducción).
+
+**Informe final** actualizado (tablas, método, limitaciones y mapas) y compilado en `documents/Informe_Final_PCG.pdf` (11 págs.). Para compilar fuera de la carpeta, bibtex necesita una copia de `shared/referencias.bib` junto a la carpeta de salida.
+
+**Ojo:** el Level 4 del informe usa otras semillas (800–1099) que los demás niveles (500–799), y el texto lo dice. La presentación sigue con capturas y video del diseño anterior.
