@@ -26,8 +26,6 @@ class LLMProfile:
     model: str
     description: str = ""
     api_key_env: str | None = None
-    embedding_base_url: str | None = None
-    embedding_model: str | None = None
     # Parámetros del request; None = no mandarlo
     params: dict[str, Any] = field(default_factory=dict)
     price_usd_per_mtok: dict[str, float] | None = None

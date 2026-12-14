@@ -54,7 +54,7 @@ def test_profile_params_override_defaults_and_none_means_not_sent(monkeypatch):
 
 
 def test_missing_key_fails_only_when_the_llm_is_created():
-    config = AgentConfig(llm_profile="nube", environment="colony")
+    config = AgentConfig(llm_profile="nube")
     assert config.missing_api_key_env == "NUBE_API_KEY"
     with pytest.raises(ValueError, match="NUBE_API_KEY"):
         SimOracleAgent(config)
@@ -62,10 +62,10 @@ def test_missing_key_fails_only_when_the_llm_is_created():
 
 def test_cost_is_estimated_with_the_profile_price(monkeypatch):
     monkeypatch.setenv("NUBE_API_KEY", "sk-test")
-    agent = SimOracleAgent(AgentConfig(llm_profile="nube", environment="colony"))
+    agent = SimOracleAgent(AgentConfig(llm_profile="nube"))
     agent.total_prompt_tokens, agent.total_completion_tokens = 1_000_000, 500_000
     assert agent.get_metrics()["estimated_cost_usd"] == pytest.approx(1.0 + 2.0)
-    assert SimOracleAgent(AgentConfig(llm_profile="local", environment="colony")).estimated_cost_usd() == 0.0
+    assert SimOracleAgent(AgentConfig(llm_profile="local")).estimated_cost_usd() == 0.0
 
 
 def test_unknown_or_broken_profiles_are_explained(profiles_file):

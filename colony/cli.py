@@ -44,7 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
                                                 "defecto, el primero del mundo).")
     parser.add_argument("-w", "--world", help="Archivo de mundo (worlds/...yaml; por defecto Colonia Ares).")
     parser.add_argument("-s", "--seed", type=int)
-    parser.add_argument("-a", "--agent", help="random o sim_oracle (sobrescribe agent_type).")
+    parser.add_argument("-a", "--agent", help="random, classic_memory, sim_oracle o sim_snapshot (sobrescribe "
+                                               "agent_type).")
     parser.add_argument("--llm", help="Perfil de LLM de llm_profiles.json (ver 'main.py llm').")
     parser.add_argument("--model", help="Modelo, si es distinto del que trae el perfil.")
     parser.add_argument("--max-steps", type=int, help="Tope de decisiones (además del horizonte en ticks).")
@@ -66,7 +67,7 @@ def load_settings(args: argparse.Namespace) -> tuple[dict[str, Any], str, dict[s
         if value is not None:
             settings[key] = value
     agent_type = args.agent or config.get("agent_type") or "random"
-    agent_config = {**config.get("agent_config", {}), "environment": "colony"}
+    agent_config = dict(config.get("agent_config", {}))
     if args.llm:
         # Otro perfil: la URL y el modelo de la config dejan de valer (salvo --model)
         agent_config = {k: v for k, v in agent_config.items() if k not in {"llm_base_url", "llm_model"}}

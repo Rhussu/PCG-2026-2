@@ -22,8 +22,6 @@ class RandomAgent(BaseAgent):
             description="Elige comandos al azar entre las opciones admisibles. Control de referencia.",
         )
         self.config = config or AgentConfig()
-        if self.config.command_mode != "admissible":
-            raise ValueError("El agente aleatorio solo funciona en modo 'admissible' (necesita la lista de comandos).")
         # La seed se fija una vez por sesión: reset() no la reinicia, así cada partida es distinta pero reproducible
         self.seed: int = self.config.agent_seed if self.config.agent_seed is not None else random.randrange(2**32)
         self._rng = random.Random(self.seed)
@@ -32,7 +30,7 @@ class RandomAgent(BaseAgent):
     def answer(self, observation: str, infos: dict[str, Any]) -> str:
         valid_commands = infos.get("admissible_commands")
         if not valid_commands:
-            raise ValueError("El agente aleatorio necesita admissible_commands en los infos del entorno (EnvInfos).")
+            raise ValueError("El agente aleatorio necesita admissible_commands en los infos del entorno.")
         self.current_step += 1
         self.decisions_count += 1
         # Una plantilla ("wait <hours>") se completa con un número al azar entre 1 y RANDOM_NUMBER_MAX
@@ -62,9 +60,6 @@ class RandomAgent(BaseAgent):
             "type": "none",
             "agent_type": "random",
             "name": self.name,
-            "title": "Sin Memoria / Representación Trivial",
-            "description": "El Agente Aleatorio opera como control estocástico sin memoria (Markoviano). Elige acciones al azar de forma uniforme sobre los comandos admisibles sin registrar observaciones, acciones ni construir grafos ni espacios vectoriales.",
-            "data": None,
             "stats": {
                 "stored_items_count": 0,
                 "memory_size_bytes": 0,

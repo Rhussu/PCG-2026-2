@@ -7,15 +7,12 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from agente.llm_profiles import NO_KEY
-
 # Cargar automáticamente variables de entorno desde .env si existe
 load_dotenv()
 
 
 # Variables de conexión que ya no se usan: la conexión sale del perfil (llm_profiles.json)
-_LEGACY_CONNECTION_ENV = ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "EMBEDDING_BASE_URL", "EMBEDDING_MODEL",
-                          "EMBEDDING_API_KEY")
+_LEGACY_CONNECTION_ENV = ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY")
 _warned_legacy = False
 
 # Parámetros del request: (variable de entorno, conversión, valor por defecto). Precedencia: valor explícito >
@@ -54,16 +51,6 @@ class AgentConfig:
     max_tokens: int | None = None
     request_timeout: float | None = None
 
-    # Embeddings (solo el RAG); por defecto, los del perfil
-    embedding_base_url: str | None = None
-    embedding_api_key: str | None = None
-    embedding_model: str | None = None
-
-    # Modo de comandos: "admissible" (lista de comandos válidos) o "free_guided" (texto libre con verbos y plantillas)
-    command_mode: str = field(
-        default_factory=lambda: os.getenv("COMMAND_MODE", "admissible")
-    )
-
     # Seed del agente (solo la usa el agente aleatorio); si es None se genera una y queda registrada
     agent_seed: int | None = field(
         default_factory=lambda: int(os.environ["AGENT_SEED"]) if os.getenv("AGENT_SEED") else None
@@ -74,28 +61,6 @@ class AgentConfig:
         default_factory=lambda: int(os.getenv("CLASSIC_HISTORY_WINDOW", "10"))
     )
 
-    # Memoria RAG Avanzada: número de memorias contextuales a recuperar por decisión
-    rag_top_k: int = field(
-        default_factory=lambda: int(os.getenv("RAG_TOP_K", "4"))
-    )
-    # Memoria RAG: turnos recientes que se muestran siempre (además de los top-k recuperados, que no los repiten)
-    rag_recent_window: int = field(
-        default_factory=lambda: int(os.getenv("RAG_RECENT_WINDOW", "3"))
-    )
-
-    # Memoria ABM: turnos recientes que se muestran bajo el resumen (la misma ventana que el RAG)
-    abm_recent_window: int = field(
-        default_factory=lambda: int(os.getenv("ABM_RECENT_WINDOW", "3"))
-    )
-    # Memoria ABM: rondas de llamadas al LLM por turno; en la última solo se ofrece la herramienta final
-    abm_max_tool_rounds: int = field(
-        default_factory=lambda: int(os.getenv("ABM_MAX_TOOL_ROUNDS", "4"))
-    )
-
-    # Entorno en que juega el agente: cambia solo la introducción del prompt ("textworld" o "colony")
-    environment: str = field(
-        default_factory=lambda: os.getenv("AGENT_ENVIRONMENT", "textworld")
-    )
     # Memoria-simulación: turnos recientes bajo la estimación y rondas de consultas por turno
     sim_recent_window: int = field(
         default_factory=lambda: int(os.getenv("SIM_RECENT_WINDOW", "3"))
@@ -110,10 +75,7 @@ class AgentConfig:
 
     def __post_init__(self) -> None:
         from agente.llm_profiles import get_profile
-        from agente.prompts import validate_command_mode, validate_environment
 
-        validate_command_mode(self.command_mode)
-        validate_environment(self.environment)
         _warn_legacy_env()
 
         profile = get_profile(self.llm_profile)
@@ -126,9 +88,6 @@ class AgentConfig:
             self.missing_api_key_env = None if key else profile.api_key_env
         else:
             self.missing_api_key_env = None
-        self.embedding_base_url = self.embedding_base_url or profile.embedding_base_url or profile.base_url
-        self.embedding_model = self.embedding_model or profile.embedding_model or "pcg-bge-m3"
-        self.embedding_api_key = self.embedding_api_key or self.llm_api_key or NO_KEY
         self.price_usd_per_mtok = self.price_usd_per_mtok or profile.price_usd_per_mtok
 
         for name, (env, cast, default) in _REQUEST_PARAMS.items():
@@ -165,37 +124,9 @@ class AgentConfig:
             "top_p": self.top_p,
             "max_tokens": self.max_tokens,
             "request_timeout": self.request_timeout,
-            "command_mode": self.command_mode,
             "agent_seed": self.agent_seed,
             "classic_history_window": self.classic_history_window,
-            "rag_top_k": self.rag_top_k,
-            "rag_recent_window": self.rag_recent_window,
-            "abm_recent_window": self.abm_recent_window,
-            "abm_max_tool_rounds": self.abm_max_tool_rounds,
-            "environment": self.environment,
             "sim_recent_window": self.sim_recent_window,
             "sim_max_tool_rounds": self.sim_max_tool_rounds,
-            "embedding_base_url": self.embedding_base_url,
-            "embedding_model": self.embedding_model,
             "price_usd_per_mtok": self.price_usd_per_mtok,
         }
-
-
-def get_installed_ollama_models(base_url: str = "http://localhost:11434", timeout: float = 3.0) -> list[str]:
-    """Consulta la API de Ollama (/api/tags) y retorna la lista ordenada de modelos descargados."""
-    import json
-    import urllib.request
-
-    clean_url = (base_url or "http://localhost:11434").rstrip("/")
-    if clean_url.endswith("/v1"):
-        clean_url = clean_url[:-3]
-    tags_url = f"{clean_url}/api/tags"
-    try:
-        req = urllib.request.Request(tags_url, headers={"User-Agent": "PCG-Agent"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            models = [m["name"] for m in data.get("models", []) if isinstance(m, dict) and "name" in m]
-            return sorted(models)
-    except Exception:
-        return []
-

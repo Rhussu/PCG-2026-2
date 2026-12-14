@@ -11,7 +11,7 @@ from agente.llm_base import LLMAgentBase, execute_action, read_manual
 
 
 class ToolLoopAgent(LLMAgentBase):
-    """Base de las memorias que el LLM usa con herramientas (el ABM espacial y la memoria-simulación).
+    """Base de las memorias que el LLM usa con herramientas (la memoria-simulación).
     Cada decisión o sondeo es un bucle de rondas: el LLM llama herramientas, ve sus resultados y termina con la
     herramienta final. Las subclases definen el tope de rondas, cómo se ejecuta cada herramienta y qué contar.
     """
@@ -73,7 +73,7 @@ class ToolLoopAgent(LLMAgentBase):
         exhausted = round_number == max_rounds and max_rounds > 1
         self.count_rounds(round_number, exhausted, probing)
 
-        extra: dict[str, Any] = {"rounds": round_number, "budget_exhausted": exhausted, "abm_calls": calls}
+        extra: dict[str, Any] = {"rounds": round_number, "budget_exhausted": exhausted, "memory_calls": calls}
         if reasoning:
             extra["reasoning"] = "\n\n".join(reasoning)
         return response, usage_total, extra

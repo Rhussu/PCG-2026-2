@@ -6,7 +6,7 @@ from langchain_core.messages import AIMessage
 
 from ares_fijo import fixed_env
 from agente.config import AgentConfig
-from agente.factory import create_agent, get_available_agents
+from agente.factory import create_agent
 from agente.sim_memory_agent import SimOracleAgent
 from colony.env import ColonyEnv
 from colony.episode import ColonyEpisode
@@ -14,8 +14,7 @@ from colony.probes import PerceptionTracker, generate_probes, score_probe, summa
 from sim.belief import SimBelief
 from sim.tools import call_sim_tool
 
-OFFLINE = AgentConfig(llm_base_url="http://127.0.0.1:9/v1", embedding_base_url="http://127.0.0.1:9/v1",
-                      environment="colony")
+OFFLINE = AgentConfig(llm_base_url="http://127.0.0.1:9/v1")
 
 
 class FakeToolModel(FakeMessagesListChatModel):
@@ -112,9 +111,8 @@ def agent_with(*responses: AIMessage, rounds: int = 3) -> SimOracleAgent:
     return agent
 
 
-def test_factory_creates_it_but_it_is_not_offered_for_textworld():
+def test_factory_creates_it():
     assert isinstance(create_agent("sim_oracle", OFFLINE), SimOracleAgent)
-    assert "sim_oracle" not in {a["id"] for a in get_available_agents()}
 
 
 def test_agent_queries_the_simulation_and_then_acts():
@@ -132,7 +130,7 @@ def test_agent_queries_the_simulation_and_then_acts():
     assert agent._llm.offered == [{"execute_action", "predict", "next_visit"}] * 2  # Ares no trae manual
     trace = episode.transcript[1]["trace"]
     assert trace["command"] == "wait 3" and trace["rounds"] == 2
-    assert trace["abm_calls"][0]["tool"] == "predict" and trace["abm_calls"][0]["status"] == "query"
+    assert trace["memory_calls"][0]["tool"] == "predict" and trace["memory_calls"][0]["status"] == "query"
     assert agent.get_metrics()["sim_queries"] == 1
     assert agent.get_representation_summary()["stats"]["turns"] == 0
 
@@ -292,7 +290,6 @@ def test_episode_feeds_each_perception_to_the_memory():
 
 def test_factory_creates_the_snapshot_control():
     assert isinstance(create_agent("sim_snapshot", OFFLINE), SimSnapshotAgent)
-    assert "sim_snapshot" not in {a["id"] for a in get_available_agents()}
 
 
 def test_probes_are_marked_discriminative_when_the_last_seen_answer_is_wrong():

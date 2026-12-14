@@ -2,15 +2,12 @@ import pytest
 
 from agente.classic_memory_agent import ClassicMemoryAgent
 from agente.config import AgentConfig
-from agente.factory import create_agent, get_available_agents
-from agente.rag_memory_agent import RAGMemoryAgent
+from agente.factory import AGENTS, create_agent
 from agente.random_agent import RandomAgent
+from agente.sim_memory_agent import SimOracleAgent, SimSnapshotAgent
 
 # Puerto cerrado: los agentes LLM se construyen sin depender de un servidor real
-OFFLINE = {
-    "llm_base_url": "http://127.0.0.1:9/v1",
-    "embedding_base_url": "http://127.0.0.1:9/v1",
-}
+OFFLINE = {"llm_base_url": "http://127.0.0.1:9/v1"}
 
 
 @pytest.mark.parametrize(
@@ -20,8 +17,8 @@ OFFLINE = {
         ("baseline", RandomAgent),
         ("classic_memory", ClassicMemoryAgent),
         ("historial", ClassicMemoryAgent),
-        ("rag_memory", RAGMemoryAgent),
-        (" RAG ", RAGMemoryAgent),
+        ("sim_oracle", SimOracleAgent),
+        (" Snapshot ", SimSnapshotAgent),
     ],
 )
 def test_create_agent_aliases(agent_type, expected):
@@ -29,39 +26,34 @@ def test_create_agent_aliases(agent_type, expected):
 
 
 def test_every_listed_agent_can_be_created():
-    for info in get_available_agents():
-        agent = create_agent(info["id"], OFFLINE)
-        assert agent.agent_type == info["id"]
+    for name in AGENTS:
+        agent = create_agent(name, OFFLINE)
+        assert agent.agent_type == name
         assert "stats" in agent.get_representation()
 
 
 def test_unknown_agent_type_raises():
     with pytest.raises(ValueError, match="desconocido"):
-        create_agent("rag_memroy")
+        create_agent("sim_orcale")
 
 
 def test_config_reads_memory_parameters_from_env(monkeypatch):
     monkeypatch.setenv("CLASSIC_HISTORY_WINDOW", "6")
-    monkeypatch.setenv("RAG_TOP_K", "8")
+    monkeypatch.setenv("SIM_RECENT_WINDOW", "8")
     cfg = AgentConfig()
     assert cfg.classic_history_window == 6
-    assert cfg.rag_top_k == 8
+    assert cfg.sim_recent_window == 8
 
 
 def test_from_dict_ignores_unknown_and_none_values():
-    cfg = AgentConfig.from_dict({"rag_top_k": 2, "fallback_if_offline": False, "llm_model": None})
-    assert cfg.rag_top_k == 2
+    cfg = AgentConfig.from_dict({"sim_recent_window": 2, "rag_top_k": 4, "llm_model": None})
+    assert cfg.sim_recent_window == 2
     assert cfg.llm_model == AgentConfig().llm_model
 
 
 def test_to_dict_masks_api_key():
     assert AgentConfig(llm_api_key="secreto").to_dict()["llm_api_key"] == "***"
     assert AgentConfig(llm_api_key="EMPTY").to_dict()["llm_api_key"] == "EMPTY"
-
-
-def test_unknown_command_mode_raises():
-    with pytest.raises(ValueError, match="Modo de comandos"):
-        AgentConfig(command_mode="libre")
 
 
 def test_random_agent_is_reproducible_with_seed():
@@ -74,11 +66,6 @@ def test_random_agent_is_reproducible_with_seed():
 def test_random_agent_generates_and_records_a_seed():
     agent = create_agent("random")
     assert isinstance(agent.get_metrics()["seed"], int)
-
-
-def test_random_agent_rejects_free_guided():
-    with pytest.raises(ValueError, match="admissible"):
-        create_agent("random", {"command_mode": "free_guided"})
 
 
 def test_sampling_parameters_reach_the_llm_client():

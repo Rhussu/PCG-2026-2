@@ -190,13 +190,6 @@ class SimBelief(PerceivedMemory):
 
     # ------------------------------------------------------------------ cotas para lo nunca visto (solo reglas)
 
-    def _lasts_from_full(self, mid: str) -> str:
-        supply: Supply = self.modules[mid]["supply"]
-        lasts = supply.consume.lasts_from_full()
-        if lasts is None:
-            return "it does not drain"
-        return f"it {supply.consume.rate_text()}, so even full it lasts at most {lasts:.0f} h"
-
     def _max_wait(self, cycle: Cycle, sector: str) -> tuple[int, int] | None:
         """(espera máxima, estadía mínima) en `sector` sobre todas las fases posibles; None si no pasa por ahí."""
         visits = [cycle.next_visit({"phase": phase, "t": self.now}, sector) for phase in range(cycle.period)]

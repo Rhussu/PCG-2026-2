@@ -50,7 +50,7 @@ def test_action_alone_takes_one_round():
     assert agent.answer("obs", infos) == "wait 1"
     trace = agent.last_trace
     assert (trace["rounds"], trace["budget_exhausted"], trace["tool_called"]) == (1, False, True)
-    assert trace["abm_calls"] == []
+    assert trace["memory_calls"] == []
 
 
 def test_results_go_back_to_the_llm_before_acting():
@@ -59,7 +59,7 @@ def test_results_go_back_to_the_llm_before_acting():
     results = [m for m in agent._llm.received[1] if isinstance(m, ToolMessage)]
     assert [m.tool_call_id for m in results] == ["call_0", "call_1"]
     assert results[1].content.startswith("ERROR:")
-    assert [c["status"] for c in agent.last_trace["abm_calls"]] == ["query", "rejected"]
+    assert [c["status"] for c in agent.last_trace["memory_calls"]] == ["query", "rejected"]
     metrics = agent.get_metrics()
     assert (metrics["sim_queries"], metrics["sim_rejected_queries"]) == (2, 1)
 
@@ -68,14 +68,14 @@ def test_a_query_in_the_last_round_is_ignored_and_counts_as_no_action():
     agent, infos = agent_with(calls(PREDICT), rounds=1)
     assert agent.answer("obs", infos) == ""
     assert agent.last_trace["tool_called"] is False
-    assert agent.last_trace["abm_calls"][0]["status"] == "ignored"
+    assert agent.last_trace["memory_calls"][0]["status"] == "ignored"
     assert agent.get_metrics()["sim_ignored_calls"] == 1
 
 
 def test_calls_after_the_action_are_discarded():
     agent, infos = agent_with(calls(act("wait 2"), PREDICT, act("wait 5")))
     assert agent.answer("obs", infos) == "wait 2"
-    assert [c["status"] for c in agent.last_trace["abm_calls"]] == ["ignored", "ignored"]
+    assert [c["status"] for c in agent.last_trace["memory_calls"]] == ["ignored", "ignored"]
     assert agent.get_metrics()["sim_queries"] == 0
 
 
@@ -105,7 +105,7 @@ def test_tokens_and_reasoning_add_up_over_the_rounds():
     assert (metrics["prompt_tokens"], metrics["api_calls"], metrics["sim_rounds"]) == (250, 1, 2)
     stored = storable_trace(trace)
     assert "reasoning" not in stored and stored["reasoning_chars"] == len("first\n\nsecond")
-    assert stored["abm_calls"][0]["tool"] == "predict"
+    assert stored["memory_calls"][0]["tool"] == "predict"
 
 
 def test_reasoning_does_not_go_back_to_the_model():
@@ -147,4 +147,4 @@ def test_agents_without_tools_make_a_single_call():
     assert len(agent._llm.received) == 1
     assert agent._llm.offered == [{"execute_action"}]
     assert "YOUR MEMORY SYSTEM" not in agent._llm.received[0][0].content
-    assert "abm_calls" not in agent.last_trace and "rounds" not in agent.last_trace
+    assert "memory_calls" not in agent.last_trace and "rounds" not in agent.last_trace

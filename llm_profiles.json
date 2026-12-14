@@ -7,17 +7,13 @@
       "base_url": "http://localhost:11435/v1",
       "model": "qwen3:32b",
       "api_key_env": null,
-      "embedding_base_url": "http://localhost:11435/v1",
-      "embedding_model": "pcg-bge-m3",
       "tunnel": {"host": "magi.inf.udec.cl", "local_port": 11435, "remote_port": 11434}
     },
     "ollama": {
       "description": "Ollama en este mismo equipo (o en Magi cuando la app corre allá)",
       "base_url": "http://localhost:11434/v1",
       "model": "qwen3:8b",
-      "api_key_env": null,
-      "embedding_base_url": "http://localhost:11434/v1",
-      "embedding_model": "pcg-bge-m3"
+      "api_key_env": null
     }
   }
 }

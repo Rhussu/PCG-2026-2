@@ -22,7 +22,6 @@ from colony.world import WorldSpec
 
 CONTENTS = ("map", "robots", "reserves", "storms")
 SHOW = ("first_turn", "every_turn", "never")
-TRAVEL = ("leaving for", "driving to")
 
 
 def settings(config: dict[str, Any]) -> dict[str, Any] | None:

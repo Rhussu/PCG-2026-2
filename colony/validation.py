@@ -42,7 +42,7 @@ import mesa
 import networkx as nx
 
 from agente.base import BaseAgent
-from agente.prompts import build_system_prompt, build_turn_message
+from agente.prompts import SYSTEM_PROMPT, build_turn_message
 from colony.calibration import POLICY_FUNCS, _deliver_now, en_route, heading, parse_seeds, play
 from colony.config import world_levels
 from colony.env import PLAYER, ColonyEnv
@@ -565,11 +565,11 @@ def _rules(task: tuple) -> dict[str, Any]:
         for command in options:
             for form in _forms(command):
                 count["formas"] += 1
-                if BaseAgent.match_command(form, listed, strict=True)[0] != command:
-                    note("formas mal leídas", f"'{form}' se leyó como '{BaseAgent.match_command(form, listed, True)[0]}'")
+                if BaseAgent.match_command(form, listed)[0] != command:
+                    note("formas mal leídas", f"'{form}' se leyó como '{BaseAgent.match_command(form, listed)[0]}'")
         for command in commands_elsewhere - set(options):
             count["ajenos"] += 1
-            if BaseAgent.match_command(command, listed, strict=True)[0] != command:
+            if BaseAgent.match_command(command, listed)[0] != command:
                 note("acciones cambiadas", f"'{command}' se cambió por otra")
         commands_elsewhere |= {c for c in options if not c.startswith("wait")}
         mark = len(env.truth)
@@ -606,7 +606,7 @@ def _cost(level: str, seeds: list[int], world: str | None, size: int | None) -> 
     from colony import generator
     generate = {"sectors": size} if size else None
     made, resets, steps, episodes, logs, turns, plain, oracle = [], [], [], [], [], [], [], []
-    system = len(build_system_prompt("admissible", "colony"))
+    system = len(SYSTEM_PROMPT)
     with tempfile.TemporaryDirectory() as folder:
         for seed in seeds:
             log = Path(folder) / "truth.jsonl"
@@ -622,7 +622,7 @@ def _cost(level: str, seeds: list[int], world: str | None, size: int | None) -> 
             while not env.done and len(state.setdefault("done", [])) < MAX_STEPS:
                 belief.ingest(infos["perception"])
                 for sizes, memory in ((plain, ""), (oracle, belief.summary())):
-                    sizes.append(system + len(build_turn_message(memory, observation, "admissible", infos,
+                    sizes.append(system + len(build_turn_message(memory, observation, infos,
                                                                  env.objective)))
                 command = POLICY_FUNCS["projection"](env, infos, state)
                 start = time.perf_counter()

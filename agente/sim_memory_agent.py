@@ -11,7 +11,7 @@ from agente.prompts import (
     SIM_PROBE_BLOCK,
     SNAPSHOT_DECISION_BLOCK,
     SNAPSHOT_PROBE_BLOCK,
-    build_abm_prompt,
+    build_memory_prompt,
 )
 from agente.tool_loop import ToolLoopAgent
 from sim.belief import SimBelief, SnapshotBelief
@@ -94,10 +94,10 @@ class SimMemoryAgent(ToolLoopAgent):
         return self.config.sim_max_tool_rounds
 
     def system_prompt(self) -> str:
-        return build_abm_prompt(super().system_prompt(), self.decision_block, self.max_tool_rounds)
+        return build_memory_prompt(super().system_prompt(), self.decision_block, self.max_tool_rounds)
 
     def probe_system_prompt(self) -> str:
-        return build_abm_prompt(super().probe_system_prompt(), self.probe_block, self.max_tool_rounds)
+        return build_memory_prompt(super().probe_system_prompt(), self.probe_block, self.max_tool_rounds)
 
     def call_memory_tool(self, name: str, args: dict[str, Any]) -> tuple[str, str]:
         belief = self._require_belief()

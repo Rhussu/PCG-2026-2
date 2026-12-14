@@ -11,7 +11,7 @@ from langchain_openai import ChatOpenAI
 
 from agente.base import BaseAgent
 from agente.config import AgentConfig
-from agente.prompts import build_probe_message, build_probe_system_prompt, build_system_prompt, build_turn_message
+from agente.prompts import PROBE_SYSTEM_PROMPT, SYSTEM_PROMPT, build_probe_message, build_turn_message
 
 
 @tool
@@ -136,13 +136,8 @@ class LLMAgentBase(BaseAgent):
             self._pending = None
 
     def answer(self, observation: str, infos: dict[str, Any]) -> str:
-        mode = self.config.command_mode
-        required = ["admissible_commands"] if mode == "admissible" else ["verbs", "command_templates"]
-        missing = [key for key in required if not infos.get(key)]
-        if missing:
-            raise ValueError(
-                f"El modo '{mode}' necesita {', '.join(missing)} en los infos del entorno (EnvInfos)."
-            )
+        if not infos.get("admissible_commands"):
+            raise ValueError("El agente necesita admissible_commands en los infos del entorno.")
 
         self._flush_pending(observation)
         if "manual" in infos:
@@ -155,7 +150,7 @@ class LLMAgentBase(BaseAgent):
         memory_context = self.build_memory_context(observation)
         messages: list[BaseMessage] = [
             SystemMessage(content=self.system_prompt() + self._manual_note()),
-            HumanMessage(content=build_turn_message(memory_context, observation, mode, infos, self._mission(infos),
+            HumanMessage(content=build_turn_message(memory_context, observation, infos, infos.get("objective"),
                                                     self._manual_every_turn())),
         ]
 
@@ -170,12 +165,7 @@ class LLMAgentBase(BaseAgent):
 
         tool_args = self._find_action_call(response)
         proposed = self.extract_command(response)
-        if mode == "admissible":
-            chosen_action, parse_status = self.match_command(
-                proposed, infos["admissible_commands"], strict=self.config.environment == "colony")
-        else:
-            # Texto libre: el comando va tal cual al entorno (solo se quitan comillas, prefijos y punto final)
-            chosen_action, parse_status = self._strip_command_text(proposed), "free"
+        chosen_action, parse_status = self.match_command(proposed, infos["admissible_commands"])
 
         decision_latency_ms = (time.time() - t_start) * 1000.0
         self.total_latency_ms += decision_latency_ms
@@ -255,19 +245,13 @@ class LLMAgentBase(BaseAgent):
         else:
             self.manual_reads += 1
 
-    def _mission(self, infos: dict[str, Any]) -> str | None:
-        """En la colonia la misión va una vez por turno (fuera de las observaciones, que la memoria guarda); en
-        TextWorld no se repite: recordarla es parte de lo que se mide.
-        """
-        return infos.get("objective") if self.config.environment == "colony" else None
-
     def system_prompt(self) -> str:
         """Prompt de sistema de las decisiones; es común a todos los agentes salvo lo que describe su memoria."""
-        return build_system_prompt(self.config.command_mode, self.config.environment)
+        return SYSTEM_PROMPT
 
     def probe_system_prompt(self) -> str:
         """Prompt de sistema de los sondeos."""
-        return build_probe_system_prompt(self.config.environment)
+        return PROBE_SYSTEM_PROMPT
 
     def _converse(
         self, messages: list[BaseMessage], tools: list[BaseTool], final_tool: BaseTool
@@ -303,11 +287,11 @@ class LLMAgentBase(BaseAgent):
         return final, total, extra
 
     def tools(self) -> list[BaseTool]:
-        """Herramientas que se le ofrecen al LLM; el ABM agregará las suyas."""
+        """Herramientas que se le ofrecen al LLM; una memoria con consultas agrega las suyas."""
         return [execute_action]
 
     def probe_tools(self) -> list[BaseTool]:
-        """Herramientas de los sondeos; el ABM agregará sus consultas al mapa."""
+        """Herramientas de los sondeos; una memoria con consultas agrega las suyas."""
         return [answer_question]
 
     @staticmethod

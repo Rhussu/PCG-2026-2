@@ -1,3 +1,4 @@
+import difflib
 """La validación del entorno: que se cumpla con pocas semillas y que cada prueba detecte el problema que busca."""
 import pytest
 
@@ -82,7 +83,14 @@ def test_a_listed_command_that_is_rejected_is_caught(monkeypatch):
 
 def test_a_parser_that_changes_the_action_is_caught(monkeypatch):
     original = BaseAgent.match_command
-    monkeypatch.setattr(BaseAgent, "match_command", staticmethod(lambda raw, valid, strict=False: original(raw, valid)))
+
+    def _loose(raw, valid):
+        """Además de la forma, aproxima: 'recharge antenna' puede volverse 'recharge habitat'."""
+        command, status = original(raw, valid)
+        close = difflib.get_close_matches(command, valid, n=1, cutoff=0.6) if status == "unmatched" else []
+        return (close[0], "fuzzy") if close else (command, status)
+
+    monkeypatch.setattr(BaseAgent, "match_command", staticmethod(_loose))
     assert "el parser no cambia una acción por otra" in failed(validation.check_rules(Serial, "1K", [0, 1], None))
 
 

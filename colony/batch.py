@@ -57,7 +57,7 @@ def new_batch(args: argparse.Namespace) -> tuple[Path, dict[str, Any]]:
     out_dir = Path(args.output) if args.output else RESULTS_DIR / f"colony_batch_{batch_id}"
     agents = [a.strip() for a in args.agents.split(",") if a.strip()]
     seeds = parse_seeds(args.seeds)
-    agent_config: dict[str, Any] = {"environment": "colony"}
+    agent_config: dict[str, Any] = {}
     if args.llm:
         agent_config["llm_profile"] = args.llm
     if args.model:

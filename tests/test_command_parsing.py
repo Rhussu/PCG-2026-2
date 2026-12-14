@@ -1,6 +1,6 @@
 from agente.base import BaseAgent
 
-COMMANDS = ["go north", "take brass key", "open wooden door", "look"]
+COMMANDS = ["go to road to crater", "recharge habitat", "take spare part", "wait <hours>"]
 
 
 def match(raw: str, commands: list[str] = COMMANDS) -> tuple[str, str]:
@@ -8,36 +8,29 @@ def match(raw: str, commands: list[str] = COMMANDS) -> tuple[str, str]:
 
 
 def test_exact_match():
-    assert match("take brass key") == ("take brass key", "exact")
+    assert match("recharge habitat") == ("recharge habitat", "exact")
 
 
 def test_case_and_quotes_are_ignored():
-    assert match('"Take Brass Key"') == ("take brass key", "exact")
+    assert match('"Recharge Habitat"') == ("recharge habitat", "exact")
 
 
 def test_prefix_and_trailing_period_are_stripped():
-    assert match("Action: go north.") == ("go north", "exact")
+    assert match("Action: go to road to crater.") == ("go to road to crater", "exact")
 
 
 def test_command_on_a_later_line():
-    assert match("Sure! Here is my choice:\nopen wooden door") == ("open wooden door", "fuzzy")
+    assert match("Sure! Here is my choice:\ntake spare part") == ("take spare part", "fuzzy")
 
 
 def test_think_block_is_removed():
-    raw = "<think>I should look for the key first, maybe go north</think>\ntake brass key"
-    assert match(raw) == ("take brass key", "exact")
+    raw = "<think>I should check the crater first, maybe go to road to crater</think>\nrecharge habitat"
+    assert match(raw) == ("recharge habitat", "exact")
 
 
-def test_unclosed_think_block_keeps_text():
-    assert match("<think>go north") == ("go north", "fuzzy")
-
-
-def test_containment_match():
-    assert match("take brass key please") == ("take brass key", "fuzzy")
-
-
-def test_fuzzy_match():
-    assert match("opn wooden dor") == ("open wooden door", "fuzzy")
+def test_unclosed_think_block_is_not_guessed():
+    # Una respuesta cortada a mitad del razonamiento no es una decisión: va tal cual y cuenta como inválida
+    assert match("<think>go to road to crater")[1] == "unmatched"
 
 
 def test_unrecognized_output_is_returned_as_is():
@@ -49,12 +42,12 @@ def test_empty_output_is_unmatched():
 
 
 def test_no_valid_commands_is_unmatched():
-    assert match("go north", []) == ("go north", "unmatched")
+    assert match("go to road to crater", []) == ("go to road to crater", "unmatched")
 
 
 def test_extract_reasoning():
-    assert BaseAgent.extract_reasoning("<think> plan </think>go north") == "plan"
-    assert BaseAgent.extract_reasoning("go north") is None
+    assert BaseAgent.extract_reasoning("<think> plan </think>go to road to crater") == "plan"
+    assert BaseAgent.extract_reasoning("go to road to crater") is None
 
 
 def test_a_template_command_takes_the_number_written():
@@ -68,19 +61,18 @@ def test_a_template_command_takes_the_number_written():
 COLONY = ["go to road to greenhouse", "go to road to charging station", "recharge habitat", "wait <hours>"]
 
 
-def strict(raw: str) -> tuple[str, str]:
-    return BaseAgent.match_command(raw, COLONY, strict=True)
+def colony(raw: str) -> tuple[str, str]:
+    return match(raw, COLONY)
 
 
-def test_strict_forgives_the_form():
-    assert strict('"Recharge Habitat."') == ("recharge habitat", "exact")
-    assert strict("go to the road to the greenhouse")[0] == "go to road to greenhouse"
-    assert strict("go to road to greenhouse (1 h onto the road, then 1 h to arrive)")[0] == "go to road to greenhouse"
-    assert strict("wait 5 hours")[0] == "wait 5"
-    assert strict("I will go there.\nrecharge the habitat")[0] == "recharge habitat"
+def test_the_form_is_forgiven():
+    assert colony('"Recharge Habitat."') == ("recharge habitat", "exact")
+    assert colony("go to the road to the greenhouse")[0] == "go to road to greenhouse"
+    assert colony("go to road to greenhouse (1 h onto the road, then 1 h to arrive)")[0] == "go to road to greenhouse"
+    assert colony("wait 5 hours")[0] == "wait 5"
+    assert colony("I will go there.\nrecharge the habitat")[0] == "recharge habitat"
 
 
-def test_strict_never_changes_the_target():
+def test_the_target_is_never_changed():
     for command in ("recharge antenna", "go to road to antenna", "go to greenhouse", "recharge", "wait", "wait five"):
-        assert strict(command) == (command, "unmatched")
-        assert BaseAgent.match_command(command, COLONY)[0] != ""  # TextWorld conserva su emparejamiento aproximado
+        assert colony(command) == (command, "unmatched")

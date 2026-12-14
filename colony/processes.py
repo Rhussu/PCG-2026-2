@@ -349,11 +349,6 @@ class Consume(Process):
         """Si la tasa cambia de noche."""
         return self.night_rate is not None and self.night_rate != self.rate
 
-    @property
-    def min_rate(self) -> float:
-        """La tasa más baja (para cotas: lo más que puede durar)."""
-        return min(self.rate, self.night_rate) if self.varies else self.rate
-
     def rate_text(self) -> str:
         """La tasa en inglés, para el agente: "drains 1.5%/h (3%/h at night)"."""
         if self.rate <= 0 and not self.varies:

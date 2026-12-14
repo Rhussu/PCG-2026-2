@@ -175,7 +175,7 @@ class ColonyViz:
         self.live_know.ingest(infos["perception"])
         commands = {"admissible_commands": infos["admissible_commands"], "command_notes": infos["command_notes"]}
         manual = infos.get("manual") or {}
-        self.turn_message = build_turn_message("", observation, "admissible", commands, infos["objective"],
+        self.turn_message = build_turn_message("", observation, commands, infos["objective"],
                                                manual.get("text") if manual.get("show") == "every_turn" else None)
         if self.env.done:
             self.result = {"status": self.env.status, "steps": len(self.decisions), **self.env.outcome()}
