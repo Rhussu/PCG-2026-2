@@ -26,7 +26,7 @@ MAX_HOURS = 72
 
 
 class SimError(Exception):
-    """Consulta que la simulación no puede responder (se le explica al LLM)."""
+    """Consulta que la simulación no puede responder (el mensaje explica por qué)."""
 
 
 def _key(text: str) -> str:
@@ -283,7 +283,7 @@ class SimBelief(PerceivedMemory):
             return f"{label} is at the {sector} now and stays {stay} more h."
         return f"{label} will be at the {sector} {self._when(wait)} and stay {stay} h."
 
-    # ------------------------------------------------------------------ lo que ve el LLM
+    # ------------------------------------------------------------------ lo que ve el agente
 
     def _empty_text(self, mid: str, state: dict[str, Any]) -> str:
         supply: Supply = self.modules[mid]["supply"]

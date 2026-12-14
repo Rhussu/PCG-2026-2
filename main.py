@@ -10,7 +10,6 @@ COMMANDS = {
     "colony-batch": ("colony.batch", "lote pareado: varios agentes en las mismas semillas"),
     "colony-calibrate": ("colony.calibration", "políticas fijas, sin LLM (piso, guardas y techo)"),
     "colony-validate": ("colony.validation", "validación del entorno, sin LLM"),
-    "llm": ("agente.llm_check", "lista y prueba los perfiles de LLM"),
 }
 
 

@@ -19,7 +19,7 @@ cd PCG-2026-2
 python3 -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-python -m pytest -q               # no necesita GPU ni LLM
+python -m pytest -q               # cerca de un minuto
 ```
 
 ## Uso
@@ -27,12 +27,10 @@ python -m pytest -q               # no necesita GPU ni LLM
 | Qué | Comando |
 |---|---|
 | Jugar a mano o ver una partida guardada | `solara run colony/viz.py` |
-| Una partida, sin LLM | `python main.py colony -l 1I -s 7 -a random` |
-| Una partida con LLM | `python main.py colony -c test_configs/colony/oracle.json --llm ollama` |
-| Comparar agentes en las mismas semillas | `python main.py colony-batch --agents classic_memory,sim_snapshot,sim_oracle --seeds 0-9 -l 1K --llm ollama` |
+| Una partida del agente aleatorio | `python main.py colony -l 1I -s 7 -a random` |
+| Comparar agentes en las mismas semillas | `python main.py colony-batch --agents random --seeds 0-9 -l 1K` |
 | Políticas fijas, del azar a la información completa | `python main.py colony-calibrate -l 1K --seeds 0-99` |
-| Validar el entorno (minutos, sin LLM) | `python main.py colony-validate -l all --seeds 0-99` |
-| Ver y probar los perfiles de LLM | `python main.py llm` y `python main.py llm --check ollama` |
+| Validar el entorno (minutos) | `python main.py colony-validate -l all --seeds 0-99` |
 
 Los resultados quedan en `test_results/`. Cada comando explica sus opciones con `--help`.
 
@@ -46,9 +44,33 @@ Los resultados quedan en `test_results/`. Cada comando explica sus opciones con 
 | `3` | 2K y 2I a la vez | Las dos |
 | `4` | El 3, con tormentas al azar que cierran caminos | Las dos |
 
-**Agentes** (`-a`): `random`, `classic_memory` (historial de turnos), `sim_snapshot` (lo último visto, sin proyectar) y `sim_oracle` (memoria-simulación con las reglas verdaderas).
+**Conectar un agente**. El repositorio trae el entorno y un agente aleatorio de referencia. Para conectar el tuyo, con un LLM o sin él, hereda de `BaseAgent`:
 
-**LLM**: cualquier API compatible con la de OpenAI. Se definen como perfiles en `llm_profiles.json`; las claves y los parámetros van en `.env` (copia `.env.example`).
+```python
+from agente.base import BaseAgent
+from colony.env import ColonyEnv
+from colony.episode import ColonyEpisode
+
+
+class Quieto(BaseAgent):
+    def __init__(self):
+        super().__init__("Quieto", "quieto", "Espera siempre.")
+
+    def answer(self, observation, infos):
+        # observation: lo que percibe el robot; infos["admissible_commands"]: lo que puede hacer
+        return "wait 6"
+
+    def reset(self): ...
+    def get_metrics(self): return {}
+    def get_representation(self): return {}
+
+
+partida = ColonyEpisode(Quieto(), ColonyEnv("1K", seed=7), max_steps=150)
+partida.run()
+print(partida.result())
+```
+
+Las políticas de referencia (quieto, recorrido fijo, lo último visto, memoria-simulación, información completa) están en `colony/calibration.py`, y las dos memorias, en `sim/belief.py`.
 
 **Otros mundos**: copia `worlds/ares.yaml` y cambia las cantidades, o escribe un mundo a mano como `worlds/ejemplos/base_lunar.yaml`. Se usa con `--world <archivo>`.
 
@@ -57,16 +79,16 @@ Los resultados quedan en `test_results/`. Cada comando explica sus opciones con 
 ```text
 ├── colony/        # El entorno: piezas, mundo, generador, planificador, partidas, validación y visualización
 ├── sim/           # Memoria-simulación y el control que solo recuerda lo último visto
-├── agente/        # Agentes, prompts y conexión al LLM
+├── agente/        # La clase base de un agente, el aleatorio y el texto de cada turno
 ├── worlds/        # Mundos en YAML y el catálogo de piezas del generador
-├── test_configs/  # Configuraciones de partidas
-├── ollama/        # Modelos de Ollama con contexto fijo
-├── scripts/       # Túnel SSH al servidor de modelos
 ├── tests/
 └── documents/     # Propuesta, informe, presentación y sus fuentes; archivo/ guarda lo antiguo
 ```
 
-La primera parte del semestre usó TextWorld. Ese código (motor de experimentos, matriz, TUI, reportes y agentes RAG y ABM espacial) se retiró y está en la etiqueta `textworld-final`: `git checkout textworld-final`.
+El código de etapas anteriores se retiró y se recupera con `git checkout <etiqueta>`:
+
+- `agentes-llm-final`: los agentes LLM para la colonia (historial, último visto y memoria-simulación) y su conexión a los modelos.
+- `textworld-final`: la plataforma de la primera parte del semestre, sobre TextWorld.
 
 ## Literatura de referencia
 

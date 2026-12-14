@@ -1,37 +1,12 @@
 import random
 
 import networkx as nx
-from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage
+import pytest
 
 from ares_fijo import fixed_env
-from agente.config import AgentConfig
-from agente.factory import create_agent
-from agente.sim_memory_agent import SimOracleAgent
 from colony.env import ColonyEnv
-from colony.episode import ColonyEpisode
 from colony.probes import PerceptionTracker, generate_probes, score_probe, summarize_probes
-from sim.belief import SimBelief
-from sim.tools import call_sim_tool
-
-OFFLINE = AgentConfig(llm_base_url="http://127.0.0.1:9/v1")
-
-
-class FakeToolModel(FakeMessagesListChatModel):
-    received: list = []
-    offered: list = []
-
-    def bind_tools(self, tools, **kwargs):
-        self.offered.append({t.name for t in tools})
-        return self
-
-    def invoke(self, messages, *args, **kwargs):
-        self.received.append(list(messages))
-        return super().invoke(messages, *args, **kwargs)
-
-
-def calls(*pairs) -> AIMessage:
-    return AIMessage(content="", tool_calls=[{"name": n, "args": a, "id": f"call_{i}"} for i, (n, a) in enumerate(pairs)])
+from sim.belief import SimBelief, SimError, SnapshotBelief
 
 
 def random_walk(env: ColonyEnv, rng: random.Random, steps: int):
@@ -93,75 +68,14 @@ def test_belief_knows_nothing_it_did_not_perceive():
     assert belief.next_visit("Rover M2", "crater").startswith("Unknown")
 
 
-def test_sim_tools_explain_errors_instead_of_raising():
+def test_a_query_that_cannot_be_answered_explains_why():
     env = fixed_env("1I", 0)
     env.reset()
     belief = SimBelief(env.oracle_rules())
-    assert call_sim_tool(belief, "predict", {"entity": "Rover Z9", "hours": 2})[0] == "rejected"
-    assert call_sim_tool(belief, "predict", {"entity": "M2", "hours": "soon"})[0] == "rejected"
-    assert call_sim_tool(belief, "next_visit", {"entity": "M2", "sector": "moon"})[0] == "rejected"
-    assert call_sim_tool(belief, "next_visit", {"entity": "greenhouse", "sector": "greenhouse"})[0] == "rejected"
-    assert call_sim_tool(belief, "predict", {"entity": "M2"})[0] == "rejected"
-    assert call_sim_tool(belief, "teleport", {})[0] == "rejected"
-
-
-def agent_with(*responses: AIMessage, rounds: int = 3) -> SimOracleAgent:
-    agent = SimOracleAgent(AgentConfig(**{**OFFLINE.__dict__, "sim_max_tool_rounds": rounds}))
-    agent._llm = FakeToolModel(responses=list(responses), received=[], offered=[])
-    return agent
-
-
-def test_factory_creates_it():
-    assert isinstance(create_agent("sim_oracle", OFFLINE), SimOracleAgent)
-
-
-def test_agent_queries_the_simulation_and_then_acts():
-    agent = agent_with(
-        calls(("predict", {"entity": "M2", "hours": 4})),
-        calls(("execute_action", {"command": "wait 3"})),
-    )
-    env = fixed_env("1I", 7)
-    episode = ColonyEpisode(agent, env, max_steps=1)
-    episode.run()
-
-    system, human = agent._llm.received[0]
-    assert "COLONY ESTIMATE" in human.content and "Rover M2" in human.content
-    assert "predict" in system.content and "Mars colony" in system.content
-    assert agent._llm.offered == [{"execute_action", "predict", "next_visit"}] * 2  # Ares no trae manual
-    trace = episode.transcript[1]["trace"]
-    assert trace["command"] == "wait 3" and trace["rounds"] == 2
-    assert trace["memory_calls"][0]["tool"] == "predict" and trace["memory_calls"][0]["status"] == "query"
-    assert agent.get_metrics()["sim_queries"] == 1
-    assert agent.get_representation_summary()["stats"]["turns"] == 0
-
-
-def test_last_round_only_offers_the_action():
-    agent = agent_with(
-        calls(("predict", {"entity": "M2", "hours": 1})),
-        calls(("execute_action", {"command": "wait 1"})),
-        rounds=2,
-    )
-    env = fixed_env("1I", 7)
-    ColonyEpisode(agent, env, max_steps=1).run()
-    assert agent._llm.offered[-1] == {"execute_action"}
-    assert agent.get_metrics()["sim_budget_exhausted"] == 1
-
-
-def test_episode_probes_the_memory_against_the_truth():
-    responses = []
-    for _ in range(3):
-        responses.append(calls(("execute_action", {"command": "wait 6"})))
-        responses += [calls(("answer_question", {"answer": "unknown"}))] * 6
-    agent = agent_with(*responses)
-    env = fixed_env("1K", 7)  # La entrega no tiene reservas: aquí hay sondeos de niveles
-    episode = ColonyEpisode(agent, env, max_steps=3, probe_every=1, probe_seed=7)
-    episode.run()
-    assert episode.probes, "debería haber sondeos sobre lo percibido"
-    for probe in episode.probes:
-        assert probe["answer"] == "unknown" and probe["score"] == 0.0
-        assert probe["type"] in {"where_is", "level", "predict"}
-    summary = summarize_probes(episode.probes)
-    assert summary["count"] == len(episode.probes) and summary["mean_score"] == 0.0
+    for query in (lambda: belief.predict("Rover Z9", 2), lambda: belief.predict("M2", "soon"),
+                  lambda: belief.next_visit("M2", "moon"), lambda: belief.next_visit("greenhouse", "greenhouse")):
+        with pytest.raises(SimError):
+            query()
 
 
 def test_probes_only_ask_about_what_was_perceived_and_score_against_the_truth():
@@ -184,16 +98,6 @@ def test_probes_only_ask_about_what_was_perceived_and_score_against_the_truth():
             assert not score_probe(probe, str(probe["expected"] + 6))["correct"]
 
 
-def test_without_the_colony_it_fails_loudly():
-    agent = agent_with(calls(("execute_action", {"command": "go north"})))
-    try:
-        agent.answer("You are in a kitchen.", {"admissible_commands": ["go north"]})
-    except RuntimeError as exc:
-        assert "colonia" in str(exc)
-    else:
-        raise AssertionError("debería fallar sin las reglas de la colonia")
-
-
 def test_sector_answers_are_read_from_short_sentences_but_not_from_ambiguous_ones():
     probe = {"type": "predict", "expected": "ice mine"}
     assert score_probe(probe, "The answer is ice mine.")["correct"]
@@ -204,9 +108,6 @@ def test_sector_answers_are_read_from_short_sentences_but_not_from_ambiguous_one
 
 
 # ---------------------------------------------------------------------- mapa conocido, cotas y control sin proyección
-
-from agente.sim_memory_agent import SimSnapshotAgent  # noqa: E402
-from sim.belief import SnapshotBelief  # noqa: E402
 
 
 def test_bound_for_a_robot_never_seen_holds_for_its_true_phase():
@@ -266,30 +167,6 @@ def test_snapshot_keeps_what_it_saw_without_projecting():
     assert f"seen 8 h ago at {seen_level}%" in line and "2 h away" in line
     assert snap.estimate()["modules"]["habitat"] == seen_level != round(env.model.modules["habitat"].level)
     assert "drains" not in snap.summary()  # Sin reglas
-
-
-def test_episode_feeds_each_perception_to_the_memory():
-    agent = SimSnapshotAgent(OFFLINE)
-    agent._llm = FakeToolModel(responses=[
-        calls(("execute_action", {"command": "go to road to greenhouse"})),
-        calls(("execute_action", {"command": "go to greenhouse"})),
-        calls(("execute_action", {"command": "wait 3"})),
-    ], received=[], offered=[])
-    env = fixed_env("1K", 0)
-    episode = ColonyEpisode(agent, env, max_steps=3)
-    episode.run()
-    # Vio el invernadero al llegar (tick 2) y no lo volvió a ver: esperó ahí mismo, así que lo ve en su última
-    # decisión (tick 5). Después se acabaron las decisiones y el mundo siguió solo hasta el plazo.
-    assert agent.belief.module_seen["greenhouse"][0] == episode.transcript[-1]["tick"] == 5
-    assert env.model.tick == env.horizon and episode.result()["status"] == "max_steps"
-    assert [e["in_admissible"] for e in episode.transcript if e["role"] == "user"] == [True] * 3
-    assert agent._llm.offered == [{"execute_action"}] * 3  # Ares no trae manual: no hay read_manual
-    assert "COLONY RECORD" in agent._llm.received[0][1].content
-    assert "predict" not in agent._llm.received[0][0].content
-
-
-def test_factory_creates_the_snapshot_control():
-    assert isinstance(create_agent("sim_snapshot", OFFLINE), SimSnapshotAgent)
 
 
 def test_probes_are_marked_discriminative_when_the_last_seen_answer_is_wrong():
@@ -362,17 +239,3 @@ def test_budget_on_arrival_counts_the_trip_and_the_way_back():
     belief.ingest(infos["perception"])
     assert belief.next_places() == [("ice mine", 2), ("workshop", 2)]
     _arrival_lines_match_a_hand_computation(belief)
-
-
-def test_colony_turn_shows_the_mission_once_and_not_inside_observations():
-    from agente.classic_memory_agent import ClassicMemoryAgent
-
-    agent = ClassicMemoryAgent(OFFLINE)
-    agent._llm = FakeToolModel(responses=[calls(("execute_action", {"command": "wait 1"}))] * 3, received=[],
-                               offered=[])
-    env = fixed_env("1K", 0)
-    episode = ColonyEpisode(agent, env, max_steps=3)
-    episode.run()
-    human = agent._llm.received[-1][1].content
-    assert human.count(env.objective) == 1 and "MISSION:\n" in human
-    assert "MISSION" not in episode.transcript[-1]["text"]  # La última observación (antes de llegar al plazo)
