@@ -2,7 +2,6 @@
   "agent_type": "sim_oracle",
   "agent_config": {
     "llm_profile": "magi",
-    "command_mode": "admissible",
     "sim_recent_window": 3,
     "sim_max_tool_rounds": 3
   },
