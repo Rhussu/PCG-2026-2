@@ -62,7 +62,7 @@ player:
 #   manual:
 #     contents: [map, robots, reserves, storms]   # Qué trae
 #     show: first_turn                            # first_turn | every_turn | never
-#     consult: true                               # Herramienta read_manual para releerlo cuando quiera
+#     consult: true                               # Invita a releerlo con read_manual (la ofrece el agente)
 manual: false
 
 # ---------------------------------------------------------------------- niveles

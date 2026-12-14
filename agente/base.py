@@ -81,16 +81,6 @@ class BaseAgent(ABC):
         }
 
     @staticmethod
-    def extract_reasoning(raw_text: str) -> str | None:
-        """Extrae la traza de razonamiento <think>...</think> si el modelo la incluye (ej. Qwen3 / DeepSeek-R1)."""
-        if not raw_text:
-            return None
-        match = re.search(r"<think>(.*?)</think>", raw_text, flags=re.DOTALL)
-        if match:
-            return match.group(1).strip()
-        return None
-
-    @staticmethod
     def _strip_command_text(text: str) -> str:
         """Quita prefijos tipo 'Action:', comillas y el punto final de una línea candidata."""
         text = re.sub(

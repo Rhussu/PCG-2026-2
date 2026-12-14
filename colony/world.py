@@ -174,7 +174,7 @@ class Module(mesa.Agent):
 
 
 class PlayerRobot(mesa.Agent):
-    """El robot que maneja el LLM. No tiene proceso propio: se mueve con las acciones del entorno, un pasillo a la
+    """El robot que maneja el agente. No tiene proceso propio: se mueve con las acciones del entorno, un pasillo a la
     vez. Está en un sector (`sector`) o en el camino de un pasillo (`road` = (de dónde entró, hacia dónde)); en la
     grilla de Mesa queda en el último sector donde estuvo.
     """

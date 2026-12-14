@@ -45,11 +45,6 @@ def test_no_valid_commands_is_unmatched():
     assert match("go to road to crater", []) == ("go to road to crater", "unmatched")
 
 
-def test_extract_reasoning():
-    assert BaseAgent.extract_reasoning("<think> plan </think>go to road to crater") == "plan"
-    assert BaseAgent.extract_reasoning("go to road to crater") is None
-
-
 def test_a_template_command_takes_the_number_written():
     commands = ["go to road to greenhouse", "wait <hours>"]
     assert match("wait 5", commands) == ("wait 5", "exact")

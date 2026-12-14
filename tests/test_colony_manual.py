@@ -1,18 +1,12 @@
-"""El manual de la colonia: las reglas en texto, generadas desde el mundo, que se entregan al llegar y se pueden
-releer con `read_manual` (la misma herramienta para todos los agentes LLM).
+"""El manual de la colonia: las reglas en texto, generadas desde el mundo, que se entregan al llegar y van en los
+infos de cada turno, para que el agente pueda releerlas.
 """
-import re
 from pathlib import Path
 
 from ares_fijo import ARES_FIJO, fixed_env
-from agente.classic_memory_agent import ClassicMemoryAgent
-from agente.config import AgentConfig
-from agente.sim_memory_agent import SimOracleAgent, SimSnapshotAgent
 from colony.config import build_world, load_world
-
-from colony.episode import ColonyEpisode
 from colony.manual import build_manual
-from tests.test_sim_oracle import OFFLINE, FakeToolModel, calls
+from sim.belief import SimBelief
 
 ARES_MANUAL = Path(__file__).parent / "fixtures" / "ares_manual.yaml"  # Ares con el manual completo
 
@@ -68,53 +62,21 @@ def test_first_turn_puts_it_in_the_first_observation_only():
     assert "COLONY MANUAL" not in obs
 
 
-def classic(*responses):
-    agent = ClassicMemoryAgent(OFFLINE)
-    agent._llm = FakeToolModel(responses=list(responses), received=[], offered=[])
-    return agent
-
-
-def test_any_agent_can_reread_the_manual_and_then_act():
-    agent = classic(calls(("read_manual", {})), calls(("execute_action", {"command": "wait 2"})))
-    env = fixed_env("1K", seed=1, world=ARES_MANUAL)
-    episode = ColonyEpisode(agent, env, max_steps=1)
-    episode.run()
-    assert episode.transcript[-1]["tick"] == 2 and agent.manual_reads == 1
-    first, second = agent._llm.received
-    assert "read_manual" in agent._llm.offered[0] and agent._llm.offered[1] == {"execute_action"}
-    assert "handed to you on arrival" in first[0].content  # el prompt de sistema lo menciona
-    assert second[-1].content.startswith("COLONY MANUAL")  # la respuesta de la herramienta es el manual
-    assert agent.last_trace["manual_read"] and agent.get_metrics()["manual_reads"] == 1
-
-
-def test_the_simulation_agent_reads_it_in_its_rounds_and_it_is_not_a_query():
-    agent = SimOracleAgent(AgentConfig(**{**OFFLINE.__dict__, "sim_max_tool_rounds": 3}))
-    agent._llm = FakeToolModel(responses=[calls(("read_manual", {})), calls(("execute_action", {"command": "wait 1"}))],
-                               received=[], offered=[])
+def test_with_the_map_the_simulation_knows_every_road():
     env = fixed_env("4", seed=8, world=ARES_MANUAL)
-    ColonyEpisode(agent, env, max_steps=1).run()
-    assert agent.manual_reads == 1 and agent.sim_queries == 0
-    # Con el mapa en el manual, la memoria ya conoce todos los pasillos
-    assert len(agent.belief.edges) == env.model.graph.number_of_edges()
-    assert "no known route yet" not in agent.belief.summary()
+    _, infos = env.reset()
+    belief = SimBelief(env.oracle_rules())
+    belief.ingest(infos["perception"])
+    assert len(belief.edges) == env.model.graph.number_of_edges()
+    assert "no known route yet" not in belief.summary()
 
 
-def test_the_snapshot_gets_a_round_to_read_it_too():
-    agent = SimSnapshotAgent(OFFLINE)
-    agent._llm = FakeToolModel(responses=[calls(("read_manual", {})), calls(("execute_action", {"command": "wait 1"}))],
-                               received=[], offered=[])
-    env = fixed_env("4", seed=8, world=ARES_MANUAL)
-    episode = ColonyEpisode(agent, env, max_steps=1)
-    episode.run()
-    assert agent.manual_reads == 1 and episode.transcript[-1]["tick"] == 1
-
-
-def test_every_turn_puts_it_in_each_message_and_without_consult_there_is_no_tool(tmp_path):
+def test_every_turn_leaves_it_to_the_agent_in_each_infos(tmp_path):
     world = tmp_path / "every.yaml"
     world.write_text(f"extends: {ARES_FIJO}\nmanual: {{show: every_turn, consult: false}}\n", encoding="utf-8")
-    agent = classic(calls(("execute_action", {"command": "wait 1"})), calls(("execute_action", {"command": "wait 1"})))
     env = fixed_env("1K", world=world, seed=1)
-    ColonyEpisode(agent, env, max_steps=2).run()
-    assert all(offered == {"execute_action"} for offered in agent._llm.offered)
-    for messages in agent._llm.received:
-        assert len(re.findall("COLONY MANUAL", messages[-1].content)) == 1
+    obs, infos = env.reset()
+    for _ in range(2):
+        assert "COLONY MANUAL" not in obs and infos["manual"]["text"].startswith("COLONY MANUAL")
+        assert (infos["manual"]["show"], infos["manual"]["consult"]) == ("every_turn", False)
+        obs, _, _, infos = env.step("wait 1")

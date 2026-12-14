@@ -4,7 +4,6 @@ import random
 from typing import Any
 
 from agente.base import PLACEHOLDER, BaseAgent
-from agente.config import AgentConfig
 
 
 RANDOM_NUMBER_MAX = 12
@@ -12,18 +11,17 @@ RANDOM_NUMBER_MAX = 12
 
 class RandomAgent(BaseAgent):
     """Agente de referencia (Baseline) que elige acciones de forma aleatoria uniforme
-    entre los comandos admisibles. Sirve como control para comparar el rendimiento de LLMs.
+    entre los comandos admisibles. Sirve como control: la misma semilla repite las mismas decisiones.
     """
 
-    def __init__(self, config: AgentConfig | None = None) -> None:
+    def __init__(self, seed: int | None = None) -> None:
         super().__init__(
             name="Agente Aleatorio (Baseline)",
             agent_type="random",
             description="Elige comandos al azar entre las opciones admisibles. Control de referencia.",
         )
-        self.config = config or AgentConfig()
         # La seed se fija una vez por sesión: reset() no la reinicia, así cada partida es distinta pero reproducible
-        self.seed: int = self.config.agent_seed if self.config.agent_seed is not None else random.randrange(2**32)
+        self.seed: int = seed if seed is not None else random.randrange(2**32)
         self._rng = random.Random(self.seed)
         self.decisions_count: int = 0
 
@@ -41,18 +39,7 @@ class RandomAgent(BaseAgent):
         self.decisions_count = 0
 
     def get_metrics(self) -> dict[str, Any]:
-        return {
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-            "total_tokens": 0,
-            "total_latency_ms": 0.0,
-            "avg_inference_latency_ms": 0.0,
-            "api_calls": 0,
-            "estimated_cost_usd": 0.0,
-            "seed": self.seed,
-            "status": "ready",
-            "is_mock": False,
-        }
+        return {"seed": self.seed, "decisions": self.decisions_count}
 
     def get_representation(self) -> dict[str, Any]:
         """El agente aleatorio no almacena información, estado de mundo ni historial."""

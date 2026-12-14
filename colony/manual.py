@@ -10,7 +10,8 @@ En el archivo del mundo:
     manual:
       contents: [map, robots, reserves, storms]   # qué trae (por defecto, todo)
       show: first_turn                            # first_turn | every_turn | never
-      consult: true                               # herramienta read_manual para releerlo cuando quiera
+      consult: true                               # invita a releerlo con read_manual: esa herramienta la ofrece
+                                                  # el agente, con el texto que va en infos["manual"]
 """
 from __future__ import annotations
 
