@@ -26,7 +26,7 @@ from colony.cli import DEFAULTS, RESULTS_DIR, new_session_id, play_one, save_jso
 from colony.config import level_name
 from colony.env import ColonyEnv
 from colony.outcome import describe_outcome, reserve_labels
-from experiments.stats import describe
+from colony.stats import describe
 
 MAX_CONSECUTIVE_ERRORS = 3
 

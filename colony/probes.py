@@ -19,12 +19,14 @@ from functools import cache
 from typing import Any
 
 from colony.world import ColonyModel
-from experiments.probes import normalize
 
 PROBES_PER_TYPE = 2
 LEVEL_TOLERANCE = 5
 PREDICT_HOURS = (3, 6)
 PROBE_TYPES = ("where_is", "level", "predict")
+
+_ARTICLES = {"a", "an", "the", "some"}
+_LEADING_PREPOSITIONS = {"in", "on", "inside", "at", "into", "onto", "to"}
 
 
 class PerceptionTracker:
@@ -81,6 +83,15 @@ def generate_probes(model: ColonyModel, tracker: PerceptionTracker, rng: random.
             "expected": future.sector, "stale_expected": stale, "discriminative": stale != future.sector,
         })
     return probes
+
+
+def normalize(text: str) -> str:
+    """Minúsculas, sin puntuación (salvo guiones), sin artículos ni preposición inicial."""
+    words = re.sub(r"[^\w\s-]", " ", (text or "").lower()).split()
+    words = [w for w in words if w not in _ARTICLES]
+    while words and words[0] in _LEADING_PREPOSITIONS:
+        words = words[1:]
+    return " ".join(words)
 
 
 def _number(answer: str | None) -> float | None:

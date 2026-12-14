@@ -49,6 +49,7 @@ from colony.env import PLAYER, ColonyEnv
 from colony.episode import AGENT_INFO_KEYS, ColonyEpisode
 from colony.planner import play_ceiling
 from colony.processes import Wander
+from colony.stats import describe
 from sim.belief import SimBelief
 
 BLOCKS = ("dificultad", "fugas", "atajos", "diversidad", "tamano", "determinismo", "reglas", "costo")
@@ -155,7 +156,6 @@ def play_all(pool, level: str, seeds: list[int], names, world: str | None,
 
 
 def summarize(games: list[dict[str, Any]]) -> dict[str, Any]:
-    from experiments.stats import describe
     result: dict[str, Any] = {"games": len(games)}
     for metric in METRICS:
         values = [float(g[metric]) for g in games if g.get(metric) is not None]

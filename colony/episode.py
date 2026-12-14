@@ -1,6 +1,4 @@
-"""Game loop de la colonia: una partida de un agente en `ColonyEnv`. Misma forma que `experiments.episode.Episode`
-(reset, step, run, probe, transcript), para integrarlo después al engine y a la matriz.
-"""
+"""Game loop de la colonia: una partida de un agente en `ColonyEnv` (reset, step, run, probe, transcript)."""
 from __future__ import annotations
 
 import random
@@ -10,11 +8,19 @@ from typing import Any
 from agente.base import BaseAgent, fill_template
 from colony.env import ColonyEnv
 from colony.probes import PerceptionTracker, generate_probes, score_probe
-from experiments.traces import storable_trace
 
 # Lo que ve cualquier agente; la percepción estructurada solo llega a las memorias que la declaran
 # (`reads_perception`), por `agent.perceive()`.
 AGENT_INFO_KEYS = ("admissible_commands", "command_notes", "objective", "manual")
+
+
+def storable_trace(trace: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Traza sin el razonamiento del modelo (es lo que más pesa en el JSON); se guarda solo su largo."""
+    if trace is None:
+        return None
+    stored = {key: value for key, value in trace.items() if key != "reasoning"}
+    stored["reasoning_chars"] = len(trace.get("reasoning") or "")
+    return stored
 
 
 class ColonyEpisode:
