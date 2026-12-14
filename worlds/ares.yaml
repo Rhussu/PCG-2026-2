@@ -1,0 +1,117 @@
+# Colonia Ares: un mundo distinto por cada semilla, con sus niveles en un solo archivo.
+#
+# `generate` dice las cantidades (sectores, robots, reservas) y `colony/generator.py` arma con cada semilla una colonia
+# viable: elige los lugares de `catalogo.yaml`, los conecta, inventa las rutinas de los robots y comprueba con un
+# planificador que se pueda jugar bien. La misma semilla da siempre el mismo mundo.
+#
+# Cada nivel (`levels`) es un cambio sobre lo de arriba (mezcla profunda: un mapa se combina clave a clave, una lista o
+# un valor se reemplaza entero y `null` borra la clave) y puede partir de otro con `extends`. Se elige con `-l 1K`.
+#
+# Los niveles son una escalera de lo que la memoria tiene que seguir (decisión del usuario, 9-dic):
+#   Level 1K  mantener las reservas: se gastan solas, cada una a su ritmo (sin robots).
+#   Level 1I  entrega: llevar una pieza de un robot a otro; los dos siguen su rutina (sin reservas).
+#   Level 2K  1K de día y de noche: de noche cada reserva gasta distinto (`night_factor` en el catálogo).
+#   Level 2I  1I de día y de noche: de noche algunos robots se detienen a descansar (`night: rest` en el catálogo).
+#   Level 3   2K y 2I a la vez.
+#   Level 4   3 con tormentas que cierran caminos.
+# Ningún nivel se gana o se pierde: se mide en horas-reserva en 0 y en horas hasta entregar (`colony/outcome.py`).
+# La entrega termina la partida en 1I y 2I; en 3 y 4 la partida sigue hasta el plazo.
+#
+# Para otra colonia: copia este archivo y cambia las cantidades o el catálogo. También se puede escribir un mundo a mano,
+# con su mapa y sus rutinas, sin `generate` (ver `worlds/ejemplos/base_lunar.yaml`). Se corre con
+# `python main.py colony --world worlds/<tu_colonia>.yaml -l <nivel> -a random`.
+#
+# Valores que se sortean con la semilla:
+#   {random: [a, b]}      un entero entre a y b (ambos incluidos), sorteado para cada reserva;
+#   {shuffle: [x, y, z]}  se reparten esos valores en un orden al azar (si hay más o menos reservas que valores, se
+#                         reparten sobre el mismo rango).
+
+extends: catalogo.yaml
+name: Colonia Ares
+
+generate:
+  sectors: 9              # Cuántos lugares: de 3 a 20
+  extra_corridors: 0.35   # Pasillos además de los que conectan todo, como fracción de los sectores (0 = un árbol)
+  robots: 4
+  reserves: 5
+  routine:                # Las rutinas de los robots
+    stops: [2, 3]         # Cuántas paradas
+    hours: [2, 6]         # Horas en cada una
+    reach: 6              # Horas de viaje, a lo más, entre una parada y la siguiente
+  pace: auto              # En un mapa grande las reservas gastan más lento y el plazo es más largo (un número lo fija)
+  attempts: 50            # Variantes de la semilla que se prueban antes de dar un error
+
+clock:
+  start_hour: 6            # El tick 0 es el sol 1 a esta hora
+
+# Horas de un pasillo: `hours`, o `airlock_hours` si cruza una esclusa.
+travel:
+  hours: 2
+  airlock_hours: 3
+airlocks: true
+
+robot_mode: routine
+
+# El robot que maneja el agente: dónde empieza (ese sector está en todos los mundos) y qué lleva.
+player:
+  start: habitat
+  carrying: []
+
+# El manual de la colonia (`colony/manual.py`): solo reglas (el mapa, las rutinas, cómo se gasta cada reserva, las
+# tormentas), nunca el estado. Por defecto no hay (decisión del usuario, 10-dic): el agente descubre todo. Para darlo:
+#   manual:
+#     contents: [map, robots, reserves, storms]   # Qué trae
+#     show: first_turn                            # first_turn | every_turn | never
+#     consult: true                               # Herramienta read_manual para releerlo cuando quiera
+manual: false
+
+# ---------------------------------------------------------------------- niveles
+
+levels:
+  1K:
+    title: Mantener las reservas
+    generate: {robots: 0}
+    reserve_rules:
+      start: {random: [80, 100]}
+      # % por hora, antes del ritmo (`pace`). Con una reserva mucho más rápida que las demás bastaría quedarse junto a ella
+      drain: {shuffle: [1.0, 1.5, 2.0, 3.0, 3.5]}
+      charge_hours: 3                    # Quedan llenas 3 h después de conectarlas
+    mission:
+      type: keep_alive
+      horizon: 72                        # Horas, antes de aplicar el ritmo
+
+  1I:
+    title: Llevar la pieza de un robot a otro
+    generate: {reserves: 0}
+    mission:
+      type: deliver                      # El generador elige quién la lleva y quién la necesita
+      item: spare part
+      horizon: 48
+
+  2K:
+    title: Mantener las reservas, de día y de noche
+    extends: 1K
+    daynight: {sol_length: 24, sunrise: 6, sunset: 18}
+
+  2I:
+    title: Llevar la pieza de un robot a otro, de día y de noche
+    extends: 1I
+    daynight: {sol_length: 24, sunrise: 6, sunset: 18}
+
+  "3":
+    title: Reservas y entrega a la vez, de día y de noche
+    extends: [2K, 2I]                    # Las dos partes juntas (se mezclan en orden)
+    generate: {robots: 4, reserves: 5}
+    mission:
+      type: [keep_alive, deliver]        # La entrega no termina la partida: sigue hasta el plazo
+      horizon: 72
+
+  "4":
+    title: Reservas y entrega a la vez, con tormentas
+    extends: "3"
+    storms:                              # Al azar: sin sector ni periodo fijos (la misma semilla, la misma tormenta)
+      S1:
+        label: Dust storm S1
+        sectors: [1, 3]                  # Cuántos sectores recorre en cada aparición (de uno a un vecino)
+        hours: [2, 5]                    # Cuántas horas pasa sobre cada uno
+        calm: [4, 24]                    # Cuántas horas de calma hay hasta la siguiente

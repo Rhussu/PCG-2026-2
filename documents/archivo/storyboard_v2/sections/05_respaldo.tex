@@ -1,0 +1,211 @@
+% 05_respaldo.tex — diapos de respaldo para las preguntas (R1-R6), después del cierre
+
+% ------------------------------------------------------------------ R1
+\begin{frame}[fragile]{Respaldo R1 · Lo que lee el agente (turno real)}
+\storyboard{Respaldo}{solo si preguntan}{Comunicación y manejo de preguntas}{%
+  Para ``¿qué ve exactamente el LLM?''. Turno real: misión de mantener la colonia, nivel exploración, semilla 8, hora 12.}
+
+\begin{columns}[T]
+  \begin{column}{0.44\textwidth}
+    \textbf{\scriptsize Observación y comandos (iguales para todos)}
+{\tiny
+\begin{verbatim}
+TIME: sol 1, 18:00 (tick 12). Night.
+LAST ACTION: You arrived at the workshop (1 h).
+LOCATION: workshop, the workshop, a pressurized
+  module with the ice processor.
+EXITS: habitat (2 h), ice mine (3 h, airlock).
+ROBOTS HERE: none.
+YOU CARRY: nothing.
+
+COMMANDS: go to road to habitat
+          go to road to ice mine
+          wait <hours>
+\end{verbatim}
+}
+    \textbf{\scriptsize Memoria de lo último visto (control)}
+{\tiny
+\begin{verbatim}
+- Drone D1: seen 5 h ago at the charging
+  station, recharging.
+- Habitat oxygen reserve: seen 2 h ago at 91%.
+- Greenhouse water reserve: seen 10 h ago at 79%.
+\end{verbatim}
+}
+  \end{column}
+  \begin{column}{0.54\textwidth}
+    \textbf{\scriptsize Memoria-simulación (extracto)}
+{\tiny
+\begin{verbatim}
+TIME BUDGET: 10 h. That is how long you can spend
+before you must start towards the ice mine drill
+battery, the first to run out (never seen: it has
+at most 13 h left; the ice mine is 3 h away).
+TIME BUDGET ON ARRIVAL, for each sector your next
+move leads to:
+- to the habitat by its road (2 h in all): 6 h left
+- to the ice mine by its road (3 h in all): 10 h left
+- Ice mine drill battery: never seen; it drains
+  4%/h and only you recharge it, so it has at most
+  13 h left; 3 h away.
+- Greenhouse water reserve: last seen 10 h ago at
+  79%. Now: 64%, drains 1.5%/h, empty in 43 h;
+  4 h away (margin 39 h).
+- Drone D1: last seen 5 h ago at charging station.
+  Now: solar plant, cleaning panels, moves on in 1 h.
+[...]
+\end{verbatim}
+}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ R2
+\begin{frame}{Respaldo R2 · Validación completa con políticas fijas}
+\storyboard{Respaldo}{solo si preguntan}{Defensa de decisiones / resultados}{%
+  Para ``¿cómo saben que el entorno no está arreglado?''. 100 partidas por celda, sin LLM.}
+
+\begin{center}
+{\footnotesize
+\begin{tabular}{lccc}
+\toprule
+& \multicolumn{3}{c}{\textbf{Partidas ganadas (de 100)}} \\
+\cmidrule(lr){2-4}
+\textbf{Política} & \textbf{L1} & \textbf{L2} & \textbf{L3 (exploración)} \\
+\midrule
+Quedarse quieto & 0 & 0 & 0 \\
+Al azar & 1 & 1 & 0 \\
+Sin memoria & 13 & 13 & 1 \\
+Recorrido fijo & \textbf{100} & \textbf{100} & 17 \\
+Lo último visto (ritmo supuesto, 2\,\%/h) & 57 & 57 & 2 \\
+Lo último visto (ritmo estimado con dos visitas) & 64 & 64 & 25 \\
+\textbf{Proyección (memoria-simulación)} & 100 & 100 & \textbf{97} \\
+Proyección con 15\,\% de decisiones al azar & 69 & 69 & 30 \\
+Información completa & 100 & 100 & 100 \\
+\bottomrule
+\end{tabular}
+}
+\end{center}
+
+\vspace{0.1cm}
+{\scriptsize
+\begin{itemize}
+  \item \textbf{L1--L2}: 3 reservas (1,5--3\,\%/h), 48 h. L2 suma robots con ruta y día/noche, que no cambian esta misión: por eso L1 y L2 son iguales. Un recorrido fijo gana siempre.
+  \item \textbf{L3}: 5 reservas (0,5--4\,\%/h, asignadas al azar), niveles iniciales de 80--100\,\%, mapa por descubrir, 72 h.
+  \item Las políticas comparten el mismo planificador (secuencias de hasta 4 visitas con la mayor holgura); solo cambia lo que creen del mundo.
+\end{itemize}
+}
+\end{frame}
+
+% ------------------------------------------------------------------ R3
+\begin{frame}{Respaldo R3 · Lo construido antes del cambio (TextWorld)}
+\storyboard{Respaldo}{solo si preguntan}{Defensa de decisiones}{%
+  Para ``¿qué pasó con lo de TextWorld?''. Nada se perdió: la plataforma y los agentes siguen en el repositorio.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Plataforma de experimentos}
+    \begin{itemize}\footnotesize
+      \item Matriz de experimentos reanudable: desafíos × niveles × semillas × modelos × memorias.
+      \item 6 LLM locales de 3 familias (qwen3, gemma4, mistral) con contexto fijo de 16k.
+      \item Métricas: victorias, bucles, acciones inválidas, sondeos contra la verdad, tokens y latencia.
+      \item Estadística con IC 95\,\% por bootstrap y diferencias pareadas.
+      \item Reportes HTML con radares, interfaz de terminal (TUI) que funciona por SSH.
+    \end{itemize}
+    \textbf{\small Memorias}: historial, RAG híbrido (embeddings + BM25), ABM espacial con reglas.
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{block}{Riesgo de octubre que ocurrió}
+      \footnotesize \textbf{``Efecto techo o piso''}: en un mundo estático, un mapa basta. $\rightarrow$ Entorno con dinámica y validación con políticas fijas.
+    \end{block}
+    {\scriptsize Estado congelado con la etiqueta \texttt{textworld-final}. Hoy, $\approx$270 tests automáticos en todo el repositorio.\par}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ R4
+\begin{frame}{Respaldo R4 · Pilotos con un LLM (5 iteraciones)}
+\storyboard{Respaldo}{solo si preguntan}{Resultados (si queda la variante A, esto va solo aquí)}{%
+  Para ``¿y con un LLM?''. qwen3.5:4b local, 10 partidas pareadas por agente, 5--7 s por decisión, 99--100\,\% de las decisiones con herramienta.}
+
+{\footnotesize
+\begin{tabularx}{\textwidth}{c>{\raggedright\arraybackslash}Xccc}
+\toprule
+& & \multicolumn{3}{c}{\textbf{Victorias / 10 (supervivencia)}} \\
+\cmidrule(lr){3-5}
+\textbf{It.} & \textbf{Qué cambió} & \textbf{Historial} & \textbf{Lo último visto} & \textbf{Simulación} \\
+\midrule
+1 & Piloto en el nivel exploración & 0 (0,39) & 0 (0,42) & 0 (0,42) \\
+2 & Resumen de la simulación más accionable & -- & -- & 0 (0,45) \\
+3 & ``Presupuesto de tiempo'' como titular; prompt más liviano & -- & -- & 2 (0,56) \\
+4 & Más reserva inicial (80--100\,\%) para alcanzar a explorar & 1 (0,55) & 0 (0,46) & 1 (0,56) \\
+5 & Presupuesto que cuenta lo no visto y presupuesto al llegar & -- & -- & 2 (0,56) \\
+\bottomrule
+\end{tabularx}
+}
+
+\vspace{0.15cm}
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    {\footnotesize
+    \textbf{Sondeos} (iteraciones 4--5): simulación 0,99 (discriminativos 0,99) · lo último visto 0,67 (0,07) · historial 0,31 (0,11).\par
+    \vspace{0.1cm}
+    \textbf{Criterio fijado de antemano}: +40 puntos de victorias con IC 95\,\% pareado $>0$. \textbf{No se cumplió}; se cerró tras la iteración 5.\par}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    {\footnotesize
+    \textbf{Diagnóstico}: repitiendo las mismas decisiones con el mismo prompt, la opción más probable del modelo era la correcta (p.\,ej.\ 8/8). Las derrotas vienen de una muestra minoritaria mala entre 10 y 30 decisiones (temperatura 0,6).\par}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ R5
+\begin{frame}{Respaldo R5 · Estado del arte}
+\storyboard{Respaldo}{solo si preguntan}{Defensa de decisiones (teóricas)}{%
+  Para ``¿qué existe ya?''. La memoria-simulación se ubica en el nivel 4 de la taxonomía: simulaciones ejecutables.}
+
+{\scriptsize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.4cm}}
+\toprule
+\textbf{Trabajo} & \textbf{Qué muestra} & \textbf{Qué tomamos} \\
+\midrule
+Revisión sistemática (102 estudios, PRISMA) & Delegar el estado a un modelo externo mejora el éxito: mediana de +25 a +50\,\% (certeza baja) & La motivación \\
+MazeEval (2025) & 7 de 8 LLM colapsan pasado 9×9; el 100\,\% de sus fallas son bucles, aun con historial & El historial no basta \\
+SpaMEM (2026) & Sin un registro simbólico, la ubicación de los objetos cae casi a cero & Un andamiaje externo \\
+Generative Agents (2023) & Memoria textual recuperada, con recuerdos embellecidos & Límite de la memoria de texto \\
+MemGPT (2023) & El LLM gestiona una memoria externa con llamadas a funciones & El patrón de herramientas \\
+LLM-DP (2023) & Separar el razonador del estado de creencias evita acumular errores & ``El LLM decide, el código calcula'' \\
+AriGraph (IJCAI 2025) & Un grafo semántico y episódico supera al historial y a RAG en TextWorld & El rival a superar (memoria de título) \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}
+
+% ------------------------------------------------------------------ R6
+\begin{frame}{Respaldo R6 · Arquitectura y cómo replicar}
+\storyboard{Respaldo}{solo si preguntan}{Comunicación y manejo de preguntas}{%
+  Para ``¿cómo está hecho?'' y ``¿se puede repetir?''. Todo corre en un PC; el LLM, en local o en el servidor Magi.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Componentes (Python)}
+    \begin{itemize}\footnotesize
+      \item \texttt{colony/}: el entorno en Mesa: procesos, mundo, misiones, API tipo \textit{gym}, sondeos y visualización.
+      \item \texttt{sim/}: la memoria-simulación y el control de lo último visto. Nunca leen el mundo verdadero.
+      \item \texttt{agente/}: agentes LLM con el mismo prompt y las mismas herramientas; solo cambia la memoria.
+      \item LLM por API compatible con OpenAI (Ollama local o Magi, 2× RTX 4090).
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \textbf{\small Replicar}
+    {\scriptsize
+    \begin{itemize}
+      \item Validación (segundos, sin GPU):\\ \texttt{main.py colony-calibrate -m keep\_alive -l 3 -{}-seeds 0-99}
+      \item Lote con LLM, pareado y reanudable:\\ \texttt{main.py colony-batch -{}-agents ... -{}-seeds 0-9}
+      \item Visualización y modo manual:\\ \texttt{solara run colony/viz.py}
+      \item $\approx$270 tests automáticos (\texttt{pytest}).
+    \end{itemize}
+    }
+  \end{column}
+\end{columns}
+\end{frame}

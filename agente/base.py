@@ -1,13 +1,32 @@
 from __future__ import annotations
 
-import difflib
 import re
 from abc import ABC, abstractmethod
 from typing import Any
 
+# Marcador de una plantilla en la lista de comandos ("wait <hours>"): el agente escribe el número ("wait 5")
+PLACEHOLDER = re.compile(r"<[a-z_]+>")
+_HOURS_SUFFIX = r"(?: ?h| hours?)?"
+
+
+def fill_template(text: str, valid_commands: list[str]) -> str | None:
+    """Si `text` es una plantilla de `valid_commands` con números en sus marcadores ("wait 5 h" para "wait <hours>"),
+    retorna el comando con esos números ("wait 5"); si no, None.
+    """
+    text = " ".join((text or "").lower().split())
+    for command in valid_commands:
+        parts = PLACEHOLDER.split(command.lower())
+        if len(parts) < 2:
+            continue
+        match = re.fullmatch(r"(\d+)".join(map(re.escape, parts)) + _HOURS_SUFFIX, text)
+        if match:
+            numbers = [*match.groups(), ""]
+            return "".join(part + number for part, number in zip(parts, numbers))
+    return None
+
 
 class BaseAgent(ABC):
-    """Clase base abstracta para todos los agentes decisores en TextWorld."""
+    """Clase base abstracta para todos los agentes que juegan en la colonia."""
 
     # Si el agente responde sondeos de memoria (answer_probe); el agente aleatorio no
     supports_probes: bool = False
@@ -22,8 +41,8 @@ class BaseAgent(ABC):
 
     @abstractmethod
     def answer(self, observation: str, infos: dict[str, Any]) -> str:
-        """Dado el texto de observación y los infos del entorno (admissible_commands, verbs,
-        command_templates...), retorna el comando a ejecutar.
+        """Dado el texto de observación y los infos del entorno (admissible_commands, objective...), retorna el
+        comando a ejecutar.
         """
         pass
 
@@ -82,14 +101,21 @@ class BaseAgent(ABC):
         ).strip().strip("'\"`").strip()
         if text.endswith("."):
             text = text[:-1].strip()
-        return text
+        # Nota de la lista copiada con el comando ("go to antenna (7 h, unexplored)"): no es parte del comando
+        return re.sub(r"\s*\([^()]*\)$", "", text)
+
+    @staticmethod
+    def _plain_form(text: str) -> str:
+        """El comando sin artículos ni espacios de más, para comparar solo lo que pide."""
+        return " ".join(word for word in text.lower().split() if word != "the")
 
     @staticmethod
     def match_command(raw_text: str, valid_commands: list[str]) -> tuple[str, str]:
         """Mapea la salida del LLM a un comando válido y retorna (comando, parse_status).
-        parse_status: 'exact' si el texto completo es el comando, 'fuzzy' si hubo que extraerlo o
-        aproximarlo, 'unmatched' si no calza con ninguno (se retorna el texto limpio tal cual, sin fallback).
+        parse_status: 'exact' si el texto completo es el comando, 'fuzzy' si hubo que extraerlo, 'unmatched' si no
+        calza con ninguno (se retorna el texto limpio tal cual, sin fallback).
         Elimina bloques <think>...</think> de modelos de razonamiento (qwen3, deepseek-r1).
+        Solo perdona la forma (mayúsculas, comillas, "the", la nota de la lista, "wait 5 hours"): nunca cambia el destino ni el objeto que pidió el LLM. Lo que no calza va tal cual al entorno.
         """
         cleaned = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL).strip()
         if not cleaned:
@@ -103,28 +129,25 @@ class BaseAgent(ABC):
 
         valid_lower_map = {cmd.lower(): cmd for cmd in valid_commands}
 
-        # 1. El texto completo es el comando (ignorando mayúsculas, comillas, prefijo y punto final)
+        # 1. El texto completo es el comando (ignorando mayúsculas, comillas, prefijo y punto final), o una
+        #    plantilla de la lista con su número ("wait 5" para "wait <hours>")
         if len(lines) == 1 and lines[0].lower() in valid_lower_map:
             return valid_lower_map[lines[0].lower()], "exact"
+        if len(lines) == 1 and (filled := fill_template(lines[0], valid_commands)):
+            return filled, "exact"
 
         # 2. El comando está en alguna línea (por si el LLM emitió un saludo o cabecera antes)
         for line in lines:
             if line.lower() in valid_lower_map:
                 return valid_lower_map[line.lower()], "fuzzy"
+            if filled := fill_template(line, valid_commands):
+                return filled, "fuzzy"
 
-        candidate = lines[0]
-        candidate_lower = candidate.lower()
+        # 3. Lo mismo, sin contar los "the"
+        by_form = {BaseAgent._plain_form(cmd): cmd for cmd in valid_commands}
+        for line in lines:
+            if (form := BaseAgent._plain_form(line)) in by_form and not PLACEHOLDER.search(form):
+                return by_form[form], "fuzzy"
 
-        # 3. Coincidencia por contención (ej. "take the brass key" frente a "take brass key")
-        for cmd in valid_commands:
-            cmd_lower = cmd.lower()
-            if cmd_lower in candidate_lower or candidate_lower in cmd_lower:
-                return cmd, "fuzzy"
-
-        # 4. Coincidencia difusa (difflib)
-        matches = difflib.get_close_matches(candidate_lower, list(valid_lower_map), n=1, cutoff=0.6)
-        if matches:
-            return valid_lower_map[matches[0]], "fuzzy"
-
-        # 5. Sin coincidencia: el texto va tal cual al entorno y cuenta como acción inválida
-        return candidate, "unmatched"
+        # Sin coincidencia: el texto va tal cual al entorno y cuenta como acción inválida
+        return lines[0], "unmatched"

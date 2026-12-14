@@ -1,0 +1,43 @@
+% 04_cierre.tex — Acto 4: hacia la memoria de título (diapos 12-13)
+
+% ------------------------------------------------------------------ 12
+\begin{frame}{Hacia la memoria de título}
+\storyboard{Acto 4 · Cierre}{$\approx$\,45\,s}{Proyección y trabajo futuro (TRL3+)}{%
+  Hoy: entre TRL 2 y 3, pasando de la idea al experimento: el entorno está implementado y probado, y una memoria-simulación de prueba muestra que se puede construir; todavía no se mide ninguna memoria. Meta: TRL 3 en la memoria de título (no se promete TRL 4). Cada paso responde a una limitación de la diapo anterior, en el mismo orden.}
+
+\begin{center}
+\begin{tikzpicture}[
+    trl/.style={draw, rounded corners=3pt, text width=3.75cm, minimum height=1.3cm, align=center,
+                font=\scriptsize, inner sep=3pt},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, udecblue},
+    node distance=0.55cm]
+  \node[trl, draw=gray!70, fill=gray!8] (t2) {\textbf{TRL 2 · al empezar}\\ Concepto: una memoria que simula lo que el agente no ve};
+  \node[trl, draw=udecblue, fill=udecgold!20, line width=0.9pt, right=of t2] (t3) {\textbf{Entre TRL 2 y 3 · hoy}\\ Entorno implementado y probado;\\ una memoria-simulación\\ de prueba muestra\\ que se puede construir};
+  \node[trl, draw=teal!70!black, fill=teal!8, right=of t3] (t4) {\textbf{TRL 3 · memoria de título}\\ Prueba de concepto completa: agentes LLM que usan la memoria, probados en el entorno};
+  \draw[flecha] (t2) -- (t3);
+  \draw[flecha] (t3) -- (t4);
+\end{tikzpicture}
+\end{center}
+
+\vspace{0.25cm}
+{\small\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Hoy (limitación)} & \textbf{Paso hacia la memoria de título} \\
+\midrule
+Todavía no se mide ninguna memoria en el entorno & Medir en Ares una memoria de cada tipo de la diapo 3 (textual, recuperación, simbólica y simulación): ¿cuánto se gana por proyectar? \\
+Hay un solo mundo & Armar desde el archivo mundos cada vez más difíciles (más sectores, más cosas que seguir, cambios más rápidos) y ver en qué punto falla cada memoria \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}
+
+% ------------------------------------------------------------------ 13
+\begin{frame}[plain,c]
+\begin{center}
+    {\LARGE \textbf{\color{udecblue} ¡Muchas gracias!}}\\[0.8cm]
+    {\large \textbf{Preguntas}}\\[0.5cm]
+    \small Walter Andrés Zárate Solar\\[0.3cm]
+    Universidad de Concepción -- 2026
+\end{center}
+\end{frame}

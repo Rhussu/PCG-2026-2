@@ -1,0 +1,67 @@
+% 00_reunion.tex — solo para la reunión con el profe (3-dic). Desaparecen con \storyboardfalse.
+
+\begin{frame}[noframenumbering]{Storyboard: flujo de la presentación final (10 min + 5 de preguntas)}
+\begin{center}
+\begin{tikzpicture}[
+    acto/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.25cm,
+                 minimum height=2.1cm, align=center, font=\scriptsize, inner sep=3pt},
+    preg/.style={acto, draw=udecgold, fill=udecgold!12},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, udecblue},
+    node distance=0.3cm]
+  \node[acto] (a1) {\textbf{1. El problema}\\[2pt] $\approx$2 min\\ diapos 2--4\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Claridad: 5 pts}}};
+  \node[acto, right=of a1] (a2) {\textbf{2. La solución y sus decisiones}\\[2pt] $\approx$3,5 min\\ diapos 5--8\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Defensa: 9 pts}}};
+  \node[acto, right=of a2] (a3) {\textbf{3. Resultados y aprendizajes}\\[2pt] $\approx$2,5 min\\ diapos 9--11\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Resultados: 7 pts}}};
+  \node[acto, right=of a3] (a4) {\textbf{4. Cierre}\\[2pt] $\approx$1,5 min\\ diapos 12--14\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Proyección: 4 pts}}};
+  \node[preg, right=of a4] (a5) {\textbf{Preguntas}\\[2pt] 5 min\\ respaldo R1--R6\\[3pt]
+                    {\color{udecgold!70!black}\textbf{Comunicación: 5 pts}}};
+  \foreach \i/\j in {a1/a2, a2/a3, a3/a4, a4/a5} \draw[flecha] (\i) -- (\j);
+  \node[font=\scriptsize\itshape, text=udecdark, below=0.12cm of a3, text width=13cm, align=center]
+    {Problema $\rightarrow$ idea $\rightarrow$ banco de pruebas $\rightarrow$ qué aprendimos $\rightarrow$ qué sigue};
+\end{tikzpicture}
+\end{center}
+
+\vspace{-0.1cm}
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \begin{block}{Restricción: la comisión no leerá el informe}
+      \footnotesize
+      \begin{itemize}
+        \item \textbf{Un solo ejemplo} de principio a fin: un robot solo en Marte.
+        \item Cada término se define la primera vez que aparece (LLM, ABM, memoria, sondeo).
+        \item Nunca ``ver el informe'': lo que no cabe va al respaldo, para las preguntas.
+        \item Sin jerga interna: nada de nombres internos (agentes, funciones, archivos) en las diapos principales.
+      \end{itemize}
+    \end{block}
+  \end{column}
+  \begin{column}{0.46\textwidth}
+    \begin{block}{Cómo leer este borrador}
+      \footnotesize
+      \begin{itemize}
+        \item La \colorbox{sbfondo}{franja dorada} de cada diapo dice el acto, los segundos, el criterio de la rúbrica y el mensaje.
+        \item Las capturas son del entorno real: la misma partida que el ejemplo de la diapo 5.
+        \item Suma de tiempos: $\approx$9,5 min.
+        \item El cambio respecto de la propuesta va en una diapo (la 6), como decisión.
+      \end{itemize}
+    \end{block}
+  \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[noframenumbering]{Para decidir hoy con el profe}
+\begin{enumerate}
+  \item \textbf{¿Qué entra como resultado?} No hay experimentos con LLM que presentar: el centro es el entorno.
+  \begin{itemize}\footnotesize
+    \item \textbf{A.} Solo la validación del entorno con políticas fijas, sin LLM (diapos 9--11): qué memoria hace falta para ganar.
+    \item \textbf{B.} A, más el hallazgo de los pilotos con un LLM chico: la memoria-simulación responde bien (sondeos 0,99), pero el modelo decide con ruido y no gana más partidas (caja naranja en la diapo 11).
+  \end{itemize}
+  \item \textbf{Objetivos} (diapo 4): ¿sirve el borrador reformulado, o se muestran los de la propuesta con una nota del cambio?
+  \item \textbf{El cambio de entorno} (diapo 6): ¿basta una diapo, contada como decisión metodológica?
+  \item \textbf{Madurez}: ¿TRL 3 de salida, con TRL 4 como proyección para la memoria de título?
+  \item \textbf{Informe} (14-dic): ¿misma estructura que la presentación (contexto, estado del arte, solución, evaluación, conclusiones)?
+  \item \textbf{Título}: ``Mejora del Contexto Temporoespacial de los LLMs utilizando ABMs''.
+\end{enumerate}
+\end{frame}

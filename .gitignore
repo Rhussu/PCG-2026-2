@@ -31,12 +31,7 @@ htmlcov/
 *.log
 *.sqlite3
 *.db
-test_results/*.json
-test_results/matrix_*/
-test_results/report_*/
-test_results/launches/
-tw/test_*
-tw/runs/
+test_results/
 
 # IDEs y editores
 .vscode/

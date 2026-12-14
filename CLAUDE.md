@@ -1,35 +1,45 @@
 # CLAUDE.md
 
-Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria espacial externa basada en un ABM para agentes LLM, evaluada en TextWorld frente a líneas base de historial y RAG.
-
-## Antes de empezar
-- **Lee `documents/PLAN_CORRECCIONES.md`**: tiene el estado de cada fase, las decisiones de diseño ya tomadas con el usuario y el contexto que no está en el código. Trabaja la siguiente fase pendiente y actualiza su estado al terminar.
-- No reabras decisiones ya registradas ahí; si algo no está decidido, pregúntale al usuario.
+Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria-simulación (un ABM interno que proyecta lo que el agente no está mirando) frente a otras memorias para agentes LLM. El entorno es **Colonia Ares** (`colony/`, en Mesa), con dinámica temporal y observabilidad parcial. Antes se usó TextWorld: todo ese código (motor, matriz, TUI, reportes, agentes RAG y ABM espacial) está solo en la etiqueta `textworld-final`.
 
 ## Cómo trabajar
-- Responde en **español**. Avanza poco a poco y pregunta antes de cada decisión de diseño.
-- Commits directos en `main`, uno por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
-- El usuario trabaja por SSH en Magi (2× RTX 4090, Ollama en `http://localhost:11434/v1` con `qwen3:32b` y `bge-m3`). LaTeX se compila en Overleaf.
-- La matriz usa 6 modelos derivados `pcg-*` (contexto fijo de 16k, uno por GPU), definidos en `ollama/` y creados con `ollama/create_models.sh`; `/v1` ignora `num_ctx`. Los embeddings usan `pcg-bge-m3` (bge-m3 en CPU: en la GPU da NaN con algunos textos). Los juegos compilados nunca deben llamarse `tw-*.z8` (Jericho rompe `location`).
+- Responde en **español**. Avanza poco a poco y pregunta antes de cada decisión de diseño. No reabras las decisiones de abajo; si algo no está decidido, pregúntale al usuario.
+- El trabajo del semestre va en la rama `feat/entorno-mesa` (fusionada en `main` el 13-dic). Un commit por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
+- **La app corre en local** (el PC del usuario, Windows, `venv` hecho con `uv`; desde el 9-dic también un portátil Linux, con `python3 -m venv`; en los dos, `requirements.txt`). **Magi es solo el servidor de modelos** (2× RTX 4090, Ollama), al que se llega por un túnel SSH que abre el usuario (pide contraseña): `scripts/tunel_magi.ps1` o `.sh` (local 11435 → Magi 11434).
+- LaTeX: en el portátil, `pdflatex` (TeX Live); en Windows, MiKTeX (`%LOCALAPPDATA%\Programs\MiKTeX\miktex\bin\x64\pdflatex.exe`, fuera del PATH de la shell de Claude). Compila con `-output-directory` a una carpeta temporal; para el informe, bibtex necesita una copia de `shared/referencias.bib` junto a la carpeta de salida.
+- **La conexión al LLM sale de un perfil** de `llm_profiles.json` (`magi` por defecto, `ollama` local); se elige con `--llm`, `LLM_PROFILE` o `llm_profile` en una config, y las claves van en `.env`. Solo APIs compatibles con OpenAI (decisión del usuario, 2-dic). No pongas URLs ni modelos fijos en las configs nuevas: usa el perfil.
+- En `ollama/` hay modelos derivados `pcg-*` (contexto fijo de 16k, uno por GPU), creados con `ollama/create_models.sh`; `/v1` ignora `num_ctx`.
+
+## Decisiones vigentes y pendientes
+Decisiones del usuario (dic-2026):
+- El aporte del semestre es el **entorno**. La memoria-simulación usa las reglas verdaderas solo para mostrar que se puede construir una memoria así; todavía no se mide ninguna memoria con LLM.
+- Sin ganar ni perder: se mide en horas. Sin manual por defecto (queda como opción del archivo).
+- Los mundos se generan por semilla; se acepta uno si es resoluble y sin sector en común entre los dos robots de la entrega, sin filtrar por dificultad.
+- Tormentas al azar e impredecibles: el robot las ve, pero no sabe cuánto les queda, y el techo tampoco las conoce hasta verlas.
+- Los límites de la validación están confirmados. La brecha entre memorias se informa, no es un criterio.
+- El parser perdona la forma, nunca cambia el destino ni el objeto. Los prompts son iguales para todos los agentes salvo el bloque que describe su memoria.
+- TRL: hoy entre 2 y 3; la meta en la memoria de título es TRL 3. Ahí se compararían memorias de cada tipo (textual, recuperación, simbólica, simulación), el agente escribiría sus reglas y habría mundos más difíciles.
+
+Pendientes:
+- Presentación (mié 16-dic): las capturas, el gráfico de la diapo 10 y el video son del diseño anterior, y "hay un solo mundo" (diapos 11 y 12) ya no es cierto. `main.tex` está en `\storyboardtrue`: la versión final es `\storyboardfalse`.
+- Sin decidir: en los niveles 3 y 4 la política `projection` cuida las reservas a costa de entregar más tarde.
 
 ## Comandos
-- Tests (no necesitan GPU): `venv/bin/python -m pytest -q`
-- Corrida headless corta: `venv/bin/python main.py -c test_configs/config.json -n 1 --max-steps 5 -a random`. Deja un JSON en `test_results/`; bórralo si era solo una prueba.
-- Corridas con qwen3: `test_configs/config-qwen.json` (clásico) y `config-qwen-rag.json` (RAG); `config.json` usa gemma4. El modo de comandos se elige con `COMMAND_MODE=admissible|free_guided` (en `.env` o delante del comando).
-- Matriz de experimentos: `venv/bin/python main.py matrix test_configs/matrix_example.json` (crea `test_results/matrix_<id>/`); reanudar con `main.py matrix --resume test_results/matrix_<id>`. Estadísticas (`stats.json` y `stats.csv`, también al terminar la matriz): `main.py stats test_results/matrix_<id>`.
-- TUI (Textual, funciona por SSH): `venv/bin/python main.py tui`. Pestañas Sesión, Matriz y Corridas; lanza en segundo plano con log y registro en `test_results/launches/` (igual que `main.py -c ... -b` y `main.py matrix ... -b`).
-- Verificar la conexión con el LLM: `venv/bin/python agente/verify_llm_connection.py`
-- GUI (obsoleta, solo con X11): `./run_app.sh`
+- En Windows el intérprete es `venv\Scripts\python.exe` (en Linux, `venv/bin/python`).
+- Tests (no necesitan GPU ni LLM, ~1 min): `python -m pytest -q`.
+- Colonia: `python main.py colony -l 1I -s 7 -a random --probe-every 5` (sin GPU) o `-c test_configs/colony/oracle.json [--llm ollama] [--model ...]`. Deja `test_results/colony_<id>/` con `session.json` y `truth.jsonl`; bórrala si era solo una prueba.
+- Mundos: un YAML por mundo en `worlds/`, con el mundo y sus niveles (`levels`). **Colonia Ares se genera**: `worlds/ares.yaml` da cantidades (bloque `generate`: 3 a 20 sectores, robots, reservas) y cada semilla arma un mundo viable con las piezas de `worlds/catalogo.yaml` (la misma semilla, siempre el mismo). En mapas grandes las reservas gastan más lento y el plazo crece (`pace`). También se puede escribir un mundo a mano, sin `generate` (`worlds/ejemplos/base_lunar.yaml`). `-l` elige el nivel (Level 1K, 1I, 2K, 2I, 3, 4; la misión sale del nivel, no hay `-m`); `--world <archivo>` otro mundo. K = mantener reservas, I = llevar una pieza de un robot a otro (`take`/`give`), 2 = con noche (`night_factor`, `night: rest`), 3 = las dos, 4 = 3 + tormentas. **Las tormentas son al azar** (`storms: {S1: {sectors, hours, calm}}`, solo rangos): sin sector ni periodo fijos, iguales con la misma semilla; el robot ve que están, no cuánto les queda, y `wait` se corta si cambian. Por defecto no hay manual (`manual: false`): el agente descubre todo; el manual trae solo reglas, nunca estado. No hay ganar ni perder: se mide en horas-reserva en 0 y horas hasta entregar (`colony/outcome.py`).
+- **Validación del entorno** (sin LLM, ~7 min con 300 semillas): `python main.py colony-validate -l all --seeds 0-99` (bloques `dificultad,fugas,atajos,diversidad,tamano,determinismo,reglas,costo`, con `--only`). Deja `validation.json` y `validation.md`. Los límites están en `colony/validation.py` y los confirmó el usuario: si algo falla se ajusta el mundo, no el límite, y se vuelve a medir con semillas nuevas. Córrela tras cambiar el entorno, el generador o los consumos. En el Level 4 el techo no conoce las tormentas hasta verlas y replanifica (`play_ceiling`): no es una cota, y se le pide ganar en promedio y resolver ≥ 80 % (`STORM_SOLVED`).
+- Los tests que nombran sectores o robots usan el Ares fijo de antes (`tests/fixtures/ares_fijo.yaml`, con `fixed_env` de `tests/ares_fijo.py`). Huella de los mundos: `python -c "from tests.test_colony_worlds import regenerate; regenerate()"` si el cambio es a propósito.
+- Calibración con políticas fijas (sin LLM, segundos): `python main.py colony-calibrate -l 1K --seeds 0-99` (horas-reserva en 0 y entregas de quieto, aleatorio, sin memoria, recorrido fijo, snapshot, proyección e información completa: las guardas contra un entorno arreglado).
+- Lote pareado con LLM: `python main.py colony-batch --agents classic_memory,sim_snapshot,sim_oracle --seeds 0-9 -l 1K --llm ollama --model qwen3.5:4b --max-steps 150 --probe-every 15 -o test_results/colony_batch_<id>` (reanudar con `--resume <carpeta>`). Deja una carpeta por partida y `summary.json` con diferencias pareadas (horas-reserva en 0 y horas hasta entregar) e IC bootstrap.
+- Visualización y demo: `solara run colony/viz.py` (vista En vivo para jugar a mano, con nivel, semilla y cantidad de sectores en la barra lateral; vista Replay con el interruptor de arriba y la lista de partidas de `test_results/`) o `COLONY_RUN=test_results/colony_<id> solara run colony/viz.py` (replay). Las dos vistas comparten tarjetas y mapa; el Replay muestra la verdad o lo que sabía el agente. Para proyectar, el tema claro (botón arriba a la derecha).
+- Perfiles de LLM: `python main.py llm` (lista) y `python main.py llm --check [perfil]` (prueba servidor, modelo y tool calling).
 
 ## Estructura
-- `agente/`: `BaseAgent` (`base.py`), la factory, `AgentConfig` (lee `.env`) y los agentes random, clásico y RAG.
-- `experiments/episode.py`: `Episode`, el único game loop (engine y GUI); filtra los infos que ve el agente (`AGENT_INFO_KEYS`).
-- `experiments/matrix.py`: runner de matriz (`MatrixRunner`, manifest, reanudación). `experiments/metrics.py` y `experiments/probes.py`: bucles, acciones inválidas y sondeos por partida. `experiments/stats.py`: media, desviación, IC bootstrap y diferencias pareadas.
-- `experiments/engine.py`: `TestRunnerEngine` (sin Qt), esquema de config (`normalize_test_configuration`), `metrics_delta` y helpers de sesiones guardadas. `experiments/cli.py`: CLI headless (`run_test_from_config`).
-- `experiments/validation.py`: reglas de las configs de test (las usan la TUI y `main.py -c`). `experiments/launcher.py`: corridas desacopladas con registro y `list_runs()`.
-- `tui/`: TUI con Textual (formularios de sesión y matriz, vista de corridas).
-- `controllers/test_controller.py`: solo `TestRunnerWorker` (QThread de la GUI obsoleta, envuelve el engine).
-- `controllers/graph_controller.py`: mapa real a partir de los `facts` de TextWorld. Solo para inspección y métricas; el ABM nunca debe leerlo.
-- `interface/`: GUI PySide6 (obsoleta, solo mantenimiento).
-- `test_configs/`: configuraciones JSON (agente solo en el nivel superior). `test_results/`, `tw/test_*` y `tw/runs/` (juegos compilados por sesión) están en `.gitignore`.
-- `documents/latex/`: presentación (entregable principal) e informe de avance.
+- `worlds/`: los mundos en YAML. `colony/config.py` los carga y valida (`load_world`, `build_world`); `colony/generator.py` arma un mundo viable desde `generate` y la semilla; `colony/planner.py` es el techo (planificador que conoce todo menos las tormentas; `solve` también decide si un mundo es viable, ahí sí con las tormentas futuras; nunca lo ve un agente); `colony/storms.py` lleva lo que se puede suponer de una tormenta vista; `colony/manual.py` genera el manual (solo reglas) desde el mundo; `colony/outcome.py` calcula cómo terminó una partida.
+- `colony/`: el entorno. `processes.py` (primitivas con `advance(state, dt)` pura), `world.py` (`ColonyModel` de Mesa, con robots, reservas y tormentas), `missions.py` (reglas de cada tipo de misión; sus parámetros van en el YAML), `env.py` (API tipo gym, costo en ticks, percepción parcial, `truth.jsonl`; el robot se mueve un pasillo a la vez: `go to road to X` y luego `go to X`, y espera con `wait <hours>`), `probes.py`, `episode.py` (`ColonyEpisode`), `cli.py` (`play_one`), `batch.py` (lotes pareados), `stats.py` (media e IC por bootstrap), `calibration.py` (políticas fijas), `validation.py` (`colony-validate`), `viz.py` (Solara: las vistas En vivo y Replay, con componentes comunes) y `viz_map.py` (mapa, franja de tiempo y gráfico de reservas en SVG; `render_map` dibuja lo que sabe el robot o, con `truth=True`, la verdad).
+- `sim/`: memoria-simulación (`SimBelief`: reglas oráculo + solo lo percibido; nunca lee el mundo verdadero; de una tormenta solo acota hasta cuándo puede seguir ahí; presupuesto de tiempo ahora y al llegar a cada destino), el control `SnapshotBelief` (lo último visto, sin reglas) y sus consultas.
+- `agente/`: `BaseAgent` (`base.py`, con el parser de comandos), la factory, `AgentConfig` y los perfiles (`llm_profiles.py`, `llm_check.py`), los prompts (`prompts.py`), la base de los agentes LLM (`llm_base.py`), el bucle de rondas con herramientas (`tool_loop.py`) y los agentes `random`, `classic_memory`, `sim_oracle` y `sim_snapshot`.
+- `test_configs/colony/`: configs de partida en JSON. `test_results/` está en `.gitignore`: ahí quedan las partidas, los lotes y las validaciones que respaldan el informe (`colony_validation_final` y `colony_validation_l4`; no las borres).
+- `documents/`: los PDF entregables; `latex/` con `informe_final/` (sus figuras salen de `figuras.py`) y `presentacion_final/`; `archivo/` con lo que ya cumplió su función (no lo actualices).

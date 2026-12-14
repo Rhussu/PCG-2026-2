@@ -1,0 +1,127 @@
+% 03_resultados.tex — Acto 3: resultados y aprendizajes (diapos 9-11)
+% Números: main.py colony-calibrate -m keep_alive -l {1,2,3} --seeds 0-99 (corrido el 2-dic-2026).
+% Intercept L2: documents/PLAN_CORRECCIONES.md ("Colonia Ares — ciclo de calibración", "Por qué").
+
+% ------------------------------------------------------------------ 9
+\begin{frame}{Hallazgo 1: las primeras misiones no necesitaban memoria}
+\storyboard{Acto 3 · Resultados}{$\approx$\,45\,s}{Resultados y aprendizajes}{%
+  La validación encontró un entorno ``arreglado'' a tiempo: sin ella, cualquier comparación habría sido inválida.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Primeras versiones de las misiones (100 partidas)}
+    \vspace{0.1cm}
+
+    {\footnotesize
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Misión} & \textbf{Gana sin memoria} \\
+    \midrule
+    Interceptar a un rover & Esperarlo en la estación de carga: \textbf{100\,\%} \\
+    \addlinespace[2pt]
+    Mantener la colonia (3 reservas, 48 h) & Repetir siempre el mismo recorrido: \textbf{100\,\%} \\
+    \bottomrule
+    \end{tabularx}
+    }
+
+    \vspace{0.15cm}
+    {\footnotesize Ninguna memoria podía mostrar ventaja: un programa que no recuerda nada ya ganaba siempre.\par}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{block}{Por eso se diseñó el nivel ``exploración''}
+      \footnotesize
+      \begin{itemize}
+        \item 5 reservas que bajan entre 0,5 y 4\,\% por hora, asignadas al azar.
+        \item Dos reservas nuevas en sectores lejanos, que primero hay que encontrar (el mapa se descubre al recorrerlo).
+        \item 72 horas sin que ninguna llegue a 0.
+        \item Parámetros elegidos con un barrido (60 partidas por punto).
+      \end{itemize}
+    \end{block}
+    \begin{alertblock}{Aprendizaje}
+      \footnotesize Antes de comparar memorias hay que \textbf{calibrar el entorno con políticas fijas}. Si no, el resultado puede venir de un mundo que no exige memoria.
+    \end{alertblock}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 10
+\begin{frame}{Hallazgo 2: en el nivel ``exploración'', la memoria decide}
+\storyboard{Acto 3 · Resultados}{$\approx$\,60\,s}{Resultados y aprendizajes}{%
+  Proyectar es casi tan bueno como saberlo todo; recordar lo último visto no alcanza.}
+
+\begin{columns}[T]
+  \begin{column}{0.6\textwidth}
+    \begin{tikzpicture}
+    \begin{axis}[
+        xbar, bar shift=0pt, bar width=8pt,
+        width=6.9cm, height=5.6cm,
+        xmin=0, xmax=118, xtick={0,25,50,75,100},
+        ytick={1,...,8}, y dir=reverse, enlarge y limits=0.07,
+        yticklabels={Quedarse quieto, Al azar, Sin memoria, {Lo último visto (ritmo supuesto)}, Recorrido fijo,
+                     {Lo último visto (ritmo estimado)}, \textbf{Proyección (simulación)}, Información completa},
+        yticklabel style={font=\scriptsize, align=right},
+        xticklabel style={font=\scriptsize},
+        xlabel={\scriptsize Partidas ganadas de 100},
+        point meta=x, nodes near coords, nodes near coords style={font=\scriptsize},
+        axis x line*=bottom, axis y line*=left, xmajorgrids, grid style={gray!20},
+      ]
+      \addplot[fill=gray!55, draw=none] coordinates {(0,1) (0,2) (1,3) (17,5)};
+      \addplot[fill=orange!80!black, draw=none] coordinates {(2,4) (25,6)};
+      \addplot[fill=udecblue, draw=none] coordinates {(97,7)};
+      \addplot[fill=teal!70!black, draw=none] coordinates {(100,8)};
+    \end{axis}
+    \end{tikzpicture}
+  \end{column}
+  \begin{column}{0.37\textwidth}
+    \vspace{0.2cm}
+    \begin{itemize}\footnotesize
+      \item \textbf{Proyectar $\approx$ saberlo todo}: 97\,\% frente a 100\,\%.
+      \item \textbf{Lo último visto no alcanza}: 25\,\% en el mejor caso, aun estimando el ritmo de gasto con dos visitas. La simulación le saca \textbf{72 puntos}.
+      \item \textbf{Sin memoria} o con un recorrido fijo: 17\,\% o menos.
+      \item El entorno cumple el criterio: el orden lo pone la memoria.
+    \end{itemize}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 11
+\begin{frame}{Hallazgo 3: el entorno no perdona errores}
+\storyboard{Acto 3 · Resultados}{$\approx$\,45\,s}{Resultados y aprendizajes (conexión con el problema)}{%
+  Una memoria correcta es necesaria, pero no suficiente: también hay que decidir bien en cada turno.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \begin{tikzpicture}
+    \begin{axis}[
+        xbar, bar shift=0pt, bar width=9pt,
+        width=6.0cm, height=3.9cm,
+        xmin=0, xmax=118, xtick={0,25,50,75,100},
+        ytick={1,2,3}, y dir=reverse, enlarge y limits=0.25,
+        yticklabels={{Proyección}, {Proyección con 15\,\%\\de errores al azar}, {Lo último visto\\(ritmo estimado)}},
+        yticklabel style={font=\scriptsize, align=right},
+        xticklabel style={font=\scriptsize},
+        xlabel={\scriptsize Partidas ganadas de 100},
+        point meta=x, nodes near coords, nodes near coords style={font=\scriptsize},
+        axis x line*=bottom, axis y line*=left, xmajorgrids, grid style={gray!20},
+      ]
+      \addplot[fill=udecblue, draw=none] coordinates {(97,1)};
+      \addplot[fill=udecblue!45, draw=none] coordinates {(30,2)};
+      \addplot[fill=orange!80!black, draw=none] coordinates {(25,3)};
+    \end{axis}
+    \end{tikzpicture}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \vspace{0.1cm}
+    \begin{itemize}\footnotesize
+      \item Con la \textbf{misma memoria correcta}, basta elegir al azar en el 15\,\% de las decisiones para perder \textbf{2 de cada 3 partidas}.
+      \item Una partida exige más de 50 decisiones, y un solo error caro deja una reserva en 0.
+      \item \textbf{Implicancia para los LLM}: un modelo que casi siempre elige bien igual pierde. El entorno exige memoria \textbf{y} decisiones consistentes.
+    \end{itemize}
+  \end{column}
+\end{columns}
+
+\vspace{0.1cm}
+\varianteB{%
+  \textbf{Primer uso con un LLM chico} (qwen3.5:4b, local, 10 partidas): la memoria-simulación respondió bien los sondeos (\textbf{0,99} frente a 0,31 del historial), pero \textbf{no ganó más partidas} (2/10 frente a 1/10, diferencia no significativa). Al repetir sus decisiones, la opción más probable del modelo era la correcta: lo que falló fue el \textbf{ruido al decidir}.\par
+  {\scriptsize\itshape Pilotos con la versión anterior del movimiento (viajes de varios tramos).\par}}
+\end{frame}

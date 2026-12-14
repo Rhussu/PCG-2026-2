@@ -1,0 +1,163 @@
+% 02_solucion.tex — Acto 2: la solución y sus decisiones (diapos 5-8)
+
+% ------------------------------------------------------------------ 5
+\begin{frame}{La idea: una memoria que simula lo que no se ve}
+\storyboard{Acto 2 · La solución}{$\approx$\,50\,s}{Defensa de decisiones (teóricas)}{%
+  La memoria no guarda una foto: corre un modelo del mundo y entrega el presente estimado. El LLM decide, el código calcula.}
+
+\begin{center}
+\begin{tikzpicture}[
+    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.6cm,
+                 minimum height=1.05cm, align=center, font=\scriptsize, inner sep=3pt},
+    clave/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=3.15cm},
+    flecha/.style={-{Stealth[length=2mm]}, thick, udecblue},
+    node distance=0.45cm]
+  \node[caja] (ve) {\textbf{Lo que el robot ve}\\ su sector, ahora};
+  \node[clave, right=of ve] (sim) {\textbf{Memoria-simulación (ABM)}\\ reglas del mundo + lo visto y cuándo};
+  \node[caja, right=of sim] (pres) {\textbf{Presente estimado}\\ niveles, posiciones y presupuesto de tiempo};
+  \node[caja, right=of pres] (llm) {\textbf{LLM}\\ elige un comando};
+  \draw[flecha] (ve) -- (sim);
+  \draw[flecha] (sim) -- (pres);
+  \draw[flecha] (pres) -- (llm);
+  \draw[flecha] (llm.south) -- ++(0,-0.3) -| node[pos=0.25, below, font=\scriptsize\itshape, text=udecdark]
+     {la acción cuesta horas; el mundo sigue cambiando; nueva percepción} (ve.south);
+\end{tikzpicture}
+\end{center}
+
+\vspace{-0.15cm}
+\textbf{\small Ejemplo real} {\footnotesize (12 horas de partida, el robot en el taller):}
+\begin{columns}[T]
+  \begin{column}{0.47\textwidth}
+    \begin{tcolorbox}[colback=gray!6,colframe=gray!55,boxrule=0.5pt,arc=1.5pt,left=3pt,right=3pt,top=1pt,bottom=1pt,
+        title={\scriptsize\textbf{Recordar lo último visto} (como un grafo)},coltitle=black,colbacktitle=gray!18,fontupper=\scriptsize]
+      Invernadero: agua al 79\,\%, \textit{visto hace 10 h}.\\
+      Dron D1: en la estación de carga, \textit{visto hace 5 h}.
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.5\textwidth}
+    \begin{tcolorbox}[colback=udecgold!8,colframe=udecgold,boxrule=0.5pt,arc=1.5pt,left=3pt,right=3pt,top=1pt,bottom=1pt,
+        title={\scriptsize\textbf{Memoria-simulación}},coltitle=black,colbacktitle=udecgold!25,fontupper=\scriptsize]
+      Invernadero: \textbf{ahora 64\,\%}, se vacía en 43 h; estás a 4 h.\\
+      Dron D1: \textbf{ahora en la planta solar}; se va en 1 h.\\
+      \textbf{Tienes 10 h} antes de partir a la mina de hielo, la primera que se vacía.
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+
+\vspace{0.05cm}
+{\scriptsize \textbf{ABM}: un modelo donde cada robot y cada módulo es un agente con sus reglas. \textbf{Respaldo}: en una revisión sistemática de 102 estudios, delegar el estado a un modelo externo mejora el éxito de las tareas en una mediana de +25 a +50\,\%.\par}
+\end{frame}
+
+% ------------------------------------------------------------------ 6
+\begin{frame}{¿Por qué no TextWorld? Del plan al proyecto}
+\storyboard{Acto 2 · Las decisiones}{$\approx$\,60\,s}{Defensa de decisiones (alternativas descartadas)}{%
+  El cambio respecto de la propuesta es una decisión con evidencia, no un desvío. Cambió el banco de pruebas, no la pregunta.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Lo que se propuso}\\
+    {\footnotesize Un ABM como memoria de un LLM en \textit{TextWorld}, un juego de texto clásico para evaluar agentes; el LLM lo escribe y lo consulta con herramientas.}
+
+    \vspace{0.15cm}
+    \textbf{\small Lo que se encontró al construirlo}\\
+    {\footnotesize \textbf{TextWorld es estático}: si el agente no actúa, nada cambia. Un mapa basta y no hay nada que proyectar, así que no se puede medir lo que aporta simular frente a solo recordar.\par}
+
+    \vspace{0.25cm}
+    {\scriptsize\itshape La propuesta ya hablaba de ``entornos dinámicos'' y de una ``simulación viva'': el proyecto final vuelve a esa idea.\par}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    {\footnotesize
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Alternativa descartada} & \textbf{Por qué} \\
+    \midrule
+    TextWorld, ALFWorld & Mundos estáticos \\
+    RAG como rival & No modela el estado \\
+    AriGraph como rival & Memoria de título \\
+    \bottomrule
+    \end{tabularx}
+    }
+
+    \vspace{0.1cm}
+    \begin{block}{Lo que se decidió}
+      \footnotesize
+      \begin{itemize}
+        \item Un \textbf{entorno propio con tiempo} (Mesa, Python).
+        \item La percepción \textbf{se carga sola} en la memoria.
+        \item Reglas verdaderas (\textbf{oráculo}): el techo. Si ni así ayuda, una versión aprendida tampoco.
+      \end{itemize}
+    \end{block}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 7
+\begin{frame}{Colonia Ares: el banco de pruebas}
+\storyboard{Acto 2 · La solución}{$\approx$\,50\,s}{Defensa de decisiones (prácticas)}{%
+  Un mundo hecho para esta pregunta: cambia solo, se ve por partes y registra la verdad para corregir.}
+
+\begin{columns}[T]
+  \begin{column}{0.52\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/interfaz_habitat.png}\par
+    \vspace{0.05cm}
+    {\scriptsize Modo manual, hora 10: los botones son los mismos comandos que recibe el LLM. La mina de hielo, que el robot nunca ha visto, ya va en 48\,\%.\par}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+    \begin{itemize}\footnotesize
+      \item \textbf{Mapa}: 9 sectores, pasillos de 2 h (3 h con esclusa); se descubre al recorrerlo.
+      \item \textbf{Dinámica}: 4 robots con rutina, día y noche, y 5 reservas que bajan a ritmos distintos (0,5 a 4\,\% por hora).
+      \item \textbf{Percepción parcial}: ve solo su sector o el camino por el que va. Moverse, recargar y esperar cuestan horas.
+      \item \textbf{Interfaz de texto}: lo que ve y una lista de comandos (``ir al camino hacia el taller'', ``recargar'', ``esperar 5 h'').
+      \item \textbf{La verdad queda registrada} hora a hora, para corregir al agente.
+      \item \textbf{Misión}: que ninguna reserva llegue a 0 en 72 h.
+    \end{itemize}
+    {\scriptsize Los mismos procesos (ciclo, consumo, temporizador) mueven el mundo y la memoria-simulación.\par}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 8
+\begin{frame}{¿Cómo se sabe si un entorno mide memoria?}
+\storyboard{Acto 2 · Las decisiones}{$\approx$\,40\,s}{Defensa de decisiones (método de validación)}{%
+  Antes de poner un LLM, se juega con programas fijos que van de no recordar nada a saberlo todo.}
+
+\vspace{0.1cm}
+\small Siete \textbf{políticas fijas} (programas sin LLM, que deciden siempre igual), 100 partidas cada una:
+
+\vspace{0.15cm}
+\begin{center}
+\begin{tikzpicture}[
+    pol/.style={draw, rounded corners=2pt, text width=1.45cm, minimum height=1.1cm, align=center,
+                font=\scriptsize, inner sep=2pt},
+    sin/.style={pol, draw=gray!70, fill=gray!10},
+    ult/.style={pol, draw=orange!80!black, fill=orange!10},
+    sim/.style={pol, draw=udecblue, fill=udecgold!20, line width=0.8pt},
+    tot/.style={pol, draw=teal!70!black, fill=teal!10},
+    node distance=0.22cm]
+  \node[sin] (p1) {Quedarse quieto};
+  \node[sin, right=of p1] (p2) {Al azar};
+  \node[sin, right=of p2] (p3) {Sin memoria};
+  \node[sin, right=of p3] (p4) {Recorrido fijo};
+  \node[ult, right=of p4] (p5) {Lo último visto};
+  \node[sim, right=of p5] (p6) {\textbf{Proyección} (simulación)};
+  \node[tot, right=of p6] (p7) {Información completa};
+  \draw[-{Stealth[length=2.2mm]}, thick, udecdark] ($(p1.south west)+(0,-0.25)$) -- ($(p7.south east)+(0,-0.25)$)
+     node[pos=0.5, below, font=\scriptsize\itshape] {cada vez más memoria};
+\end{tikzpicture}
+\end{center}
+
+\vspace{0.1cm}
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \begin{block}{Criterio de un buen entorno de memoria}
+      \footnotesize Quedarse quieto y no recordar \textbf{pierden}; saberlo todo \textbf{gana}; entre medio, \textbf{el orden lo pone la memoria}. Si una política sin memoria gana, el entorno no mide memoria.
+    \end{block}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{exampleblock}{Además: sondeos contra la verdad}
+      \footnotesize Preguntas a mitad de partida (``¿dónde está el dron?'', ``¿cuánto le queda al invernadero?''). Las \textbf{discriminativas} son aquellas donde ``lo último que vi'' es una respuesta incorrecta.
+    \end{exampleblock}
+  \end{column}
+\end{columns}
+\end{frame}

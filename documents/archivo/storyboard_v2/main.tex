@@ -1,0 +1,145 @@
+\documentclass[aspectratio=169,10pt,t]{beamer}
+
+% --- Idioma y Fuentes ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-noshorthands,es-nodecimaldot]{babel} % sin atajos ni punto decimal: no chocan con TikZ ni pgfplots
+\usepackage{lmodern}
+
+% --- Tablas, cajas y gráficos ---
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows.meta,positioning,calc,fit,backgrounds,babel}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% --- Tema y Paleta de Colores Institucionales UdeC (igual que la presentación de avance) ---
+\usetheme{Boadilla}
+\usecolortheme{whale}
+
+\definecolor{udecblue}{RGB}{0, 43, 91}       % Azul Marino UdeC
+\definecolor{udecgold}{RGB}{207, 161, 34}    % Ocre / Dorado UdeC
+\definecolor{udecdark}{RGB}{26, 36, 43}
+\definecolor{accentteal}{RGB}{0, 128, 128}
+\definecolor{sbfondo}{RGB}{255, 246, 222}    % Fondo de las franjas del storyboard
+
+\setbeamercolor{palette primary}{bg=udecblue,fg=white}
+\setbeamercolor{palette secondary}{bg=udecblue!85!black,fg=white}
+\setbeamercolor{palette tertiary}{bg=udecblue!70!black,fg=white}
+\setbeamercolor{titlelike}{parent=palette primary,fg=white}
+\setbeamercolor{frametitle}{bg=udecblue,fg=white}
+\setbeamercolor{title}{bg=udecblue,fg=white}
+\setbeamercolor{structure}{fg=udecblue}
+\setbeamercolor{item}{fg=udecblue}
+\setbeamercolor{block title}{bg=udecblue,fg=white}
+\setbeamercolor{block body}{bg=udecblue!6!white,fg=black}
+\setbeamercolor{alertblock title}{bg=orange!90!black,fg=white}
+\setbeamercolor{alertblock body}{bg=orange!10!white,fg=black}
+\setbeamercolor{exampleblock title}{bg=teal!80!black,fg=white}
+\setbeamercolor{exampleblock body}{bg=teal!10!white,fg=black}
+
+\setbeamertemplate{navigation symbols}{}
+
+\setbeamertemplate{footline}{
+    \leavevmode%
+    \hbox{%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,left,leftskip=2ex]{author in head/foot}%
+        \usebeamerfont{author in head/foot}\textbf{Walter Zárate Solar} (UdeC)
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{title in head/foot}%
+        \usebeamerfont{title in head/foot}\textbf{Presentación Final PCG}
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,right,rightskip=2ex]{date in head/foot}%
+        \usebeamerfont{date in head/foot} 16 Dic 2026 \hspace*{2em}
+        \insertframenumber{} / \inserttotalframenumber
+    \end{beamercolorbox}}%
+    \vskip0pt%
+}
+
+% ==============================================================================
+% STORYBOARD
+% Con \storyboardtrue cada diapo muestra arriba una franja con el acto, los segundos,
+% el criterio de la rúbrica y el mensaje clave, y se agregan las dos diapos de la reunión.
+% Con \storyboardfalse queda la presentación final, sin franjas ni diapos de la reunión.
+% ==============================================================================
+\newif\ifstoryboard
+\storyboardtrue
+
+% Variante B de los resultados (hallazgo de los pilotos con LLM). Se decide con el profe.
+\newif\ifvarianteB
+\varianteBtrue
+
+% \storyboard{acto}{tiempo}{criterio de la rúbrica}{mensaje clave}
+\newcommand{\storyboard}[4]{%
+  \ifstoryboard
+    \vspace*{-0.2cm}%
+    \begin{tcolorbox}[colback=sbfondo,colframe=udecgold,boxrule=0.5pt,arc=1.5pt,
+        left=4pt,right=4pt,top=1pt,bottom=1pt,boxsep=1pt,fontupper=\scriptsize]
+      \textbf{#1}\quad #2\quad\textbf{Rúbrica:} #3\par
+      \textit{Mensaje:} #4
+    \end{tcolorbox}%
+    \vspace{-0.15cm}%
+  \fi}
+
+% \placeholder[alto]{qué va aquí}: recuadro para una captura pendiente
+\newcommand{\placeholder}[2][3cm]{%
+  \begin{tikzpicture}
+    \node[draw=gray!60,dashed,fill=gray!7,rounded corners=2pt,minimum width=0.96\linewidth,
+      minimum height=#1,text width=0.84\linewidth,align=center,font=\footnotesize\itshape,
+      text=gray!40!black] {#2};
+  \end{tikzpicture}}
+
+% \varianteB{contenido}: caja de la variante B de los resultados
+\newcommand{\varianteB}[1]{%
+  \ifvarianteB
+    \begin{tcolorbox}[colback=orange!6!white,colframe=orange!80!black,boxrule=0.5pt,arc=1.5pt,
+        left=4pt,right=4pt,top=2pt,bottom=2pt,boxsep=1pt,fontupper=\footnotesize]
+      \ifstoryboard{\scriptsize\textbf{\color{orange!80!black}Variante B: a decidir con el profe}\par}\fi
+      #1
+    \end{tcolorbox}%
+  \fi}
+
+% ==============================================================================
+% METADATOS
+% ==============================================================================
+\title[Contexto Temporoespacial de LLMs con ABMs]{\textbf{Mejora del Contexto Temporoespacial de los LLMs utilizando ABMs}}
+\subtitle{\color{udecgold} \textbf{Presentación Final -- Proyecto Computacional Guiado}}
+
+\author[Walter Zárate Solar]{
+    \textbf{Alumno:} Walter Andrés Zárate Solar\\[0.1cm]
+    \small \textbf{Profesor Guía:} Dr. Pedro Pinacho Davidson
+}
+
+\institute[UdeC]{
+    Departamento de Ingeniería Informática y Ciencias de la Computación\\
+    Facultad de Ingeniería -- Universidad de Concepción
+}
+
+\date{16 de diciembre de 2026}
+
+% ==============================================================================
+\begin{document}
+
+% Diapos solo para la reunión con el profe (antes de la portada)
+\ifstoryboard
+  \input{sections/00_reunion.tex}
+\fi
+
+% 1. Portada
+\begin{frame}[plain,c]
+    \titlepage
+\end{frame}
+
+\input{sections/01_problema.tex}     % 2-4
+\input{sections/02_solucion.tex}     % 5-8
+\input{sections/03_resultados.tex}   % 9-11
+\input{sections/04_cierre.tex}       % 12-14
+
+% Respaldo para las preguntas
+\appendix
+\input{sections/05_respaldo.tex}
+
+\end{document}
