@@ -1,11 +1,11 @@
-\documentclass[11pt,letterpaper]{article}
+\documentclass[10pt,letterpaper]{article}
 
 % --- Paquetes ---
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage[spanish,es-tabla,es-noshorthands]{babel}
-\usepackage[margin=2.5cm]{geometry}
+\usepackage[margin=2.2cm]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
@@ -17,9 +17,11 @@
 \usepackage{fancyhdr}
 \usepackage{caption}
 \usepackage{subcaption}
+\usepackage{multirow}
+\usepackage[section]{placeins}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage{tikz}
-\usetikzlibrary{positioning,arrows.meta}
+\usetikzlibrary{positioning,arrows.meta,fit}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 
@@ -60,13 +62,15 @@
 
 \begin{abstract}
 \noindent
-Un agente basado en un modelo de lenguaje (LLM) que opera durante horas ve solo una parte del mundo a la vez, y el resto sigue cambiando mientras no lo mira. Lo que recuerda es una foto que envejece. Este proyecto propone que la memoria del agente sea una simulación, un modelo basado en agentes (ABM) que proyecta hasta el presente lo que se vio hace horas. Para estudiar esa idea hace falta un mundo que cambie solo, y los entornos de texto habituales son estáticos. El resultado del semestre es \textbf{Colonia Ares}, un entorno de texto dinámico y parcialmente observable que genera un mundo distinto y resoluble por cada semilla, junto con una memoria-simulación construida con las mismas piezas. El entorno se validó sin usar LLM, con políticas fijas en 300 semillas que no se usaron para ajustarlo. Un agente aleatorio no logra ninguna partida sin reservas vacías y entrega en el 2\,\% de los casos o menos. Un planificador con información completa resuelve el 100\,\%. No se encontraron fugas de información ni atajos que superen el límite fijado, y cada partida se puede repetir exactamente. Medir agentes LLM en este entorno queda para la memoria de título.
+Un agente basado en un modelo de lenguaje (LLM) que opera durante horas ve solo una parte del mundo a la vez, y el resto sigue cambiando mientras no lo mira: lo que recuerda es una foto que envejece. Este proyecto propone que la memoria del agente sea una \emph{simulación}, un modelo basado en agentes (ABM) que proyecta hasta el presente lo que se vio hace horas. Para estudiar esa idea hace falta un mundo que cambie solo, y los entornos de texto habituales son estáticos. El resultado del semestre es \textbf{Colonia Ares}, un entorno de texto dinámico y parcialmente observable que genera un mundo distinto y resoluble por cada semilla, junto con una memoria-simulación de demostración construida con las mismas piezas, que el agente alimenta solo con lo que percibe. El entorno se validó sin LLM, con siete políticas fijas en semillas que no se usaron para ajustarlo y con límites fijados antes de medir: la dificultad queda calibrada entre un piso aleatorio que no salva ninguna partida y un techo que resuelve el 100\,\% de las partidas sin tormentas; no se encontraron fugas de información ni atajos sobre el límite; cada partida se repite exactamente y un paso cuesta menos de un milisegundo. Se cumplen 188 de 188 criterios. El proyecto queda entre TRL~2 y TRL~3; medir agentes LLM en el entorno es la meta de la memoria de título.
 \end{abstract}
 
 % ======================================================================
-\section{El problema}
+\section{Contexto del problema}
 
-Los agentes basados en LLM ya se usan en tareas que duran horas: robots, plantas, logística, mantenimiento. En todas ellas el agente observa una parte del mundo a la vez, y \textbf{el mundo sigue cambiando mientras no lo observa}. Si vio un estanque al 79\,\% hace diez horas, su memoria dice 79\,\%. El estanque, en cambio, siguió bajando.
+\subsection{El problema}
+
+Los agentes basados en LLM ya se usan en tareas que duran horas: robots, plantas, logística, mantenimiento. En todas ellas el agente observa una parte del mundo a la vez, y \textbf{el mundo sigue cambiando mientras no lo observa}. Si vio un estanque al 79\,\% hace diez horas, su memoria dice 79\,\%; el estanque, en cambio, siguió bajando y quizás ya está en 64\,\%. Decidir con esa foto lleva a llegar tarde, ir a donde no hace falta o buscar a un robot donde ya no está.
 
 La forma más directa de darle memoria a un LLM es poner el historial en su ventana de contexto. Esa ventana es finita, y la información que queda al medio de un contexto largo se aprovecha peor \cite{liu2024lost}. Recuperar fragmentos relevantes \cite{lewis2020rag} o administrar la memoria por niveles \cite{packer2023memgpt} alivia el problema del tamaño, pero no el del tiempo: lo recuperado sigue siendo una observación antigua. De ahí la pregunta que guía el trabajo:
 
@@ -74,26 +78,59 @@ La forma más directa de darle memoria a un LLM es poner el historial en su vent
 \textbf{¿Cómo puede saber un agente cómo está \emph{ahora} lo que vio hace horas?}
 \end{quote}
 
+La hipótesis del proyecto es que una memoria que \emph{simula} el mundo (que conoce cómo cambia cada cosa y la avanza hasta el presente) responde mejor esa pregunta que una que solo guarda lo visto. Para ponerla a prueba primero hace falta un lugar donde medirla. No hay un entorno estándar para este tipo de prueba: los más usados habría que adaptarlos (sección~\ref{sec:sota}), y como la memoria-simulación se arma con las mismas piezas que el mundo, resultó más práctico construir uno propio.
+
+\subsection{Actores y necesidades}
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Actores del problema, su necesidad y lo que entrega este proyecto.}
+\label{tab:actores}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm}YY}
+\toprule
+\textbf{Actor} & \textbf{Necesidad} & \textbf{Qué le entrega el proyecto} \\
+\midrule
+Investigadores en memoria para agentes LLM (entre ellos, el grupo del profesor guía) & Comparar memorias en un mundo que cambie fuera de la vista, con la verdad registrada para saber cuánto se equivoca cada una & Un entorno validado, con métricas continuas, techo y piso de referencia, y un registro hora a hora del estado verdadero \\
+Equipos que despliegan agentes en tareas largas (mantenimiento, plantas, logística) & Saber qué tipo de memoria resiste el paso del tiempo antes de confiarle una tarea real & Un banco de pruebas barato y repetible, sin GPU, donde ensayar \\
+El alumno, para la memoria de título & Un entorno en el que una diferencia entre memorias refleje a la memoria y no los defectos del entorno & La validación de la sección~\ref{sec:evaluacion}, con límites fijados de antemano \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \subsection{Objetivos}
 
-\textbf{Objetivo general.} Desarrollar una herramienta para construir entornos dinámicos y parcialmente observables, y memorias-simulación hechas con las mismas piezas, capaces de proyectar lo que el agente no observa.
+\textbf{Objetivo general.} Desarrollar una herramienta para construir entornos de texto dinámicos y parcialmente observables, y memorias-simulación hechas con las mismas piezas, y demostrar con criterios medibles, fijados antes de medir, que el primer entorno construido sirve como banco de pruebas de memorias.
 
-\textbf{Objetivos específicos:}
-\begin{description}[leftmargin=1.2cm, labelwidth=1cm]
-  \item[OE1.] Implementar las piezas del mundo (temporizadores, ciclos, consumo, día y noche, tormentas) y armar mundos desde un archivo de configuración.
-  \item[OE2.] Construir un primer mundo, Colonia Ares, con niveles de dificultad creciente, percepción parcial, interfaz de texto y registro del estado verdadero.
-  \item[OE3.] Construir la memoria-simulación con las mismas piezas, alimentada solo por lo percibido.
-  \item[OE4.] Implementar un algoritmo con información completa que sirva de techo, es decir, de referencia de un muy buen resultado en cada partida.
-\end{description}
+Los objetivos específicos y su indicador de logro están en la tabla~\ref{tab:objetivos}. OE1 a OE4 venían del plan de trabajo; \textbf{OE5}, validar el entorno, se agregó al final del semestre, cuando quedó claro que un entorno sin validar podía medir sus propios defectos (sección~\ref{sec:hallazgos}).
 
-Al final del semestre se agregó la \textbf{validación del entorno} como banco de pruebas (sección~\ref{sec:validacion}). Evaluar si un agente LLM juega bien, o si una memoria supera a otra, queda fuera del alcance: es el tema de la memoria de título.
+\begin{table}[!htbp]
+\centering\small
+\caption{Objetivos específicos, cómo se mide cada uno y dónde se informa el resultado.}
+\label{tab:objetivos}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.6cm}Y>{\raggedright\arraybackslash}p{2.3cm}}
+\toprule
+\textbf{Objetivo} & \textbf{Indicador y meta} & \textbf{Resultado} \\
+\midrule
+\textbf{OE1.} Implementar las piezas del mundo y armar mundos desde un archivo & Cinco piezas; las que siguen reglas avanzan con una función pura (avanzar $a+b$ horas $=$ $a$ y luego $b$), probado por los tests; mundos de 3 a 20 sectores desde YAML & Cumplido (§\ref{sec:piezas}) \\
+\textbf{OE2.} Construir Colonia Ares, con niveles, percepción parcial, interfaz de texto y registro de la verdad & Seis niveles jugables; el texto del agente no contiene nada fuera de su percepción (0 fugas) & Cumplido (§\ref{sec:ares}, §\ref{sec:fugas}) \\
+\textbf{OE3.} Construir una memoria-simulación de demostración: un ABM dentro del agente que guarda lo que el robot vio y lo avanza hasta el presente con las mismas piezas del mundo & Al estimar el nivel actual de las reservas que el robot no está viendo, se equivoca en menos de 1 punto porcentual (la proyección no agrega error propio) & 0,07~pp (§\ref{sec:fidelidad}) \\
+\textbf{OE4.} Implementar un techo con información completa & Resuelve el 100\,\% de las partidas sin tormentas y al menos el 80\,\% con tormentas & 100\,\% y 90\,\% (§\ref{sec:dificultad}) \\
+\textbf{OE5.} Validar el entorno: dificultad, fugas y atajos, estabilidad, reproducibilidad y costo & Todos los criterios de la tabla~\ref{tab:criterios}, con semillas no usadas para ajustar & 188 de 188 (§\ref{sec:evaluacion}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Alcance.} Evaluar si un agente LLM juega bien, o si una memoria supera a otra con un LLM, queda fuera de este semestre: es el tema de la memoria de título. La memoria-simulación de este semestre es una demostración: recibe las reglas del mundo ya escritas (cómo gasta cada reserva, la rutina de cada robot) para mostrar que se puede construir y que proyecta bien; su estado, en cambio, lo arma solo con lo que el robot percibe.
 
 % ======================================================================
 \section{Estado del arte}
+\label{sec:sota}
+
+\subsection{Cómo representan el mundo los agentes LLM}
 
 Una revisión sistemática de 102 estudios \cite{review2026worldmodels} permite ordenar en cuatro niveles las formas en que un agente LLM representa el mundo fuera de su contexto (tabla~\ref{tab:niveles}).
 
-\begin{table}[h]
+\begin{table}[!htbp]
 \centering\small
 \caption{Formas de representar el estado del mundo. Taxonomía construida a partir de \cite{review2026worldmodels}.}
 \label{tab:niveles}
@@ -102,7 +139,7 @@ Una revisión sistemática de 102 estudios \cite{review2026worldmodels} permite 
 \textbf{Nivel} & \textbf{Cómo guarda el mundo} & \textbf{Su límite} \\
 \midrule
 1. Memoria textual & Resúmenes y turnos pasados & Se llena y no sabe qué dejó de ser verdad \\
-2. Estado estructurado & Tablas y variables & Guarda valores, no cómo cambian \\
+2. Estado estructurado & Tablas y variables (``estanque: 79\,\%'') & Guarda valores, no cómo cambian \\
 3. Modelos simbólicos & Grafos y planificación formal & El hecho queda fijo hasta volver a mirar \\
 4. Simulaciones ejecutables & Un modelo que corre y mantiene el estado & Depende de qué tan fiel sea el simulador \\
 \bottomrule
@@ -113,82 +150,100 @@ En el tercer nivel está el antecedente más cercano, AriGraph \cite{anokhin2025
 
 Que los LLM necesitan apoyo externo para orientarse está documentado. En MazeEval \cite{einarsson2025mazeeval}, la mayoría de los modelos evaluados falla al crecer el laberinto y cae en bucles. SpaMEM \cite{liao2026spamem} muestra, en modelos con visión, que el seguimiento espacial se degrada cuando no hay un registro simbólico.
 
-\textbf{El vacío.} Los entornos de texto más usados, TextWorld \cite{cote2018textworld} y ALFWorld \cite{shridhar2020alfworld}, son estáticos en un sentido preciso: solo cambia aquello con lo que el agente interactúa. Lo que no mira sigue igual, así que un mapa basta y no hay nada que proyectar. Para medir una memoria que simula hace falta otro tipo de mundo.
+\subsection{Entornos para evaluar agentes}
+
+Los entornos de texto más usados, TextWorld \cite{cote2018textworld} y ALFWorld \cite{shridhar2020alfworld}, son estáticos en un sentido preciso: solo cambia aquello con lo que el agente interactúa. Lo que no mira sigue igual, así que un mapa basta y no hay nada que proyectar. En el otro extremo, los \emph{Generative Agents} \cite{park2023generative} viven en un pueblo que cambia solo, pero es una simulación para estudiar comportamiento creíble, sin una tarea cuyo resultado se mida ni una verdad registrada con la que comparar la memoria (tabla~\ref{tab:entornos}).
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Entornos frente a lo que exige medir una memoria que proyecta.}
+\label{tab:entornos}
+\begin{tabular}{lcccc}
+\toprule
+ & \textbf{Cambia sin} & \textbf{Observación} & \textbf{Mundo nuevo} & \textbf{Tarea con} \\
+ & \textbf{el agente} & \textbf{parcial} & \textbf{por semilla} & \textbf{resultado medible} \\
+\midrule
+TextWorld \cite{cote2018textworld} & no & sí & sí & sí \\
+ALFWorld \cite{shridhar2020alfworld} & no & sí & no & sí \\
+Generative Agents \cite{park2023generative} & sí & sí & no & no \\
+\textbf{Colonia Ares (este trabajo)} & \textbf{sí} & \textbf{sí} & \textbf{sí} & \textbf{sí} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Qué le falta a cada uno.} Para medir una memoria que proyecta, un entorno necesita las cuatro columnas de la tabla~\ref{tab:entornos}: que el mundo cambie aunque el agente no mire (si no, no hay nada que proyectar), que el agente vea solo una parte (si no, no necesita memoria), que cada partida sea un mundo nuevo (si no, se puede memorizar) y que el resultado se pueda medir. Entre los entornos revisados no hay uno estándar que cumpla las cuatro: habría que agregarle a TextWorld un mundo que avance solo, o una tarea medible a un pueblo de \emph{Generative Agents}. Adaptar uno ajeno costaba más que construir uno propio con las mismas piezas de la memoria, y eso es lo que se hizo.
 
 % ======================================================================
-\section{Del plan al proyecto: decisiones}
+\section{Solución planteada}
 
-\subsection{El primer paso: TextWorld}
+\subsection{Por qué un ABM y por qué un juego}
+\label{sec:porque}
 
-La propuesta original planteaba usar un ABM como memoria de un LLM y evaluarlo en TextWorld. Durante la primera parte del semestre se construyó una plataforma completa de experimentos sobre ese entorno:
-\begin{itemize}
-  \item un \textbf{protocolo común} para todos los agentes, con el mismo \emph{prompt}, la misma herramienta para actuar y los mismos comandos válidos, de modo que solo cambie la memoria;
-  \item cuatro agentes de referencia: aleatorio, historial, recuperación híbrida (semántica y por palabras) y memoria espacial;
-  \item un motor de experimentos reanudable, con preguntas de sondeo sobre la memoria, detección de bucles e intervalos de confianza por \emph{bootstrap};
-  \item una interfaz de terminal y reportes para revisar cada partida.
-\end{itemize}
+\textbf{Por qué un ABM.} Un modelo basado en agentes (ABM) representa un sistema como un conjunto de entidades, cada una con su \textbf{estado} y sus \textbf{reglas}; el reloj avanza, cada entidad aplica sus reglas y el mundo cambia aunque nadie lo mire. Es justo la forma de los mundos del problema: reservas que se gastan, robots con rutinas, tormentas. Como memoria tiene tres ventajas. Responde ``¿cómo está ahora?'' corriendo las reglas desde la última observación, en vez de pedirle al LLM que lo imagine, que es donde los LLM fallan (sección~\ref{sec:sota}). Es inspeccionable: cada estimación se puede rastrear hasta una observación y una regla, a diferencia de un modelo aprendido. Y la misma maquinaria sirve para el mundo y para la memoria: si las dos usan las mismas piezas, una diferencia entre memorias no puede venir del simulador.
 
-Al usarla quedó claro que TextWorld no servía para la pregunta: nada ocurre mientras el agente no mira. Se decidió detener los experimentos y construir primero un entorno adecuado. El protocolo, la conexión con los modelos, los sondeos y la estadística se reutilizaron en el entorno nuevo.
+\textbf{Por qué un juego.} Medir una memoria exige saber en cada momento cómo estaba el mundo de verdad, para compararlo con lo que el agente creía. En un despliegue real eso no se puede; en un juego, el estado verdadero queda registrado hora a hora. Un juego además se repite exactamente con una semilla, cuesta milisegundos, permite subir la dificultad por niveles y mide el resultado en una escala continua. Los juegos de texto son una forma establecida de evaluar agentes de lenguaje \cite{cote2018textworld,shridhar2020alfworld}. La ambientación en Marte aísla el problema: el robot está lejos de la Tierra y nadie le avisa lo que pasa donde no mira.
 
-\subsection{Decisiones principales}
+\subsection{Del plan al proyecto}
 
-\begin{table}[h]
+La propuesta original \cite{zarate2026propuesta} planteaba usar un ABM como memoria de un LLM y evaluarlo en TextWorld. Durante la primera parte del semestre se construyó una plataforma de experimentos sobre ese entorno, con cuatro agentes de referencia, preguntas de sondeo e intervalos de confianza por \emph{bootstrap}. Al usarla quedó claro que TextWorld no servía para la pregunta: nada ocurre mientras el agente no mira. Se decidió detener los experimentos y construir primero un entorno adecuado; el protocolo, los sondeos y la estadística se reutilizaron. La tabla~\ref{tab:decisiones} resume las decisiones de diseño.
+
+\begin{table}[!htbp]
 \centering\small
 \caption{Decisiones de diseño y alternativas descartadas.}
 \label{tab:decisiones}
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.9cm}Y}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{3.6cm}Y}
 \toprule
 \textbf{Decisión} & \textbf{Alternativa descartada} & \textbf{Por qué} \\
 \midrule
 Construir un entorno propio & TextWorld, ALFWorld & Son estáticos: no hay nada que proyectar \\
-Mismas piezas para el mundo y la memoria & Un simulador aparte para la memoria & Así la diferencia entre agentes no viene del error del simulador \\
-Biblioteca Mesa & Simulador desde cero & Es de uso extendido para ABM en Python y permite inspeccionar el modelo \\
+Mismas piezas para el mundo y la memoria & Un simulador aparte para la memoria & La diferencia entre agentes no viene del error del simulador \\
 Medir en horas & Ganar o perder & Un resultado binario esconde las diferencias entre memorias \\
-Generar los mundos por semilla & Un mapa escrito a mano & Con un solo mapa se puede memorizar la solución (sección~\ref{sec:hallazgos}) \\
-Validar con políticas fijas antes que con LLM & Evaluar agentes de inmediato & Un entorno defectuoso mediría sus defectos y no la memoria \\
+Generar los mundos por semilla & Un mapa escrito a mano & Con un solo mapa, lo aprendido en partidas anteriores sirve en la siguiente: se mediría si el agente conoce el mapa, no si sigue un mundo que cambia (§\ref{sec:hallazgos}) \\
+Tormentas al azar & Tormentas con período fijo & Si siguieran un ciclo, bastaría con aprenderlo; así ponen a prueba lo que no se puede proyectar \\
+Validar con políticas fijas antes que con LLM & Evaluar agentes de inmediato & Un entorno defectuoso mediría sus defectos y no la memoria; además es barato y repetible \\
+Repositorio sin agentes LLM, camino a un paquete de Python & Incluir los agentes y la infraestructura del autor & Cualquiera lo instala y conecta su propio agente, con o sin LLM \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-% ======================================================================
-\section{La herramienta}
+\subsection{Arquitectura y piezas}
+\label{sec:piezas}
 
-\subsection{Piezas}
-
-Un ABM representa un sistema como un conjunto de entidades, cada una con su \textbf{estado} y sus \textbf{reglas}. El reloj avanza, cada entidad aplica sus reglas y el mundo cambia aunque nadie lo mire. Las piezas disponibles son:
+Las entidades del ABM se arman con cinco piezas:
 \begin{itemize}
-  \item \textbf{Temporizador:} algo termina en $N$ horas (una recarga).
+  \item \textbf{Consumo:} una cantidad que baja a su propio ritmo (una reserva). El temporizador es el caso particular que baja una hora por hora y avisa al llegar a cero (una recarga que termina).
   \item \textbf{Ciclo:} una rutina que se repite (un robot que va de un lugar a otro).
-  \item \textbf{Consumo:} una reserva que baja a su propio ritmo.
   \item \textbf{Día y noche:} cambia el consumo y detiene a algunos robots.
   \item \textbf{Tormenta:} aparece al azar, cruza de uno a tres sectores vecinos y cierra los caminos del lugar donde está. El robot la ve, pero no sabe cuánto le queda.
-  \item \textbf{Espacio:} sectores unidos por pasillos que cuesta horas recorrer.
+  \item \textbf{Espacio:} sectores unidos por pasillos que cuesta horas recorrer (2~h, o 3~h si cruzan una esclusa).
 \end{itemize}
 
-Cada pieza separa sus reglas de su estado, y avanzar es una función pura: avanzar $a+b$ horas da lo mismo que avanzar $a$ y después $b$. Gracias a eso, la misma pieza sirve para el mundo, que avanza hora a hora, y para la memoria, que salta desde la última observación hasta el presente (figura~\ref{fig:arquitectura}). La tormenta es la excepción: no sigue un ciclo, así que la memoria no puede proyectarla y solo sabe hasta cuándo podría seguir donde la vio. Su recorrido depende solo de la semilla: si se repite un mundo, la tormenta se comporta exactamente igual.
+Cada pieza separa sus reglas de su estado, y avanzar es una función pura: avanzar $a+b$ horas da lo mismo que avanzar $a$ y después $b$. Gracias a eso, la misma pieza sirve para el mundo, que avanza hora a hora, y para la memoria del agente, que salta desde la última observación hasta el presente (figura~\ref{fig:arquitectura}). La tormenta es la excepción: no sigue un ciclo, así que la memoria no puede proyectarla y solo sabe hasta cuándo podría seguir donde la vio. Su recorrido depende solo de la semilla: si se repite un mundo, la tormenta se comporta exactamente igual.
 
-\begin{figure}[h]
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}[
-    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.5cm, minimum height=1.05cm,
+    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=1.95cm, minimum height=1.45cm,
                  align=center, font=\footnotesize, inner sep=3pt},
-    clave/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt},
+    clave/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=2.3cm},
     flecha/.style={-{Stealth[length=2mm]}, thick, udecblue},
-    etiq/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+    etiq/.style={font=\scriptsize, align=center, inner sep=1pt},
+    grupo/.style={draw=gray!60, dashed, rounded corners=4pt, inner sep=6pt}]
   \node[caja] (cfg) at (0,0) {\textbf{Archivo}\\ cantidades y niveles};
-  \node[caja] (gen) at (3.5,0) {\textbf{Generador}\\ semilla $\to$ mundo viable};
-  \node[caja] (mundo) at (7.6,0.95) {\textbf{Mundo verdadero}\\ (Mesa)};
-  \node[clave] (mem) at (7.6,-0.95) {\textbf{Memoria-simulación}\\ reglas + lo visto};
-  \node[caja, minimum height=2.95cm, text width=1.9cm] (ag) at (12.6,0) {\textbf{Agente}\\[3pt] lee texto,\\ elige comandos};
+  \node[caja] (gen) at (2.75,0) {\textbf{Generador}\\ semilla $\to$\\ mundo viable};
+  \node[caja] (mundo) at (5.5,0) {\textbf{Mundo verdadero}\\ (Mesa)};
+  \node[caja, text width=2.15cm] (ag) at (9.75,0) {\textbf{Agente}\\ lee texto y\\ elige comandos};
+  \node[clave] (mem) at (14.1,0) {\textbf{Memoria-simulación}\\ reglas + lo que vio el agente};
   \draw[flecha] (cfg) -- (gen);
-  \draw[flecha] (gen.east) -- (mundo.west);
-  \draw[flecha] (gen.east) -- (mem.west);
-  \draw[flecha] ([yshift=5pt]mundo.east) -- node[etiq, above] {lo que ve} ([yshift=5pt]ag.west |- mundo.east);
-  \draw[flecha] ([yshift=-5pt]ag.west |- mundo.east) -- node[etiq, below] {comandos} ([yshift=-5pt]mundo.east);
-  \draw[flecha] (mem.east) -- node[etiq, below] {presente estimado} (ag.west |- mem.east);
-  \draw[flecha, dashed, gray] (mundo.south) -- node[etiq, right] {solo lo percibido} (mem.north);
+  \draw[flecha] (gen) -- (mundo);
+  \draw[flecha] ([yshift=6pt]mundo.east) -- node[etiq, above] {lo que ve} ([yshift=6pt]ag.west);
+  \draw[flecha] ([yshift=-6pt]ag.west) -- node[etiq, below] {comandos} ([yshift=-6pt]mundo.east);
+  \draw[flecha] ([yshift=6pt]ag.east) -- node[etiq, above] {lo que vio} ([yshift=6pt]mem.west);
+  \draw[flecha] ([yshift=-6pt]mem.west) -- node[etiq, below] {presente\\ estimado} ([yshift=-6pt]ag.east);
+  \node[grupo, fit=(cfg)(gen)(mundo), label={[font=\scriptsize\itshape, text=gray!40!black]above:entorno}] {};
+  \node[grupo, fit=(ag)(mem), label={[font=\scriptsize\itshape, text=gray!40!black]above:agente}] {};
 \end{tikzpicture}
-\caption{Arquitectura. El mundo y la memoria se arman con las mismas piezas, pero la memoria nunca lee el estado verdadero: solo recibe lo que el robot percibe.}
+\caption{Arquitectura. La memoria es parte del agente, no del entorno: el entorno no le entrega nada; el agente la alimenta con lo que ve y le pregunta cómo estará el mundo ahora. El mundo y la memoria se arman con las mismas piezas.}
 \label{fig:arquitectura}
 \end{figure}
 
@@ -201,9 +256,9 @@ El archivo de configuración no describe un mapa, sino cantidades: cuántos sect
   \item asigna reservas e inventa las rutinas de los robots;
   \item comprueba que el mundo sea \textbf{viable}: un planificador que lo conoce todo, incluso las tormentas futuras, debe evitar que alguna reserva llegue a cero y entregar dentro del plazo. Además, los dos robots de la entrega no pueden pasar nunca por un mismo sector.
 \end{enumerate}
-Si el mundo no sirve, prueba la variante siguiente de la misma semilla, siempre en el mismo orden. Así, una semilla produce siempre el mismo mundo.
+Si el mundo no sirve, prueba la variante siguiente de la misma semilla, siempre en el mismo orden. Así, una semilla produce siempre el mismo mundo (figura~\ref{fig:mapas}).
 
-\textbf{Mapas grandes.} En un mapa más grande los viajes son más largos, y con los mismos consumos casi ninguno sería viable. El generador mide la \emph{ronda}, las horas que toma recorrer y recargar todas las reservas, y la compara con la de un mapa de referencia de 28~h. Con ese cociente, el \emph{ritmo}, divide el consumo y multiplica el plazo. Se ajustan los dos a la vez: si solo bajara el consumo, las reservas casi no alcanzarían a vaciarse y hasta un robot quieto saldría bien. El ritmo es 1,17 con 9 sectores y 1,72 con 20.
+\textbf{Mapas grandes.} En un mapa más grande los viajes son más largos y, con los mismos consumos, casi ninguno sería viable. El generador mide la \emph{ronda}, las horas que toma recorrer y recargar todas las reservas, y la compara con la de un mapa de referencia de 28~h. Con ese cociente, el \emph{ritmo}, divide el consumo y multiplica el plazo. Se ajustan los dos a la vez: si solo bajara el consumo, las reservas casi no alcanzarían a vaciarse y hasta un robot quieto saldría bien. El ritmo es 1,17 con 9 sectores y 1,72 con 20.
 
 \begin{figure}[t]
 \centering
@@ -220,36 +275,38 @@ Si el mundo no sirve, prueba la variante siguiente de la misma semilla, siempre 
 \end{figure}
 
 \subsection{Colonia Ares}
+\label{sec:ares}
 
-El agente maneja un robot de mantenimiento en una colonia en Marte. Solo percibe el sector donde está. Recibe texto y responde con un comando: subir a un camino, bajar de él, esperar, recargar, recoger o entregar. \textbf{Cada acción cuesta horas} y el mundo avanza mientras tanto. Los niveles forman una escalera de lo que la memoria tiene que seguir (tabla~\ref{tab:levels}).
+El agente maneja un robot de mantenimiento en una colonia en Marte. Solo percibe el sector donde está, o el pasillo si va de viaje, y al empezar solo conoce el hábitat y sus salidas. Recibe un texto con lo que ve y la lista de comandos posibles, y responde con uno: subir al camino hacia un sector vecino, bajar en un extremo, esperar unas horas, recargar una reserva, recoger o entregar. \textbf{Cada acción cuesta horas} y el mundo avanza mientras tanto. Los niveles forman una escalera de lo que la memoria tiene que seguir (tabla~\ref{tab:levels}).
 
-\begin{table}[h]
+\begin{table}[!htbp]
 \centering\small
-\caption{Niveles de Colonia Ares.}
+\caption{Niveles de Colonia Ares. Cuántos sectores, robots y reservas hay lo dice el archivo del mundo; en la evaluación: 9 sectores, 4 robots y 5 reservas, con un plazo de 84~h (56~h en 1I y 2I).}
 \label{tab:levels}
 \begin{tabularx}{\textwidth}{lYl}
 \toprule
 \textbf{Nivel} & \textbf{Qué hay que seguir} & \textbf{Cómo se mide} \\
 \midrule
-1K & Cinco reservas que bajan, cada una a su ritmo & Horas-reserva en 0 \\
-1I & Dos robots con rutina: llevar un repuesto de uno a otro & Horas hasta entregar \\
-2K, 2I & Lo mismo, de día y de noche & Igual \\
+1K & Reservas que bajan, cada una a su ritmo & Horas-reserva en 0 \\
+1I & Robots con rutina: llevar un repuesto de uno a otro & Horas hasta entregar \\
+2K, 2I & Lo mismo, de día y de noche (cambian el consumo y las rutinas) & Igual \\
 3 & Reservas y entrega a la vez & Las dos \\
 4 & El nivel 3 con tormentas al azar que cierran caminos & Las dos \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-No se gana ni se pierde. Las \textbf{horas-reserva en 0} suman, sobre todas las reservas, las horas que cada una pasó vacía. En las dos métricas, menos es mejor.
+\textbf{Métricas.} No se gana ni se pierde: el mundo corre hasta el plazo. Las \textbf{horas-reserva en 0} suman, sobre todas las reservas, las horas que cada una pasó vacía; una reserva olvidada pesa más que varias que tocaron 0 un rato. Las \textbf{horas hasta entregar} valen el plazo si no se entregó. En las dos, menos es mejor. El estado verdadero queda registrado hora a hora (\texttt{truth.jsonl}), y se puede comparar con lo que el agente creía en cada momento.
 
 \subsection{Memoria-simulación}
+\label{sec:memoria}
 
-La memoria conoce las reglas del mundo, pero su estado sale solo de lo que el robot percibió. Para cada cosa guarda qué vio y cuándo, y la avanza hasta el presente. La figura~\ref{fig:curva} muestra la diferencia con recordar lo último visto: tras una sola observación, la simulación sigue a la reserva durante el resto de la partida, incluido el mayor gasto nocturno.
+La memoria-simulación vive dentro del agente. Su estado sale solo de lo que el robot percibió: para cada cosa guarda qué vio y cuándo, y la avanza hasta el presente con las mismas piezas del mundo. Para avanzarla necesita reglas (cuánto gasta cada reserva, qué rutina sigue cada robot). En esta demostración se le dan las del archivo del mundo; que el agente las escriba a partir de lo que observa es el paso siguiente (sección~\ref{sec:proyeccion}). Con eso responde lo que un agente necesita para decidir: el nivel estimado de cada reserva, dónde está cada robot y cuántas horas quedan antes de tener que partir hacia la próxima reserva. La figura~\ref{fig:curva} muestra la diferencia con recordar lo último visto: tras una sola observación, la simulación sigue a la reserva durante el resto de la partida, incluido el mayor gasto nocturno. Como control se implementó la memoria que solo guarda lo último visto, sin reglas.
 
-\begin{figure}[h]
+\begin{figure}[!htbp]
 \centering
 \begin{tikzpicture}
-\begin{axis}[width=0.86\textwidth, height=5.4cm, xmin=0, xmax=84, ymin=0, ymax=100, xtick={0,12,24,36,48,60,72,84},
+\begin{axis}[width=0.86\textwidth, height=4.3cm, xmin=0, xmax=84, ymin=0, ymax=100, xtick={0,12,24,36,48,60,72,84},
     ytick={0,25,50,75,100}, xlabel={hora de la partida}, ylabel={nivel (\%)}, label style={font=\small},
     tick label style={font=\footnotesize}, legend style={font=\footnotesize, at={(0.985,0.60)}, anchor=east, cells={anchor=west}},
     unbounded coords=jump]
@@ -268,57 +325,165 @@ La memoria conoce las reglas del mundo, pero su estado sale solo de lo que el ro
 \label{fig:curva}
 \end{figure}
 
-En 100 partidas de Level 3, el error medio de la simulación sobre las reservas fuera de la vista fue de 0,07 puntos porcentuales, frente a 30,6 de recordar lo último visto. Sobre la posición de los robots, la simulación no falló nunca y lo último visto falló el 62\,\% de las veces. Este resultado es esperable \textbf{por construcción}: la memoria recibe las reglas verdaderas. Muestra que la herramienta no introduce error propio, no que la memoria vaya a ser mejor en manos de un LLM.
+\subsection{Implementación y madurez}
+\label{sec:implementacion}
+
+La herramienta está escrita en Python sobre Mesa~3, la biblioteca de ABM de uso más extendido en Python, y se organiza en tres módulos: \texttt{colony} (piezas, mundo, generador, techo, entorno con API tipo \emph{gym}, partidas, lotes pareados con intervalos \emph{bootstrap}, validación y visualización web), \texttt{sim} (la memoria-simulación y el control) y \texttt{agente} (la clase base con el intérprete de comandos y un agente aleatorio). Los mundos y niveles se describen en YAML. Un agente nuevo, con o sin LLM, se conecta heredando de una clase con un solo método obligatorio, que recibe el texto y devuelve un comando. El proyecto tiene 153 tests automáticos y una vista web para jugar a mano o revisar una partida, mostrando la verdad o lo que sabía el agente.
+
+\textbf{Nivel de madurez.} En la escala TRL \cite{corfo2020trl}, el nivel~2 exige el concepto y su aplicación formulados, y el nivel~3, la prueba experimental de las funciones críticas. El proyecto comenzó en TRL~2 con la propuesta. Hoy el concepto está formulado e implementado, y las funciones críticas del \emph{entorno} están probadas experimentalmente: TRL~2 está logrado y parte de TRL~3 también. Falta la función crítica de la \emph{memoria}: que un LLM, con ella, decida mejor. Por eso el proyecto queda \textbf{entre TRL~2 y TRL~3}.
 
 % ======================================================================
-\section{Validación del entorno}
-\label{sec:validacion}
+\section{Evaluación de la solución planteada}
+\label{sec:evaluacion}
 
-Un entorno puede parecer exigente y resolverse con un truco. Antes de usarlo para comparar memorias se revisaron tres aspectos: que la dificultad esté calibrada, que no haya fugas de información ni atajos, y que sea estable, repetible y barato. Todo se mide sin LLM, con un comando del proyecto (\texttt{colony-validate}).
+Un entorno puede parecer exigente y resolverse con un truco. Antes de usarlo para comparar memorias, se evaluó con tres preguntas, que son las del objetivo OE5: \textbf{(1)} ¿la dificultad está calibrada entre un piso y un techo?, \textbf{(2)} ¿hay fugas de información o atajos que resuelvan la tarea sin memoria?, y \textbf{(3)} ¿es estable, reproducible y barato? Todo se mide sin LLM, con un solo comando (\texttt{colony-validate}), que deja un archivo con cada número y una tabla con cada criterio.
 
 \subsection{Método}
 
-\textbf{Piso y techo.} El piso es un agente que elige comandos al azar. El techo es un planificador que conoce todo el mundo, incluidas las posiciones futuras de los robots. Busca primero que las reservas pasen el menor tiempo posible en 0 y, a igualdad, entregar lo antes posible. No se afirma que sus planes sean óptimos: es una aproximación muy buena que se calcula en poco tiempo. Sus planes se ejecutan en el entorno, de modo que el techo es siempre un resultado jugado. Como comprobación, en un mundo pequeño y con los tres tipos de misión dio lo mismo que probar todas las acciones posibles. Con ambos extremos se define un puntaje que vale 0 para el aleatorio y 1 para el techo.
+\textbf{Piso y techo.} El piso es un agente que elige comandos al azar. El techo es un planificador que conoce todo el mundo, incluidas las posiciones futuras de los robots. Busca primero que las reservas pasen el menor tiempo posible en 0 y, a igualdad, entregar lo antes posible. En la entrega sola calcula exactamente la hora más temprana posible; con reservas usa una búsqueda en haz sobre macroacciones (ir a recargar una reserva, ir a donde estará un robot), que no garantiza el mejor plan. Sus planes se ejecutan en el entorno, de modo que el techo es siempre un resultado jugado. Para saber qué tan bueno es, calcula también una \textbf{cota inferior}, lo mejor que podría lograr cualquier jugador: en las reservas, cuántas horas en 0 quedarían si cada reserva se pudiera atender por separado lo antes posible; en la entrega, la hora exacta más temprana. Si el plan jugado iguala la cota, nadie puede hacerlo mejor. Además, en mundos de tres sectores, chicos para probar todas las secuencias de comandos posibles, el planificador dio lo mismo que esa búsqueda exhaustiva en los tres tipos de misión.
 
 \textbf{El techo con tormentas.} En el nivel 4 el techo no conoce las tormentas. Planifica como si no hubiera, se entera de una cuando el robot la ve, igual que un agente, y calcula de nuevo su ruta desde donde está. Es la referencia de un escenario realista y no una cota: con suerte, otra política puede superarlo en una partida. Por eso ahí se le exige superar a todas las políticas en promedio y resolver al menos el 80\,\% de las partidas.
 
-\textbf{Políticas intermedias.} Entre el piso y el techo se ubican reglas fijas que se diferencian en lo que recuerdan: ninguna memoria, un recorrido fijo, lo último visto y la proyección con la memoria-simulación.
+\textbf{Políticas.} Entre el piso y el techo se ubican reglas fijas, programadas, que juegan con los mismos comandos que un agente (tabla~\ref{tab:politicas}). Todas saben, por el enunciado de la misión, en qué sector está cada reserva y quiénes son los dos robots de la entrega, y descubren el mapa al recorrerlo. Las tres últimas usan el mismo planificador de visitas: prueban los órdenes posibles de hasta cuatro reservas y eligen el que deja más tiempo de sobra a la reserva que quede peor. Lo único que cambia entre ellas es lo que creen de cada reserva y de cada robot, es decir, su memoria. En los niveles 3 y 4 se desvían a entregar solo si el plan de recargas aguanta el desvío.
 
-\textbf{Semillas separadas.} Las cantidades del mundo se ajustaron con las semillas 0 a 99 y se contrastaron con otras hasta la 499. Los resultados de este informe usan las semillas \textbf{500 a 799}, que no intervinieron en ninguna decisión. Las tormentas pasaron a ser al azar después de esa corrida, y el nivel 4 se volvió a medir con semillas también nuevas, de la \textbf{800 a la 1099}. Los límites de cada criterio se fijaron antes de cada corrida. En total se cumplen \textbf{188 de 188 criterios}.
-
-\subsection{Dificultad}
-
-\begin{table}[h]
-\centering\small
-\caption{Resultados por política (300 semillas por nivel, 9 sectores). Media y, para las reservas, porcentaje de partidas sin ninguna hora en 0; para la entrega, porcentaje de partidas en que se entrega. El plazo es de 84~h (56~h en 1I).}
-\label{tab:dificultad}
-\begin{tabular}{l rr rr rrrr}
+\begin{table}[!htbp]
+\centering\footnotesize
+\caption{Las políticas fijas de la evaluación, de menos a más información.}
+\label{tab:politicas}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{2.9cm}YY}
 \toprule
- & \multicolumn{2}{c}{\textbf{1K}} & \multicolumn{2}{c}{\textbf{1I}} & \multicolumn{4}{c}{\textbf{4}} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-9}
-\textbf{Política} & h en 0 & sin & h entrega & entr. & h en 0 & sin & h entrega & entr. \\
+\textbf{Política} & \textbf{Qué sabe} & \textbf{Reservas} & \textbf{Entrega} \\
 \midrule
-Aleatorio (piso) & 128,7 & 0\,\% & 55,9 & 1\,\% & 133,9 & 0\,\% & 82,6 & 4\,\% \\
-Sin memoria & 76,0 & 0\,\% & 40,6 & 59\,\% & 85,6 & 0\,\% & 65,4 & 45\,\% \\
-Recorrido fijo & 10,0 & 41\,\% & 40,3 & 68\,\% & 20,4 & 17\,\% & 49,5 & 81\,\% \\
-Último visto & 13,3 & 24\,\% & 40,0 & 67\,\% & 21,7 & 10\,\% & 46,7 & 80\,\% \\
-Proyección & 2,1 & 86\,\% & 17,7 & 100\,\% & 8,1 & 42\,\% & 40,7 & 87\,\% \\
-\textbf{Planificador (techo)} & \textbf{0,0} & \textbf{100\,\%} & \textbf{12,2} & \textbf{100\,\%} & \textbf{0,7} & \textbf{90\,\%} & \textbf{13,2} & \textbf{100\,\%} \\
+Quieto & Nada & Espera siempre & No busca a nadie \\
+Aleatorio (piso) & Nada & Elige un comando al azar de la lista & Igual \\
+Sin memoria & Solo lo que ve ahora & Recarga lo que ve bajo 85\,\%; si no, va a un vecino al azar & Anda al azar; recoge o entrega si se cruza con el robot \\
+Recorrido fijo & El mapa que descubrió, sin tiempos & Explora hasta encontrar todas las reservas y luego las recorre en el ciclo más corto, recargando al pasar & Recorre todos los sectores en un orden fijo hasta encontrarlo \\
+Último visto & Lo último que vio de cada cosa y cuándo & Estima cuánto le queda a cada reserva con el ritmo medido entre dos visitas y planifica las visitas & Va a donde lo vio por última vez; si no está, recorre en orden \\
+Proyección & La memoria-simulación & Planifica las visitas con los niveles que proyecta la memoria & Va a donde la memoria dice que estará y lo espera; si nunca lo vio, lo espera en una parada de su rutina \\
+Información completa, sin planificar & El estado verdadero (de las tormentas, solo las que ve) & Planifica las visitas con los niveles verdaderos & Va a donde estará de verdad \\
+Planificador (techo) & Todo, incluido el futuro (salvo tormentas) & Busca el plan de toda la partida & Igual, con la hora exacta \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Puntaje normalizado.} Para comparar niveles se usa, para cada métrica $m$ (menos es mejor),
+\[
+  \text{puntaje}(p) = \frac{\bar m_{\text{aleatorio}} - \bar m_p}{\bar m_{\text{aleatorio}} - \bar m_{\text{techo}}},
+\]
+que vale 0 para el piso y 1 para el techo.
+
+\textbf{Semillas separadas y límites previos.} Las cantidades del mundo se ajustaron con las semillas 0 a 99 y se contrastaron con otras hasta la 499. Los resultados de este informe usan las semillas \textbf{500 a 799} (300 por nivel), que no intervinieron en ninguna decisión. Las tormentas pasaron a ser al azar después, y el nivel 4 se midió con semillas también nuevas, de la \textbf{800 a la 1099}. Los límites de cada criterio (tabla~\ref{tab:criterios}) se fijaron antes de cada corrida; si algo falla, se ajusta el mundo, no el límite, y se vuelve a medir con semillas nuevas.
+
+\textbf{Cómo se eligieron los límites.} No salen de la literatura: son decisiones de diseño explícitas, tomadas antes de medir con dos reglas. Las propiedades que deben cumplirse siempre (fugas, determinismo, reglas) no toleran ninguna falla, porque una sola ya es un error del entorno. En las demás, el límite se fijó según lo que significaría pasarlo; la última columna de la tabla~\ref{tab:criterios} lo explica. Están en un solo archivo del código, y otro investigador puede endurecerlos.
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\caption{Criterios de la validación (seis niveles). Cada criterio se evalúa por nivel, y en tamaño y costo, también por tamaño del mapa.}
+\label{tab:criterios}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.75cm}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{2.2cm}Yr}
+\toprule
+\textbf{Bloque} & \textbf{Criterio} & \textbf{Límite} & \textbf{Por qué ese límite} & \textbf{Cumplen} \\
+\midrule
+(1) Dificultad & El techo resuelve la partida (ninguna reserva en 0 y entrega) & 100\,\%; con tormentas, $\geq$ 80\,\% & Un mundo se acepta solo si el planificador lo resuelve: si al jugarlo no lo logra, hay un error. Con tormentas no las conoce; se pide que una sorpresa no arruine más de 1 partida de cada 5 & \multirow{3}{*}{20/20} \\
+ & Ninguna política fija supera al techo & 0 partidas; con tormentas, 0 promedios & Si una regla simple lo superara, el techo no sería una referencia y la escala de 0 a 1 perdería sentido \\
+ & El aleatorio no salva partidas y casi nunca entrega & 0\,\% y $\leq$ 5\,\% & El piso debe estar al fondo de la escala; el 5\,\% tolera cruzarse con los robots por suerte & \\
+(1) Tamaño & Con 6, 9, 15 y 20 sectores: rechazo del generador; techo y piso como arriba & rechazo $<$ 50\,\% & Si se descartara más de la mitad, los mundos aceptados serían una muestra sesgada & 48/48 \\
+\midrule
+(2) Fugas & Cambiar lo oculto no cambia lo visible; el texto no nombra lugares desconocidos; solo datos permitidos; reglas sin objetos del mundo & 0 fallas & Una sola fuga deja saber algo que no se vio & 24/24 \\
+(2) Atajos & Acampar en el mejor sector; repetir el plan de otra semilla & puntaje $\leq$ 0,30 & Un truco sin memoria no debe recorrer ni un tercio de la escala: deja el 70\,\% para lo que aporta recordar & 12/12 \\
+(2) Diversidad & Mundos distintos en 1.000 semillas & $\geq$ 99\,\% & Tolera alguna coincidencia & 6/6 \\
+\midrule
+(3) Determinismo & Misma semilla, misma partida en tres procesos & 0 diferencias & Debe cumplirse siempre & 6/6 \\
+(3) Reglas & Todo comando ofrecido se acepta; ningún texto rompe el entorno ni gasta tiempo; el intérprete no cambia una acción por otra; estado coherente & 0 fallas & Debe cumplirse siempre & 36/36 \\
+(3) Costo & Paso (percentil 95) y generación del mundo más lento & $<$ 5~ms; $<$ 2~s (9 sectores) o 5~s & Un turno de LLM tarda del orden de un segundo: el entorno debe pesar menos del 1\,\% & 36/36 \\
+\midrule
+\multicolumn{4}{l}{\textbf{Total}} & \textbf{188/188} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Calibración de la dificultad: piso y techo}
+\label{sec:dificultad}
+
+Las tablas~\ref{tab:reservas} y~\ref{tab:entrega} muestran todas las políticas en los seis niveles; las cifras son promedios sobre 300 partidas, una por semilla. El piso y el techo quedan bien separados en todos. El aleatorio no salva ninguna partida y entrega en el 4\,\% de los casos o menos. Del 1K al 3, el techo resuelve todas las partidas, sin que ninguna reserva llegue a 0, y ninguna política lo supera en ninguna semilla. Y el techo iguala su cota inferior, es decir, nadie podría hacerlo mejor, en el 100\,\% de las semillas de 1K, 1I, 2K y 2I: en las reservas porque ninguna llega a 0, y en la entrega porque la calcula exacta. En el nivel 3 la iguala en el 94\,\%, y en el resto queda en promedio a 0,5~h.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Reservas: horas-reserva en 0 (media) y porcentaje de partidas sin ninguna hora en 0. 300 semillas por nivel, 9 sectores, plazo de 84~h. Semillas 500--799; nivel 4, 800--1099.}
+\label{tab:reservas}
+\begin{tabular}{l rr rr rr rr}
+\toprule
+ & \multicolumn{2}{c}{\textbf{1K}} & \multicolumn{2}{c}{\textbf{2K}} & \multicolumn{2}{c}{\textbf{3}} & \multicolumn{2}{c}{\textbf{4}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+\textbf{Política} & h en 0 & sin & h en 0 & sin & h en 0 & sin & h en 0 & sin \\
+\midrule
+Quieto & 149,4 & 0\,\% & 153,9 & 0\,\% & 154,8 & 0\,\% & 156,4 & 0\,\% \\
+Aleatorio (piso) & 128,7 & 0\,\% & 133,6 & 0\,\% & 136,2 & 0\,\% & 133,9 & 0\,\% \\
+Sin memoria & 76,0 & 0\,\% & 80,5 & 0\,\% & 81,8 & 0\,\% & 85,6 & 0\,\% \\
+Recorrido fijo & 10,0 & 41\,\% & 12,7 & 32\,\% & 14,6 & 26\,\% & 20,4 & 17\,\% \\
+Último visto & 13,3 & 24\,\% & 16,7 & 13\,\% & 16,2 & 16\,\% & 21,7 & 10\,\% \\
+Proyección & 2,1 & 86\,\% & 3,0 & 77\,\% & 4,4 & 68\,\% & 8,1 & 42\,\% \\
+Info.\ completa, sin planificar & 0,3 & 99\,\% & 0,2 & 97\,\% & 0,6 & 89\,\% & 3,4 & 55\,\% \\
+\textbf{Planificador (techo)} & \textbf{0,0} & \textbf{100\,\%} & \textbf{0,0} & \textbf{100\,\%} & \textbf{0,0} & \textbf{100\,\%} & \textbf{0,7} & \textbf{90\,\%} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-El piso y el techo quedan bien separados en todos los niveles (tabla~\ref{tab:dificultad}). El aleatorio no salva ninguna partida y casi nunca entrega. Del 1K al 3, el techo resuelve todas las partidas, sin que ninguna reserva llegue a 0, y ninguna política lo supera en ninguna semilla. En el nivel 3, que combina las dos tareas, su entrega tarda en promedio media hora más que la que el mismo planificador consigue cuando solo tiene que entregar.
+\begin{table}[!htbp]
+\centering\small
+\caption{Entrega: horas hasta entregar (media; vale el plazo si no se entregó) y porcentaje de partidas en que se entrega. Plazo de 56~h en 1I y 2I, y de 84~h en 3 y 4.}
+\label{tab:entrega}
+\begin{tabular}{l rr rr rr rr}
+\toprule
+ & \multicolumn{2}{c}{\textbf{1I}} & \multicolumn{2}{c}{\textbf{2I}} & \multicolumn{2}{c}{\textbf{3}} & \multicolumn{2}{c}{\textbf{4}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+\textbf{Política} & h & entr. & h & entr. & h & entr. & h & entr. \\
+\midrule
+Quieto & 56,0 & 0\,\% & 56,0 & 0\,\% & 84,0 & 0\,\% & 84,0 & 0\,\% \\
+Aleatorio (piso) & 55,9 & 1\,\% & 55,9 & 1\,\% & 83,7 & 1\,\% & 82,6 & 4\,\% \\
+Sin memoria & 40,6 & 59\,\% & 40,0 & 58\,\% & 66,3 & 47\,\% & 65,4 & 45\,\% \\
+Recorrido fijo & 40,3 & 68\,\% & 40,2 & 67\,\% & 46,4 & 82\,\% & 49,5 & 81\,\% \\
+Último visto & 40,0 & 67\,\% & 40,2 & 64\,\% & 46,0 & 78\,\% & 46,7 & 80\,\% \\
+Proyección & 17,7 & 100\,\% & 20,0 & 100\,\% & 38,3 & 92\,\% & 40,7 & 87\,\% \\
+Info.\ completa, sin planificar & 15,7 & 100\,\% & 15,8 & 100\,\% & 18,8 & 99\,\% & 19,1 & 99\,\% \\
+\textbf{Planificador (techo)} & \textbf{12,2} & \textbf{100\,\%} & \textbf{12,2} & \textbf{100\,\%} & \textbf{12,8} & \textbf{100\,\%} & \textbf{13,2} & \textbf{100\,\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-En el nivel 4 las tormentas sorprenden también al techo: entrega siempre, pero en el 10\,\% de las partidas alguna reserva llega a 0. Aun así supera a todas las políticas en promedio y en las dos medidas. La que más se le acerca también conoce el mundo completo menos las tormentas, pero no planifica a largo plazo (3,4 horas en 0 y 19,1 hasta entregar), y le gana en el 6\,\% de las partidas.
+En el nivel 4 las tormentas sorprenden también al techo: entrega siempre, pero en el 10\,\% de las partidas alguna reserva llega a 0 (resuelve el 90,3\,\%, sobre el 80\,\% exigido). Aun así supera a todas las políticas en promedio y en las dos medidas. La que más se le acerca, la de información completa sin planificar, le gana en el 6\,\% de las partidas. Las tormentas encarecen la tarea para todos, pero el orden entre políticas se mantiene.
 
-La tabla también deja ver un matiz importante para quien use el entorno. Medido en horas, un recorrido fijo ya queda cerca del techo en los niveles con reservas (puntaje de 0,85 a 0,92). La diferencia entre memorias aparece con más claridad en el porcentaje de partidas sin ninguna hora en 0 (41\,\% contra 86\,\% en 1K) y en la entrega. Conviene informar las dos medidas.
+
+\textbf{Análisis.} Las políticas se ordenan según lo que recuerdan, y eso es lo que se espera de un entorno que exige memoria. Sin memoria, la entrega se logra en poco más de la mitad de las partidas y ninguna termina sin reservas en 0. Recordar lo último visto no basta: en la entrega rinde igual que no recordar nada (40~h), porque el robot visto hace horas ya no está donde se lo vio. Solo la proyección se acerca al techo. La política de información completa sin planificar sirve para separar la brecha en dos partes, porque planifica igual que la proyección pero con el estado verdadero: lo que la separa de la proyección es memoria, y lo que la separa del techo es planificación. En la entrega de 1I, casi toda la brecha es memoria: recordando lo último visto se entrega en 40,0~h, proyectando en 17,7, con información completa en 15,7 y el techo en 12,2. En el nivel 3, en cambio, pesa también la planificación: con información completa se entrega en 18,8~h y el techo en 12,8, porque hay que combinar reservas y entrega en un solo plan. Quieto queda peor que el azar en las reservas: el azar recarga de vez en cuando por suerte. Dos matices importan para quien use el entorno. Primero, medido en horas, un recorrido fijo ya queda cerca del techo en los niveles con reservas (puntaje de 0,89 a 0,92): la diferencia entre memorias aparece con más claridad en el porcentaje de partidas sin ninguna hora en 0 (41\,\% contra 86\,\% en 1K) y en la entrega, así que conviene informar las dos medidas. Segundo, en el nivel 3 la proyección entrega peor que en el 2I (38,3~h contra 20,0~h): esta política cuida primero las reservas y se desvía a entregar solo si le sobra tiempo. Es una decisión de la política, no del entorno, y el techo muestra que se pueden lograr las dos cosas.
+
+\textbf{Tamaño.} Con 6, 9, 15 y 20 sectores (20 semillas por tamaño y nivel), el techo resuelve todas las partidas hasta el nivel 3 y entre el 80 y el 95\,\% en el 4, y en ningún tamaño un robot quieto, o uno que actúa al azar, termina una partida sin reservas en 0. El generador rechaza el 9\,\% de las variantes o menos. La figura~\ref{fig:tamano} muestra que la tarea se vuelve más exigente para una estrategia simple al crecer el mapa, mientras que una que proyecta se mantiene: el entorno escala con el generador.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth, height=4.6cm, xmin=5, xmax=21, ymin=0, ymax=1.05, xtick={6,9,15,20},
+    ytick={0,0.25,0.5,0.75,1}, yticklabel style={/pgf/number format/fixed, /pgf/number format/use comma},
+    xlabel={sectores del mapa}, ylabel={puntaje en la entrega}, label style={font=\small},
+    tick label style={font=\footnotesize}, legend style={font=\footnotesize, at={(1.03,0.5)}, anchor=west, cells={anchor=west}, draw=none}]
+  \addplot[very thick, udecgold!90!black, mark=*] coordinates {(6,0.86) (9,0.81) (15,0.81) (20,0.77)};
+  \addlegendentry{proyección}
+  \addplot[very thick, gray, mark=square*] coordinates {(6,0.57) (9,0.39) (15,0.19) (20,0.06)};
+  \addlegendentry{recorrido fijo}
+  \addplot[thin, udecblue, dashed] coordinates {(5,1) (21,1)};
+  \addlegendentry{techo}
+\end{axis}
+\end{tikzpicture}
+\caption{Puntaje normalizado en la entrega (Level 1I) según el tamaño del mapa, 20 semillas por tamaño.}
+\label{fig:tamano}
+\end{figure}
+
 
 \subsection{Fugas y atajos}
+\label{sec:fugas}
 
-\begin{table}[h]
+\begin{table}[!htbp]
 \centering\small
-\caption{Pruebas de fugas y atajos, sumando los seis niveles. El puntaje de un atajo debe ser 0,30 o menos.}
+\caption{Pruebas de fugas y atajos, sumando los seis niveles (300 semillas cada uno, es decir, 1.800 partidas). En los atajos, el resultado es el puntaje normalizado: 0 es lo que logra el azar, 1 lo que logra el techo, y el límite es 0,30.}
 \label{tab:fugas}
 \begin{tabularx}{\textwidth}{Yrr}
 \toprule
@@ -329,34 +494,42 @@ El texto no nombra lugares que el robot no tendría cómo conocer & 66.252 & 0 f
 El agente recibe solo los datos permitidos & 1.800 & 0 fallas \\
 Las reglas que usa la memoria no contienen objetos del mundo verdadero & 1.800 & 0 fallas \\
 \midrule
-Atajo: quedarse en el mejor lugar, elegido después de jugar & 1.800 & 0,24 a 0,27 \\
-Atajo: repetir de memoria la solución de otra semilla & 1.800 & menos de 0 \\
+Atajo: acampar en el mejor sector, elegido después de jugar & 1.800 partidas & puntaje 0,24 a 0,27 \\
+Atajo: repetir de memoria el plan del techo de otra semilla & 1.800 partidas & puntaje $-$0,09 a 0,00 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-La primera prueba es la más exigente: en un momento cualquiera se altera todo lo oculto (niveles, posiciones de robots, consumos y tormentas, incluido cuánto le queda a una que está a la vista) y se comprueba que el mensaje para el agente sea idéntico. Para confirmar que las pruebas sirven, se introdujeron a propósito fugas de estado, de nombres y de objetos, y las tres fueron detectadas.
+Los casos de cada prueba no se eligieron: salen de jugar partidas con comandos al azar y revisar cada texto que recibe el agente (de ahí los 66.252 textos) o, cuatro veces por partida, alterar lo oculto (7.157 casos; algunas partidas terminan antes). La primera prueba es la más exigente: en un momento cualquiera se altera todo lo oculto (niveles, posiciones de robots, consumos y tormentas, incluido cuánto le queda a una que está a la vista) y se comprueba que el mensaje para el agente sea idéntico. Para confirmar que las pruebas sirven, se introdujeron a propósito fugas de estado, de nombres y de objetos, y las tres fueron detectadas.
 
-\textbf{Diversidad.} En 1.000 semillas por nivel, los 1.000 mundos y los 1.000 mapas resultaron distintos. Se usan los 30 sectores del catálogo y las 56 combinaciones posibles de robots en la entrega. El generador descartó a lo más el 1,6\,\% de las variantes.
+Los atajos buscan resolver la tarea sin memoria. \emph{Acampar} se queda en un sector, recarga lo que tiene a mano y entrega si los dos robots pasan por ahí; se prueban todos los sectores y se informa el mejor, elegido después de jugar. Es una cota optimista de cualquier estrategia de esperar en un lugar, porque el sector se elige mirando el resultado. Su puntaje, entre 0,24 y 0,27 según el nivel, dice que recorre a lo más el 27\,\% del camino entre el azar y el techo: en 1K, por ejemplo, deja 95,1 horas-reserva en 0, frente a 128,7 del azar y 0 del techo. \emph{Repetir el plan de otra semilla} simula a un agente que memorizó una solución: rinde igual o peor que el azar, porque cada semilla es un mundo distinto. Esto lo respalda la \textbf{diversidad}: en 1.000 semillas por nivel, los 1.000 mundos y los 1.000 mapas resultaron distintos, se usan los 30 sectores del catálogo y las 56 parejas posibles de robots en la entrega, y el generador descartó a lo más el 1,6\,\% de las variantes.
 
-\textbf{Tamaño.} Con 6, 9, 15 y 20 sectores (20 semillas por tamaño y nivel), el techo resuelve todas las partidas hasta el nivel 3 y entre el 80 y el 95\,\% en el 4. En ningún tamaño un robot quieto, o uno que actúa al azar, termina una partida sin reservas en 0. El generador rechaza el 9\,\% de las variantes o menos. La tarea se vuelve más exigente para una estrategia simple: en la entrega, el puntaje del recorrido fijo baja de 0,57 con 6 sectores a 0,06 con 20, mientras que el de la proyección se mantiene entre 0,77 y 0,86.
 
 \subsection{Estabilidad, reproducibilidad y costo}
+\label{sec:estabilidad}
 
 \begin{itemize}
-  \item \textbf{Determinismo.} La misma semilla produce la misma partida, observación por observación, en tres procesos independientes (20 semillas por nivel, 0 diferencias).
+  \item \textbf{Determinismo.} La misma semilla produce la misma partida, observación por observación, en tres procesos independientes con distinta semilla de \emph{hash} de Python (20 semillas por nivel, 0 diferencias).
+  \item \textbf{Reproducibilidad entre máquinas.} La validación completa se corrió dos veces: en el computador del autor y en un contenedor Linux con 4 núcleos. Los 188 valores de los criterios y todas las tablas de resultados coincidieron exactamente.
+  \item \textbf{Cómo se cuentan los casos.} Las cifras que siguen no se eligieron: resultan de jugar una partida por semilla (300 por nivel) con comandos al azar, de hasta 80 pasos, y en cada paso probar el entorno. Cada seis pasos se prueba cada comando de la lista en una copia del entorno; en cada paso se le mandan textos inválidos (sacados de una lista de 30, como ``wait -3'' o ``go to'') y comandos válidos en otro lugar; y cada comando de la lista se reescribe de cinco a siete formas. Como cada partida dura distinto, los totales son números ``raros''.
   \item \textbf{Comandos.} Los 41.124 comandos ofrecidos que se probaron fueron aceptados. Ninguno de los 345.656 textos inválidos rompió el entorno, gastó tiempo ni cambió el estado.
-  \item \textbf{Intérprete.} Perdona la forma (mayúsculas, comillas, artículos), pero en 517.874 casos nunca cambió una acción por otra.
-  \item \textbf{Reglas.} En 134.173 horas simuladas no hubo estados incoherentes, como niveles fuera de rango o robots que saltan entre sectores no conectados.
-  \item \textbf{Costo.} Un paso tarda menos de 0,4~ms (percentil 95), y generar un mundo, 0,5~s o menos, incluso con 20 sectores. Una partida completa toma unos 15~ms de cómputo, así que el tiempo de un experimento lo determinará el LLM. El mensaje de un turno ocupa entre 500 y 1.200 \emph{tokens} estimados, sin contar el historial. Una partida requiere unas 60 decisiones con 9 sectores y 95 con 20 en los niveles con reservas.
+  \item \textbf{Intérprete.} Perdona la forma (mayúsculas, comillas, artículos; 1,35 millones de variantes), pero en 517.874 casos nunca cambió una acción por otra.
+  \item \textbf{Coherencia.} En 134.173 horas simuladas no hubo estados incoherentes, como niveles fuera de rango o robots que saltan entre sectores no conectados.
+  \item \textbf{Costo.} Un paso tarda menos de 1~ms (percentil 95; entre 0,16 y 0,73~ms según el nivel) y generar un mundo, 0,6~s o menos, incluso con 20 sectores y tormentas. Una partida completa toma entre 2 y 19~ms de cómputo y su registro de la verdad pesa entre 20 y 150~KB. El mensaje de un turno ocupa entre 490 y 620 \emph{tokens} estimados, o hasta 1.180 con el bloque de la memoria-simulación, sin contar el historial. Una partida requiere unas 60 decisiones con 9 sectores y 95 con 20 en los niveles con reservas. El tiempo de un experimento lo determinará el LLM, no el entorno.
 \end{itemize}
+
+
+\subsection{Fidelidad de la memoria-simulación}
+\label{sec:fidelidad}
+
+En 100 partidas de Level 3, el error medio de la simulación sobre las reservas fuera de la vista fue de 0,07 puntos porcentuales (22.706 estimaciones; máximo 0,55), frente a 30,6 de recordar lo último visto. Sobre la posición de los robots, la simulación no falló nunca y lo último visto falló el 62\,\% de las veces (16.277 estimaciones). El error no es cero porque el robot ve los niveles redondeados al entero (``antena al 74\,\%''): la memoria parte de un valor que puede diferir hasta en medio punto del verdadero, y ese es todo su error; la proyección no agrega nada. El resultado es esperable \textbf{por construcción}, porque en esta demostración la memoria usa las reglas del archivo del mundo. Muestra que la maquinaria de proyección funciona, no que la memoria vaya a ser mejor en manos de un LLM ni con reglas aprendidas.
 
 \subsection{Qué encontró la validación}
 \label{sec:hallazgos}
 
-La validación cambió el entorno. La primera versión de Colonia Ares tenía un mapa escrito a mano que parecía exigente, y al medirla aparecieron los problemas de la tabla~\ref{tab:hallazgos}.
+La validación cambió el entorno. La primera versión de Colonia Ares tenía un mapa escrito a mano que parecía exigente, y al medirla aparecieron los problemas de la tabla~\ref{tab:hallazgos}. Todos se corrigieron antes de la corrida final.
 
-\begin{table}[h]
+\begin{table}[!htbp]
 \centering\small
 \caption{Problemas detectados en la versión inicial y cómo se corrigieron.}
 \label{tab:hallazgos}
@@ -365,7 +538,7 @@ La validación cambió el entorno. La primera versión de Colonia Ares tenía un
 \textbf{Problema medido} & \textbf{Corrección} \\
 \midrule
 Los dos robots de la entrega pasaban siempre por la pista de aterrizaje. Esperar ahí, sin memoria, entregaba el 100\,\% en 13,3~h, casi igual que proyectar (12,9~h) & Rutinas sorteadas que nunca comparten un sector \\
-Un solo mapa: un recorrido aprendido de antemano bajaba las horas en 0 de 9,3 a 3,0 & Un mapa distinto por semilla \\
+Un solo mapa: una política que ya conocía el mejor recorrido, aprendido en partidas anteriores, bajaba las horas en 0 de 9,3 a 3,0 sin recordar nada durante la partida & Un mapa distinto por semilla \\
 La entrega tenía a lo más 285 partidas distintas & 1.000 de 1.000 distintas \\
 Quedarse junto a la reserva más rápida evitaba el 43\,\% de las horas en 0 & Consumos más parejos: de 1 a 3,5\,\% por hora, antes de 0,5 a 4 \\
 El intérprete cambiaba ``recargar la antena'' por ``recargar el hábitat'' & Intérprete estricto: lo que no calza se rechaza \\
@@ -375,50 +548,82 @@ Las reglas entregadas a la memoria contenían referencias al mundo verdadero, au
 \end{table}
 
 % ======================================================================
-\section{Aprendizajes y limitaciones}
+\section{Conclusiones y trabajo futuro}
 
-\textbf{Aprendizajes:}
+\subsection{Síntesis}
+
+Para medir una memoria que proyecta hace falta un mundo que cambie cuando no se lo mira. Los entornos de texto habituales no lo ofrecen, y ese vacío llevó a replantear el proyecto y a construir primero el banco de pruebas. El resultado es una herramienta que genera mundos dinámicos, distintos y resolubles, con una memoria-simulación hecha de las mismas piezas. Los cinco objetivos se cumplieron (tabla~\ref{tab:objetivos}), y la evaluación muestra que Colonia Ares distingue entre actuar al azar y planificar bien, que no filtra información oculta, que no se resuelve con los atajos probados y que se puede repetir exactamente a un costo despreciable frente al de un LLM. Con eso queda lista para la pregunta de fondo: cuánto gana un LLM cuando su memoria, en vez de recordar, simula.
+
+\subsection{Aprendizajes}
+
 \begin{enumerate}
-  \item \textbf{Un entorno puede parecer exigente y resolverse sin memoria.} El atajo de la pista de aterrizaje pasó inadvertido hasta que se lo buscó con un programa.
+  \item \textbf{Un entorno puede parecer exigente y resolverse sin memoria.} El atajo de la pista de aterrizaje pasó inadvertido hasta que se lo buscó con un programa. Validar con políticas fijas, antes de gastar GPU, resultó la decisión más rentable del semestre.
   \item \textbf{Que un entorno sea conocido no garantiza que sirva para la pregunta.} TextWorld es un buen entorno, pero en él no hay nada que proyectar.
   \item \textbf{Ganar o perder esconde las diferencias.} Las horas dan una escala continua, y aun así conviene mirar más de una medida.
   \item \textbf{Hay que confirmar con datos nuevos.} Con semillas que no se usaron para ajustar aparecieron dos defectos del planificador que las primeras cien no mostraban.
 \end{enumerate}
 
-\textbf{Limitaciones:}
+\subsection{Limitaciones}
+
 \begin{itemize}
   \item \textbf{No se evalúan agentes LLM.} La validación muestra que el entorno exige lo que pretende exigir, no que una memoria ayude a un LLM.
-  \item \textbf{La memoria-simulación recibe las reglas verdaderas.} Es la condición más favorable para una memoria de este tipo. Un agente real tendría que aprender esas reglas.
-  \item \textbf{La sensibilidad a la memoria no se validó como criterio.} Las diferencias de la tabla~\ref{tab:dificultad} son un indicio, obtenido con políticas fijas.
+  \item \textbf{Las reglas de la memoria de demostración vienen dadas.} Su estado lo construye solo con lo que percibe el robot, pero las reglas (cuánto gasta cada reserva, qué rutina sigue cada robot) las toma del archivo del mundo. Es la condición más favorable; un agente real tendría que escribirlas a partir de lo que observa.
+  \item \textbf{La sensibilidad a la memoria no se validó como criterio.} Las diferencias entre políticas son un indicio obtenido con reglas fijas, no una prueba.
   \item \textbf{El techo es una aproximación.} Podrían existir planes mejores, sobre todo en los niveles 3 y 4. En el 4, además, no conoce las tormentas: es una referencia exigente, no el mejor resultado posible.
   \item \textbf{El mundo tiene pocos imprevistos y una sola temática.} Solo las tormentas son impredecibles: las rutinas y los consumos siguen siempre sus reglas. El atajo de quedarse en un lugar, aunque bajo el límite, no es nulo.
 \end{itemize}
 
-% ======================================================================
-\section{Madurez tecnológica y trabajo futuro}
+\subsection{Proyección hacia TRL~3}
+\label{sec:proyeccion}
 
-En la escala TRL \cite{corfo2020trl}, el proyecto comenzó en TRL~2, con el concepto formulado. Hoy está \textbf{entre TRL~2 y TRL~3}: el entorno está implementado y validado, y una memoria-simulación de prueba muestra que se puede construir, pero falta la prueba de concepto completa, con agentes LLM que usen esa memoria. Alcanzar TRL~3 es la meta de la memoria de título. Los pasos previstos son:
+La meta de la memoria de título es TRL~3: la prueba de concepto completa, con agentes LLM que usan la memoria y se miden en el entorno. Cada paso responde a una limitación:
 \begin{enumerate}
-  \item \textbf{Comparar memorias} en Colonia Ares, con una de cada nivel de la tabla~\ref{tab:niveles} y el mismo LLM: ¿cuánto se gana por proyectar?
-  \item \textbf{Validar la sensibilidad} del entorno a la memoria con esos agentes.
+  \item \textbf{Comparar memorias} en Colonia Ares, una de cada nivel de la tabla~\ref{tab:niveles} (textual, recuperación, simbólica y simulación), con el mismo LLM y el mismo \emph{prompt} salvo el bloque que describe la memoria. La herramienta ya trae lo necesario: lotes pareados por semilla e intervalos de confianza. La hipótesis es medible: la memoria-simulación reduce las horas-reserva en 0 y las horas hasta entregar frente a las demás, con un intervalo que no cruce el cero.
+  \item \textbf{Validar la sensibilidad} del entorno a la memoria con esos agentes, ahora sí como criterio.
+  \item \textbf{Quitar las reglas dadas}: que el agente escriba las reglas de su simulación a partir de lo que observa, que es lo que haría en un caso real.
   \item \textbf{Aumentar la dificultad} con el generador (más sectores, más cosas que seguir) y buscar en qué punto falla cada memoria.
-  \item \textbf{Quitar las reglas dadas}: que el agente las infiera de lo que observa.
+  \item \textbf{Publicar el paquete}: definir su nombre y su API pública para que otros conecten sus agentes.
 \end{enumerate}
 
-\section{Conclusión}
-
-Para medir una memoria que proyecta hace falta un mundo que cambie cuando no se lo mira. Los entornos de texto habituales no lo ofrecen, y ese vacío llevó a replantear el proyecto y a construir primero el banco de pruebas. El resultado es una herramienta que genera mundos dinámicos, distintos y resolubles, con una memoria-simulación hecha de las mismas piezas. Los cuatro objetivos se cumplieron, y la validación muestra que el entorno distingue entre actuar al azar y planificar bien, no filtra información oculta, no se resuelve con los atajos probados y se puede repetir exactamente. Con eso queda listo para la pregunta de fondo: cuánto gana un LLM cuando su memoria, en vez de recordar, simula.
-
+{\footnotesize
+\setlength{\bibsep}{1pt}
 \bibliographystyle{unsrtnat}
 \bibliography{../shared/referencias}
+}
 
 \appendix
-\section*{Anexo: cómo repetir los resultados}
-\small
-Los resultados no requieren LLM ni GPU. Desde la raíz del repositorio:
-\begin{itemize}
-  \item Tablas de la validación: \texttt{python main.py colony-validate -l all -{}-seeds 500-799}
-  \item Figuras y fidelidad de la memoria: \texttt{python documents/latex/informe\_final/figuras.py}
-  \item Jugar a mano o ver una partida: \texttt{solara run colony/viz.py}
-\end{itemize}
+\section{Anexo: cómo replicar el trabajo}
+\label{sec:anexo}
+\small\sloppy
+
+\textbf{Requisitos.} Python 3.12 o 3.13 en Linux, macOS o Windows; no se necesita LLM, GPU ni conexión a internet después de instalar. Dependencias fijadas en \texttt{requirements.txt}: Mesa~3.5.4, NetworkX~3.6.1, NumPy~2.5.2, PyYAML~6.0.3 y pytest~9.1.1. El código es el del repositorio \url{https://github.com/RHussu/PCG-2026-2}, rama \texttt{main}.
+
+\textbf{Instalación y pruebas.}
+\begin{verbatim}
+git clone https://github.com/RHussu/PCG-2026-2.git && cd PCG-2026-2
+python3 -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+python -m pytest -q                                 # 153 tests, cerca de un minuto
+\end{verbatim}
+
+\textbf{Resultados de este informe.} Desde la raíz del repositorio:
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.2cm}Y}
+\toprule
+\textbf{Qué} & \textbf{Comando} \\
+\midrule
+Validación, niveles 1K a 3 (tablas \ref{tab:criterios} a \ref{tab:fugas}) & \texttt{python main.py colony-validate -l 1K,1I,2K,2I,3 -{}-seeds 500-799} \\
+Validación, nivel 4 & \texttt{python main.py colony-validate -l 4 -{}-seeds 800-1099} \\
+Figuras \ref{fig:mapas} y \ref{fig:curva}, fidelidad (§\ref{sec:fidelidad}) & \texttt{python documents/latex/informe\_final/figuras.py} \\
+Una partida del agente aleatorio & \texttt{python main.py colony -l 1I -s 7 -a random} \\
+Jugar a mano o revisar una partida & \texttt{solara run colony/viz.py} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Cada validación deja en \texttt{test\_results/colony\_validation\_<id>/} un \texttt{validation.json} con todos los números y un \texttt{validation.md} con las tablas y si cada criterio se cumple. En un computador de 4 núcleos, la primera tarda unos 6 minutos y la segunda, unos 12. Los resultados no dependen del número de procesos: cada partida depende solo de su semilla.
+
+\textbf{Conectar un agente propio.} Se hereda de \texttt{agente.base.BaseAgent} y se implementa \texttt{answer(observation, infos)}, que recibe el texto del turno y devuelve un comando de \texttt{infos["admissible\_commands"]}; luego \texttt{ColonyEpisode(agente, ColonyEnv("1K", seed=7)).run()}. Para comparar agentes en las mismas semillas: \texttt{python main.py colony-batch -{}-agents random -{}-seeds 0-9 -l 1K}.
+
+\textbf{Otros mundos.} Se copia \texttt{worlds/ares.yaml} y se cambian las cantidades del bloque \texttt{generate}, o se escribe un mundo a mano como \texttt{worlds/ejemplos/base\_lunar.yaml}; se usa con \texttt{-{}-world <archivo>}. El código anterior (los agentes LLM y la plataforma sobre TextWorld) está en las etiquetas \texttt{agentes-llm-final} y \texttt{textworld-final}.
+
 \end{document}
