@@ -4,7 +4,7 @@ Proyecto Computacional Guiado (UdeC, prof. guía Pedro Pinacho): memoria-simulac
 
 ## Cómo trabajar
 - Responde en **español**. Avanza poco a poco y pregunta antes de cada decisión de diseño. No reabras las decisiones de abajo; si algo no está decidido, pregúntale al usuario.
-- El trabajo del semestre va en la rama `feat/entorno-mesa` (se fusiona en `main` al final). Un commit por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
+- El trabajo del semestre va en la rama `feat/entorno-mesa` (fusionada en `main` el 13-dic). Un commit por cambio lógico y **solo cuando el usuario lo indique**. Nunca hagas push sin que lo pida.
 - **La app corre en local** (el PC del usuario, Windows, `venv` hecho con `uv`; desde el 9-dic también un portátil Linux, con `python3 -m venv`; en los dos, `requirements.txt`). **Magi es solo el servidor de modelos** (2× RTX 4090, Ollama), al que se llega por un túnel SSH que abre el usuario (pide contraseña): `scripts/tunel_magi.ps1` o `.sh` (local 11435 → Magi 11434).
 - LaTeX: en el portátil, `pdflatex` (TeX Live); en Windows, MiKTeX (`%LOCALAPPDATA%\Programs\MiKTeX\miktex\bin\x64\pdflatex.exe`, fuera del PATH de la shell de Claude). Compila con `-output-directory` a una carpeta temporal; para el informe, bibtex necesita una copia de `shared/referencias.bib` junto a la carpeta de salida.
 - **La conexión al LLM sale de un perfil** de `llm_profiles.json` (`magi` por defecto, `ollama` local); se elige con `--llm`, `LLM_PROFILE` o `llm_profile` en una config, y las claves van en `.env`. Solo APIs compatibles con OpenAI (decisión del usuario, 2-dic). No pongas URLs ni modelos fijos en las configs nuevas: usa el perfil.
@@ -22,7 +22,6 @@ Decisiones del usuario (dic-2026):
 
 Pendientes:
 - Presentación (mié 16-dic): las capturas, el gráfico de la diapo 10 y el video son del diseño anterior, y "hay un solo mundo" (diapos 11 y 12) ya no es cierto. `main.tex` está en `\storyboardtrue`: la versión final es `\storyboardfalse`.
-- Fusionar en `main` y hacer push (con la etiqueta `textworld-final`) antes del 14-dic.
 - Sin decidir: en los niveles 3 y 4 la política `projection` cuida las reservas a costa de entregar más tarde.
 
 ## Comandos
