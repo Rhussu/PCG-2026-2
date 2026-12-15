@@ -1,4 +1,4 @@
-# Mejora del contexto temporoespacial de los LLM con modelos basados en agentes
+# Mejora del contexto espaciotemporal de los LLM con modelos basados en agentes
 
 > **Proyecto Computacional Guiado (PCG)** · Universidad de Concepción
 > **Autor:** Walter Andrés Zárate Solar · **Profesor guía:** Pedro Pinacho Davidson
