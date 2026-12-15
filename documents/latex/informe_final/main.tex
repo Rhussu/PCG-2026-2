@@ -622,7 +622,27 @@ Jugar a mano o revisar una partida & \texttt{solara run colony/viz.py} \\
 \end{center}
 Cada validación deja en \texttt{test\_results/colony\_validation\_<id>/} un \texttt{validation.json} con todos los números y un \texttt{validation.md} con las tablas y si cada criterio se cumple. En un computador de 4 núcleos, la primera tarda unos 6 minutos y la segunda, unos 12. Los resultados no dependen del número de procesos: cada partida depende solo de su semilla.
 
-\textbf{Conectar un agente propio.} Se hereda de \texttt{agente.base.BaseAgent} y se implementa \texttt{answer(observation, infos)}, que recibe el texto del turno y devuelve un comando de \texttt{infos["admissible\_commands"]}; luego \texttt{ColonyEpisode(agente, ColonyEnv("1K", seed=7)).run()}. Para comparar agentes en las mismas semillas: \texttt{python main.py colony-batch -{}-agents random -{}-seeds 0-9 -l 1K}.
+\textbf{Conectar un agente propio.} Se hereda de \texttt{agente.base.BaseAgent}, que pide un nombre, un tipo y una descripción, y cuatro métodos: \texttt{answer(observation, infos)} recibe el texto del turno y devuelve un comando de \texttt{infos["admissible\_commands"]}; \texttt{reset()} se llama al empezar cada partida; \texttt{get\_metrics()} y \texttt{get\_representation()} pueden devolver un diccionario vacío. Este ejemplo, guardado en \texttt{agente/mi\_agente.py}, juega una partida desde la raíz del repositorio con \texttt{python -m agente.mi\_agente} e imprime sus horas-reserva en 0:
+\begin{verbatim}
+from agente.base import BaseAgent
+from colony.env import ColonyEnv
+from colony.episode import ColonyEpisode
+
+class MiAgente(BaseAgent):
+    def __init__(self, seed=0):
+        super().__init__("Mi agente", "mi_agente", "Elige el primer comando")
+    def answer(self, observation, infos):   # texto del turno -> un comando
+        return infos["admissible_commands"][0]
+    def reset(self): pass                   # al empezar cada partida
+    def get_metrics(self): return {}
+    def get_representation(self): return {}
+
+if __name__ == "__main__":
+    partida = ColonyEpisode(MiAgente(), ColonyEnv("1K", seed=7), max_steps=150)
+    partida.run()
+    print(partida.result()["reserve_hours_at_zero"])
+\end{verbatim}
+Para compararlo con otros agentes en las mismas semillas, se registra en \texttt{agente/\_\_init\_\_.py} (\texttt{from agente.mi\_agente import MiAgente} y \texttt{"mi\_agente": MiAgente} en el diccionario \texttt{AGENTS}) y se corre un lote pareado: \texttt{python main.py colony-batch -{}-agents random,mi\_agente -{}-seeds 0-9 -l 1K}. El lote deja una carpeta por partida y un \texttt{summary.json} con las diferencias pareadas y sus intervalos de confianza.
 
 \textbf{Otros mundos.} Se copia \texttt{worlds/ares.yaml} y se cambian las cantidades del bloque \texttt{generate}, o se escribe un mundo a mano como \texttt{worlds/ejemplos/base\_lunar.yaml}; se usa con \texttt{-{}-world <archivo>}. El código anterior (los agentes LLM y la plataforma sobre TextWorld) está en las etiquetas \texttt{agentes-llm-final} y \texttt{textworld-final}.
 
