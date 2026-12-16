@@ -1,0 +1,186 @@
+% 04_validacion.tex — Acto 4: cómo se validó el entorno (diapos 12-15)
+% Todo sale del informe final (validación con semillas 500-799 y, en el nivel 4, 800-1099). Sin agentes LLM.
+
+% ------------------------------------------------------------------ 12
+\begin{frame}{Validar el entorno: tres preguntas y un abanico de políticas}
+\storyboard{Acto 4 · Validación}{$\approx$\,45\,s}{Resultados (método)}{%
+  Un entorno puede parecer exigente y resolverse con un truco. Tres preguntas (OE5), sin LLM, un solo comando. Piso aleatorio, techo planificador y, en medio, políticas fijas que solo cambian lo que recuerdan. Semillas nuevas y límites fijados antes.}
+
+\begin{columns}[T]
+  \begin{column}{0.4\textwidth}
+    \textbf{\small Antes de comparar memorias, tres preguntas}
+    \begin{enumerate}\scriptsize
+      \item ¿La dificultad está \textbf{calibrada} entre un piso y un techo?
+      \item ¿Hay \textbf{fugas} de información o \textbf{atajos} que resuelvan sin memoria?
+      \item ¿Es \textbf{estable, reproducible y barato}?
+    \end{enumerate}
+    \vspace{0.05cm}
+    \textbf{\small Cómo se responden}
+    \begin{itemize}\scriptsize
+      \item \textbf{Sin LLM}: con políticas fijas, programadas, que juegan con los mismos comandos que un agente. Barato y repetible.
+      \item \textbf{300 semillas por nivel} que no se usaron para ajustar nada (500--799; nivel 4, 800--1099).
+      \item \textbf{Límites fijados antes de medir}. Si algo falla, se ajusta el mundo, no el límite, y se mide de nuevo con semillas nuevas.
+      \item \textbf{Puntaje normalizado}: 0 = lo que logra el azar, 1 = lo que logra el techo.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.57\textwidth}
+    \textbf{\small Las políticas, de menos a más información}\par
+    \vspace{0.05cm}
+    {\scriptsize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.05cm}>{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Política} & \textbf{Qué sabe} \\
+    \midrule
+    \textbf{Aleatorio} (piso) & Nada: elige un comando al azar \\
+    Quieto & Nada: espera siempre \\
+    Sin memoria & Solo lo que ve ahora \\
+    Recorrido fijo & El mapa que descubrió, sin tiempos: recorre siempre el mismo ciclo \\
+    \rowcolor{udecblue!6} Último visto & Lo último que vio de cada cosa y cuándo \\
+    \rowcolor{udecblue!6} Proyección & La memoria-simulación \\
+    \rowcolor{udecblue!6} Info.\ completa & El estado verdadero, ahora \\
+    \textbf{Planificador} (techo) & Todo, incluso el futuro. En el nivel 4 no conoce las tormentas: se entera al verlas y replanifica \\
+    \bottomrule
+    \end{tabularx}
+    }
+    \vspace{0.1cm}
+    \begin{block}{El experimento dentro de la validación}
+      \scriptsize Las tres del medio (sombreadas) usan el \textbf{mismo planificador de visitas}; lo único que cambia es \textbf{lo que recuerdan}. Si el entorno exige memoria, deberían ordenarse por eso.
+    \end{block}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 13
+\begin{frame}{Los criterios: fijados antes de medir, 188 de 188}
+\storyboard{Acto 4 · Validación}{$\approx$\,35\,s}{Resultados (método y resultado global)}{%
+  Cada pregunta, sus pruebas y su límite, con el porqué de cada límite. Las propiedades que deben cumplirse siempre no toleran ninguna falla. Se cumplen todos.}
+
+{\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{2.35cm}>{\raggedright\arraybackslash}X r}
+\toprule
+\textbf{Bloque} & \textbf{Criterio} & \textbf{Límite} & \textbf{Por qué ese límite} & \textbf{Cumplen} \\
+\midrule
+\multicolumn{5}{l}{\textit{1. ¿Dificultad calibrada?}} \\
+Dificultad & El techo resuelve; nadie lo supera; el azar no salva partidas y casi nunca entrega & 100\,\% (con tormentas, $\geq$ 80\,\%); 0; 0\,\% y $\leq$ 5\,\% & Si una regla simple superara al techo, la escala de 0 a 1 perdería sentido & 20/20 \\
+Tamaño & Lo mismo con 6, 9, 15 y 20 sectores & rechazo $<$ 50\,\% & Si se descartara más de la mitad, los mundos serían una muestra sesgada & 48/48 \\
+\midrule
+\multicolumn{5}{l}{\textit{2. ¿Fugas o atajos?}} \\
+Fugas & Cambiar lo oculto no cambia lo que ve el agente; el texto no nombra lo desconocido & 0 fallas & Una sola fuga deja saber algo que no se vio & 24/24 \\
+Atajos & Acampar en el mejor sector; repetir el plan de otra semilla & puntaje $\leq$ 0,30 & Un truco sin memoria no debe recorrer ni un tercio de la escala & 12/12 \\
+Diversidad & Mundos distintos en 1.000 semillas & $\geq$ 99\,\% & Si los mundos se repiten, se memorizan & 6/6 \\
+\midrule
+\multicolumn{5}{l}{\textit{3. ¿Estable, reproducible y barato?}} \\
+Determinismo & Misma semilla, misma partida & 0 diferencias & Debe cumplirse siempre & 6/6 \\
+Reglas & Todo comando válido se acepta; ningún texto rompe el entorno & 0 fallas & Debe cumplirse siempre & 36/36 \\
+Costo & Un paso; generar un mundo & $<$ 5~ms; $<$ 2 a 5~s & Un turno de LLM tarda $\approx$ 1~s: el entorno debe pesar $<$ 1\,\% & 36/36 \\
+\midrule
+\multicolumn{4}{l}{\textbf{Total} (cada criterio, por nivel y, en tamaño y costo, por tamaño del mapa)} & \textbf{188/188} \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}
+
+% ------------------------------------------------------------------ 14
+\begin{frame}{Dificultad calibrada: las políticas se ordenan por lo que recuerdan}
+\storyboard{Acto 4 · Validación}{$\approx$\,45\,s}{Resultados y análisis}{%
+  El azar no salva ninguna partida; el techo resuelve todas sin tormentas y 90 \% con ellas. Recordar lo último visto rinde igual que no recordar en la entrega. Solo la proyección se acerca al techo. Matiz: mirar más de una medida.}
+
+\pgfplotsset{
+  barras/.style={xbar, width=\linewidth, height=4.1cm, bar width=6pt, xmin=0,
+    symbolic y coords={Techo,Info.\ completa,Proyección,Último visto,Recorrido fijo,Sin memoria,Aleatorio},
+    ytick=data, y dir=reverse, tick label style={font=\tiny}, label style={font=\scriptsize},
+    nodes near coords, nodes near coords align={horizontal}, every node near coord/.append style={font=\tiny},
+    /pgf/number format/use comma, axis x line*=bottom, axis y line*=left, enlarge y limits=0.1}}
+
+\begin{columns}[T]
+  \begin{column}{0.48\textwidth}
+    \centering
+    {\scriptsize\textbf{1K: partidas sin ninguna reserva en 0} (más es mejor)\par}
+    \begin{tikzpicture}
+    \begin{axis}[barras, xmax=118, xlabel={\% de las 300 partidas}, xtick={0,25,50,75,100}]
+      \addplot[fill=udecblue!60, draw=udecblue] coordinates {
+        (100,Techo) (99,Info.\ completa) (86,Proyección) (24,Último visto) (41,Recorrido fijo) (0,Sin memoria) (0,Aleatorio)};
+    \end{axis}
+    \end{tikzpicture}
+  \end{column}
+  \begin{column}{0.48\textwidth}
+    \centering
+    {\scriptsize\textbf{1I: horas hasta entregar} (menos es mejor; plazo 56~h)\par}
+    \begin{tikzpicture}
+    \begin{axis}[barras, xmax=66, xlabel={horas (media de 300 partidas)}, xtick={0,14,28,42,56}]
+      \addplot[fill=udecgold!70, draw=udecgold!80!black] coordinates {
+        (12.2,Techo) (15.7,Info.\ completa) (17.7,Proyección) (40.0,Último visto) (40.3,Recorrido fijo) (40.6,Sin memoria) (55.9,Aleatorio)};
+    \end{axis}
+    \end{tikzpicture}
+  \end{column}
+\end{columns}
+
+\vspace{0.1cm}
+\begin{columns}[T]
+  \begin{column}{0.48\textwidth}
+    \begin{itemize}\scriptsize
+      \item \textbf{Piso y techo bien separados} en los seis niveles: el azar no salva ninguna partida; del 1K al 3, el techo las resuelve todas y nadie lo supera en ninguna semilla.
+      \item \textbf{Nivel 4}: las tormentas sorprenden también al techo; resuelve el 90\,\% (sobre el 80\,\% exigido) y sigue primero en promedio.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.48\textwidth}
+    \begin{itemize}\scriptsize
+      \item \textbf{Recordar no basta}: lo último visto entrega igual que no recordar (40~h): el robot ya no está donde se lo vio. Proyectar: 17,7~h.
+      \item Proyección $\to$ info.\ completa es \textbf{memoria}; info.\ completa $\to$ techo es \textbf{planificación}.
+      \item Medido en horas, un recorrido fijo queda cerca del techo en reservas: conviene informar \textbf{más de una medida}.
+    \end{itemize}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 15
+\begin{frame}{Sin fugas ni atajos, y la validación cambió el entorno}
+\storyboard{Acto 4 · Validación}{$\approx$\,40\,s}{Resultados y aprendizajes}{%
+  Cero fugas en miles de casos, atajos bajo el límite, partidas exactamente repetibles y un costo despreciable frente a un LLM. Y la historia: la primera versión parecía exigente y se resolvía esperando en la pista de aterrizaje.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    {\scriptsize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xr}
+    \toprule
+    \textbf{Prueba} (1.800 partidas, seis niveles) & \textbf{Resultado} \\
+    \midrule
+    Cambiar al azar todo lo oculto no altera lo que recibe el agente (7.157 casos) & \textbf{0 fallas} \\
+    El texto no nombra lugares desconocidos (66.252 textos) & \textbf{0 fallas} \\
+    Atajo: acampar en el mejor sector, elegido después de jugar & puntaje 0,24--0,27 \\
+    Atajo: repetir el plan del techo de otra semilla & puntaje $-$0,09 a 0,00 \\
+    Diversidad: mundos distintos en 1.000 semillas & 1.000 de 1.000 \\
+    \bottomrule
+    \end{tabularx}
+    }
+    \vspace{0.1cm}
+    \begin{itemize}\scriptsize
+      \item \textbf{Reproducible}: misma semilla, misma partida; dos máquinas dieron los 188 valores idénticos.
+      \item \textbf{Robusto}: 41.124 comandos válidos aceptados; 345.656 textos inválidos sin romper nada; el intérprete nunca cambió una acción por otra.
+      \item \textbf{Barato}: un paso $<$ 1~ms; un mundo de 20 sectores se genera en $\leq$ 0,6~s. El tiempo de un experimento lo pondrá el LLM.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{alertblock}{La primera versión parecía exigente\dots}
+      \scriptsize
+      \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.1cm}}
+      \textbf{Problema medido} & \textbf{Corrección} \\
+      \midrule
+      Esperar en la pista de aterrizaje, sin memoria, entregaba el 100\,\% en 13,3~h (proyectar: 12,9~h) & Rutinas que nunca comparten un sector \\
+      \addlinespace[2pt]
+      Un solo mapa: conocer el recorrido de antes bajaba las horas en 0 de 9,3 a 3,0 & Un mapa distinto por semilla \\
+      \addlinespace[2pt]
+      Quedarse junto a la reserva más rápida evitaba el 43\,\% de las horas en 0 & Consumos más parejos \\
+      \addlinespace[2pt]
+      El intérprete cambiaba ``recargar la antena'' por ``recargar el hábitat'' & Intérprete estricto \\
+      \end{tabularx}
+    \end{alertblock}
+    {\scriptsize Todo se corrigió antes de la corrida final, y se volvió a medir con semillas nuevas.\par}
+  \end{column}
+\end{columns}
+\end{frame}
+

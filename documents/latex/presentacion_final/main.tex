@@ -9,6 +9,7 @@
 % --- Tablas, cajas y gráficos ---
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
+\usepackage{colortbl}
 \usepackage{tabularx}
 \usepackage{tcolorbox}
 \usepackage{tikz}
@@ -66,11 +67,7 @@
 % Con \storyboardfalse queda la presentación final, sin franjas ni diapos de la reunión.
 % ==============================================================================
 \newif\ifstoryboard
-\storyboardtrue
-
-% Variante B de los resultados (hallazgo de los pilotos con LLM). Se decide con el profe.
-\newif\ifvarianteB
-\varianteBtrue
+\storyboardfalse
 
 % \storyboard{acto}{tiempo}{criterio de la rúbrica}{mensaje clave}
 \newcommand{\storyboard}[4]{%
@@ -92,15 +89,11 @@
       text=gray!40!black] {#2};
   \end{tikzpicture}}
 
-% \varianteB{contenido}: caja de la variante B de los resultados
-\newcommand{\varianteB}[1]{%
-  \ifvarianteB
-    \begin{tcolorbox}[colback=orange!6!white,colframe=orange!80!black,boxrule=0.5pt,arc=1.5pt,
-        left=4pt,right=4pt,top=2pt,bottom=2pt,boxsep=1pt,fontupper=\footnotesize]
-      \ifstoryboard{\scriptsize\textbf{\color{orange!80!black}Variante B: a decidir con el profe}\par}\fi
-      #1
-    \end{tcolorbox}%
-  \fi}
+% \puente{texto}: al pie de la diapo, la frase que lleva a la siguiente
+\newcommand{\puente}[1]{%
+  \par\vfill
+  {\raggedleft\scriptsize\itshape\color{udecgold!75!black}$\rightarrow$\ #1\par}%
+  \vspace{-0.1cm}}
 
 % ==============================================================================
 % METADATOS
@@ -133,10 +126,10 @@
     \titlepage
 \end{frame}
 
-\input{sections/01_problema.tex}     % 2-4
-\input{sections/02_solucion.tex}     % 5-9
-\input{sections/03_resultados.tex}   % 10-11
-\input{sections/04_cierre.tex}       % 12-13
-
+\input{sections/01_problema.tex}     % 2-4   problema y estado del arte
+\input{sections/02_idea.tex}         % 5-9   la idea, el mundo, por qué, del plan al proyecto
+\input{sections/03_herramienta.tex}  % 10-11 objetivos y la herramienta
+\input{sections/04_validacion.tex}   % 12-15 cómo se validó
+\input{sections/05_cierre.tex}       % 16-18 conclusión y memoria de título
 
 \end{document}

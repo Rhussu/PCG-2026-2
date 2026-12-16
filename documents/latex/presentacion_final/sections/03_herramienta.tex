@@ -1,0 +1,92 @@
+% 03_herramienta.tex — Acto 3: objetivos y la herramienta (diapos 10-11). Ahora la herramienta, no el mundo.
+
+% ------------------------------------------------------------------ 10
+\begin{frame}{Objetivos}
+\storyboard{Acto 3 · La herramienta}{$\approx$\,25\,s}{Claridad del problema (objetivos)}{%
+  El producto es la herramienta y su validación, no el desempeño de un agente. Cada objetivo con su indicador, medido. OE5 se agregó al final: un entorno sin validar puede medir sus propios defectos.}
+
+\begin{block}{Objetivo general}
+  \footnotesize Desarrollar una \textbf{herramienta para construir entornos de texto dinámicos y parcialmente observables}, y \textbf{memorias-simulación hechas con las mismas piezas}, y demostrar con criterios fijados antes de medir que el primer entorno sirve como banco de pruebas de memorias.
+\end{block}
+
+\vspace{-0.05cm}
+{\scriptsize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{1.9cm}}
+\toprule
+\textbf{Objetivo específico} & \textbf{Indicador y meta} & \textbf{Resultado} \\
+\midrule
+\textbf{OE1.} Piezas del mundo y mundos desde un archivo & 5 piezas con avance puro (probado por tests); mundos de 3 a 20 sectores & \textbf{Cumplido} \\
+\textbf{OE2.} Colonia Ares: niveles, percepción parcial, texto, registro de la verdad & 6 niveles jugables; 0 fugas de información & \textbf{Cumplido} \\
+\textbf{OE3.} Memoria-simulación de demostración & Error $<$ 1 punto al estimar las reservas fuera de la vista & \textbf{0,07 pp} \\
+\textbf{OE4.} Techo con información completa & Resuelve 100\,\% sin tormentas y $\geq$ 80\,\% con ellas & \textbf{100\,\% y 90\,\%} \\
+\textbf{OE5.} Validar el entorno (se agregó al final) & Todos los criterios, con semillas no usadas para ajustar & \textbf{188 de 188} \\
+\bottomrule
+\end{tabularx}
+}
+
+\vspace{0.1cm}
+{\scriptsize\itshape Fuera del alcance: evaluar si un agente LLM juega bien o si una memoria supera a otra con un LLM. Eso es la memoria de título.\par}
+\puente{cómo está hecha la herramienta}
+\end{frame}
+
+% ------------------------------------------------------------------ 11
+\begin{frame}{Cómo está hecha la herramienta}
+\storyboard{Acto 3 · La herramienta}{$\approx$\,35\,s}{Defensa de decisiones (prácticas)}{%
+  La memoria es parte del agente, no del entorno. Las cinco cosas que cambiaban en el mundo son cinco piezas; avanzar es una función pura, así la misma pieza sirve al mundo y a la memoria. Tres módulos, Mesa, 153 tests.}
+
+\begin{center}
+\resizebox{0.97\textwidth}{!}{%
+\begin{tikzpicture}[
+    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=1.95cm, minimum height=1.3cm,
+                 align=center, font=\scriptsize, inner sep=3pt},
+    clave/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=2.3cm},
+    flecha/.style={-{Stealth[length=2mm]}, thick, udecblue},
+    etiq/.style={font=\tiny, align=center, inner sep=1pt},
+    grupo/.style={draw=gray!60, dashed, rounded corners=4pt, inner sep=5pt}]
+  \node[caja] (cfg) at (0,0) {\textbf{Archivo}\\ cantidades y niveles};
+  \node[caja] (gen) at (2.65,0) {\textbf{Generador}\\ semilla $\to$\\ mundo viable};
+  \node[caja] (mundo) at (5.3,0) {\textbf{Mundo verdadero}\\ (Mesa)};
+  \node[caja, text width=2.15cm] (ag) at (9.3,0) {\textbf{Agente}\\ lee texto y\\ elige comandos};
+  \node[clave] (mem) at (13.3,0) {\textbf{Memoria-simulación}\\ reglas + lo que vio el agente};
+  \draw[flecha] (cfg) -- (gen);
+  \draw[flecha] (gen) -- (mundo);
+  \draw[flecha] ([yshift=6pt]mundo.east) -- node[etiq, above] {lo que ve} ([yshift=6pt]ag.west);
+  \draw[flecha] ([yshift=-6pt]ag.west) -- node[etiq, below] {comandos} ([yshift=-6pt]mundo.east);
+  \draw[flecha] ([yshift=6pt]ag.east) -- node[etiq, above] {lo que vio} ([yshift=6pt]mem.west);
+  \draw[flecha] ([yshift=-6pt]mem.west) -- node[etiq, below] {presente\\ estimado} ([yshift=-6pt]ag.east);
+  \node[grupo, fit=(cfg)(gen)(mundo), label={[font=\scriptsize\itshape, text=gray!40!black]above:entorno}] {};
+  \node[grupo, fit=(ag)(mem), label={[font=\scriptsize\itshape, text=gray!40!black]above:agente}] {};
+\end{tikzpicture}}
+\end{center}
+
+\vspace{-0.15cm}
+\begin{columns}[T]
+  \begin{column}{0.55\textwidth}
+    \textbf{\small Cinco piezas, una por cada cosa que cambia}\par
+    \vspace{0.05cm}
+    {\scriptsize
+    \begin{tabularx}{\linewidth}{>{\bfseries}l>{\raggedright\arraybackslash}X}
+    \toprule
+    Consumo & Una cantidad que baja a su ritmo: las reservas (y el temporizador: una recarga que termina) \\
+    Ciclo & Una rutina que se repite: los robots \\
+    Día y noche & Cambia el consumo y detiene a algunos robots \\
+    Tormenta & Aparece al azar y cierra caminos \\
+    Espacio & Sectores y pasillos que cuestan horas \\
+    \bottomrule
+    \end{tabularx}
+    }
+    \vspace{0.05cm}
+    {\scriptsize \textbf{Avanzar es una función pura}: $a+b$ horas da lo mismo que $a$ y después $b$. Así la misma pieza sirve para el \textbf{mundo} (hora a hora) y para la \textbf{memoria} (salta desde lo último visto hasta ahora). La tormenta no se puede proyectar: la memoria solo acota hasta cuándo puede seguir ahí.\par}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+    \begin{itemize}\scriptsize
+      \item \textbf{Python sobre Mesa~3}, la biblioteca de ABM más usada en Python; mundos y niveles en YAML.
+      \item Tres módulos: \texttt{colony} (el entorno), \texttt{sim} (la memoria-simulación y su control) y \texttt{agente} (la clase base y un agente aleatorio).
+      \item El \textbf{generador} arma con cada semilla un mundo de 3 a 20 sectores y lo acepta solo si es \textbf{viable} (un planificador que lo sabe todo lo resuelve). Misma semilla, mismo mundo.
+      \item La memoria \textbf{es parte del agente} y \textbf{nunca lee el mundo verdadero}: solo lo que el robot percibió.
+      \item \textbf{153 tests} automáticos.
+    \end{itemize}
+  \end{column}
+\end{columns}
+\puente{¿cómo sabemos que este entorno mide memoria, y no sus defectos?}
+\end{frame}

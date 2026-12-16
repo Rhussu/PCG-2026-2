@@ -21,7 +21,7 @@ Decisiones del usuario (dic-2026):
 
 Pendientes:
 - Diseñar el paquete con el usuario, idealmente después del 16-dic: nombre, API pública y estructura. Hoy falta `pyproject.toml`, `worlds/` está fuera del código, `colony`, `sim` y `agente` son nombres genéricos con imports cruzados y `viz.py` toca `sys.path`.
-- Presentación (mié 16-dic): las capturas, el gráfico de la diapo 10 y el video son del diseño anterior, y "hay un solo mundo" (diapos 11 y 12) ya no es cierto. `main.tex` está en `\storyboardtrue`: la versión final es `\storyboardfalse`.
+- Presentación (mié 16-dic): reordenada el 16-dic (18 diapos, `\storyboardfalse`): problema y estado del arte sin nombrar el trabajo, la idea, el mundo, por qué ABM y juego, del plan al proyecto, objetivos, la herramienta y la validación. Sigue pendiente el video (`video/demo_envivo.webm`, del diseño anterior; va tras la diapo 7).
 - Sin decidir: en los niveles 3 y 4 la política `projection` cuida las reservas a costa de entregar más tarde.
 
 ## Comandos

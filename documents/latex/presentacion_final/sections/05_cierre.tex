@@ -1,0 +1,80 @@
+% 05_cierre.tex — Acto 5: conclusión y hacia la memoria de título (diapos 16-18)
+
+% ------------------------------------------------------------------ 16
+\begin{frame}{Aprendizajes y conclusión}
+\storyboard{Acto 5 · Cierre}{$\approx$\,35\,s}{Resultados y aprendizajes (conexión con el problema) + limitaciones}{%
+  Cuatro aprendizajes del camino, una conclusión que responde a la pregunta del inicio y las limitaciones dichas de frente.}
+
+\begin{columns}[T]
+  \begin{column}{0.5\textwidth}
+    \textbf{\small Aprendizajes}
+    \begin{enumerate}\scriptsize
+      \item \textbf{Un entorno puede parecer exigente y resolverse sin memoria.} El atajo de la pista pasó inadvertido hasta que se lo buscó con un programa. Validar con políticas fijas, antes de gastar GPU, fue la decisión más rentable del semestre.
+      \item \textbf{Que un entorno sea conocido no garantiza que sirva para la pregunta.} TextWorld es bueno, pero en él no hay nada que proyectar.
+      \item \textbf{Ganar o perder esconde las diferencias.} Las horas dan una escala continua, y aun así conviene mirar más de una medida.
+      \item \textbf{Hay que confirmar con datos nuevos.} Semillas que no se usaron para ajustar mostraron dos defectos del planificador.
+    \end{enumerate}
+  \end{column}
+  \begin{column}{0.47\textwidth}
+    \begin{block}{Conclusión}
+      \footnotesize Para medir una memoria que proyecta hace falta \textbf{un mundo que cambie cuando no se lo mira}. Colonia Ares lo ofrece: separa el azar de planificar bien, sin fugas ni atajos, y se repite exactamente a un costo despreciable. Y lo que aporta un LLM no es \textbf{calcular la decisión} (eso lo hace un algoritmo), sino \textbf{interpretar lo que ve y ajustar lo que cree}: el entorno tiene que exigir eso.
+    \end{block}
+    \vspace{0.05cm}
+    \begin{alertblock}{Limitaciones}
+      \scriptsize
+      \begin{itemize}
+        \item Todavía \textbf{no se evalúan agentes LLM}.
+        \item Las reglas de la memoria de demostración \textbf{vienen dadas} (por eso yerra solo 0,07 pp).
+        \item La sensibilidad a la memoria es un indicio, \textbf{no un criterio validado}.
+        \item Techo aproximado; pocos imprevistos y una sola temática.
+      \end{itemize}
+    \end{alertblock}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 17
+\begin{frame}{Hacia la memoria de título}
+\storyboard{Acto 5 · Cierre}{$\approx$\,25\,s}{Proyección y trabajo futuro (TRL3+)}{%
+  Hoy: entre TRL 2 y 3; las funciones críticas del entorno están probadas, falta la de la memoria (que un LLM, con ella, decida mejor). Meta: TRL 3 en la memoria de título. Cada paso responde a una limitación de la diapo anterior.}
+
+\begin{center}
+\begin{tikzpicture}[
+    trl/.style={draw, rounded corners=3pt, text width=3.75cm, minimum height=1.25cm, align=center,
+                font=\scriptsize, inner sep=3pt},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, udecblue},
+    node distance=0.55cm]
+  \node[trl, draw=gray!70, fill=gray!8] (t2) {\textbf{TRL 2 · al empezar}\\ Concepto: una memoria que simula lo que el agente no ve};
+  \node[trl, draw=udecblue, fill=udecgold!20, line width=0.9pt, right=of t2] (t3) {\textbf{Entre TRL 2 y 3 · hoy}\\ Entorno implementado y validado (188/188); la memoria de demostración proyecta bien};
+  \node[trl, draw=teal!70!black, fill=teal!8, right=of t3] (t4) {\textbf{TRL 3 · memoria de título}\\ Prueba de concepto completa: agentes LLM que usan la memoria, medidos en el entorno};
+  \draw[flecha] (t2) -- (t3);
+  \draw[flecha] (t3) -- (t4);
+\end{tikzpicture}
+\end{center}
+
+\vspace{0.05cm}
+{\scriptsize\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Hoy (limitación)} & \textbf{Paso hacia la memoria de título} \\
+\midrule
+No se evalúan agentes LLM & \textbf{Comparar memorias} de cada nivel (textual, recuperación, simbólica, simulación) con el mismo LLM y el mismo \emph{prompt}, salvo el bloque de la memoria. Hipótesis medible: la simulación baja las dos métricas, con un intervalo que no cruce el cero \\
+La sensibilidad a la memoria no es criterio & \textbf{Validar la sensibilidad} del entorno con esos agentes, ahora sí como criterio \\
+Las reglas de la memoria vienen dadas & \textbf{Quitar las reglas dadas}: que el agente las escriba a partir de lo que observa \\
+Pocos imprevistos & \textbf{Subir la dificultad} con el generador y buscar dónde falla cada memoria \\
+Repositorio, todavía no paquete & \textbf{Publicar el paquete} de Python: nombre y API pública para que otros conecten su agente \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}
+
+% ------------------------------------------------------------------ 18
+\begin{frame}[plain,c]
+\begin{center}
+    {\LARGE \textbf{\color{udecblue} ¡Muchas gracias!}}\\[0.8cm]
+    {\large \textbf{Preguntas}}\\[0.5cm]
+    \small Walter Andrés Zárate Solar\\[0.3cm]
+    \scriptsize \texttt{github.com/RHussu/PCG-2026-2}\\[0.3cm]
+    \small Universidad de Concepción -- 2026
+\end{center}
+\end{frame}

@@ -1,9 +1,9 @@
-% 01_problema.tex — Acto 1: el problema (diapos 2-4)
+% 01_problema.tex — Acto 1: el problema y el estado del arte (diapos 2-4). Todavía no se nombra el trabajo.
 
 % ------------------------------------------------------------------ 2
 \begin{frame}{El problema: recordar un mundo que no se detiene}
-\storyboard{Acto 1 · El problema}{$\approx$\,50\,s}{Claridad del problema}{%
-  Problema general, sin el entorno todavía: un agente que no ve todo, en un mundo que sigue cambiando, recuerda fotos que se ponen viejas.}
+\storyboard{Acto 1 · El problema}{$\approx$\,35\,s}{Claridad del problema}{%
+  Problema general, sin el trabajo todavía: un agente que no ve todo, en un mundo que sigue cambiando, recuerda fotos que se ponen viejas.}
 
 \begin{columns}[T]
   \begin{column}{0.52\textwidth}
@@ -11,13 +11,14 @@
       \item Los agentes basados en \textbf{LLM} (modelos de lenguaje, como el de ChatGPT) ya operan durante horas: robots, plantas, logística, mantenimiento.
       \item Solo ven una parte del mundo a la vez, y \textbf{el mundo sigue cambiando mientras no miran}.
       \item Lo que recuerdan es \textbf{lo último que vieron}: una foto. Con el tiempo, la foto deja de ser verdad.
+      \item Decidir con esa foto lleva a \textbf{llegar tarde}, ir a donde no hace falta o buscar a alguien donde ya no está.
     \end{itemize}
     \begin{alertblock}{La pregunta}
       \small ¿Cómo sabe un agente cómo está \textbf{ahora} lo que vio hace horas?
     \end{alertblock}
   \end{column}
   \begin{column}{0.45\textwidth}
-    \vspace{0.2cm}
+    \vspace{0.3cm}
     \begin{tikzpicture}[
         foto/.style={draw=gray!60, fill=gray!8, rounded corners=2pt, text width=2.3cm, align=center,
                      font=\scriptsize, minimum height=1.2cm},
@@ -29,77 +30,100 @@
       \draw[dashed, udecblue] (4.3,0.45) -- (4.3,-0.1) node[below, font=\scriptsize] {decide};
       \node[font=\scriptsize\itshape, text=orange!80!black] at (2.75,-0.75) {mientras tanto, nadie miró};
     \end{tikzpicture}
+    \vspace{0.35cm}
+
+    {\footnotesize Su memoria dice 79\,\%. El estanque siguió bajando: si decide con la foto, llega cuando ya es tarde.\par}
   \end{column}
 \end{columns}
+\puente{¿Cómo recuerdan hoy los agentes LLM?}
 \end{frame}
 
 % ------------------------------------------------------------------ 3
-\begin{frame}{Cómo representan el estado los agentes LLM: 4 niveles}
-\storyboard{Acto 1 · El problema}{$\approx$\,50\,s}{Claridad del problema (relevancia) y estado del arte}{%
-  La revisión ordena las memorias en 4 niveles; la propuesta está en el 4 (simular), y casi no hay entornos para probarlo.}
+\begin{frame}{Estado del arte: cómo recuerdan hoy los agentes LLM}
+\storyboard{Acto 1 · Estado del arte}{$\approx$\,40\,s}{Claridad del problema (relevancia) y estado del arte}{%
+  Lo más usado alivia el tamaño, no el tiempo. La revisión ordena las memorias en 4 niveles: los niveles 1 a 3 actualizan solo cuando el agente vuelve a mirar. Pedirle al LLM que lo imagine tampoco funciona.}
 
-\vspace{-0.1cm}
-{\scriptsize
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X}
-\toprule
-\textbf{Nivel} & \textbf{Cómo guarda el mundo} & \textbf{Su límite} \\
-\midrule
-\textbf{1. Memoria textual} & Resúmenes y turnos pasados en lenguaje natural & Se llena y no sabe qué dejó de ser verdad \\
-\addlinespace[2pt]
-\textbf{2. Estado estructurado} & Tablas y variables (``estanque: 79\,\%'') & Guarda valores, no cómo cambian \\
-\addlinespace[2pt]
-\textbf{3. Modelos simbólicos} & Grafos y planificación formal & Rígidos; el hecho queda fijo hasta volver a mirar \\
-\addlinespace[2pt]
-\textbf{4. Simulaciones ejecutables} & Un modelo del mundo que \textbf{corre} y mantiene el estado & Depende de qué tan fiel sea el simulador \\
-\bottomrule
-\end{tabularx}
-}
-
-\vspace{0.25cm}
 \begin{columns}[T]
-  \begin{column}{0.55\textwidth}
-    \begin{block}{Dónde se ubica este trabajo}
-      \small En el \textbf{nivel 4}: una memoria que simula lo que el agente no está mirando, en vez de guardar la foto.
-    \end{block}
+  \begin{column}{0.44\textwidth}
+    \textbf{\small Lo más usado}
+    \begin{itemize}\scriptsize
+      \item \textbf{Todo en el contexto}: la ventana es finita, y lo que queda al medio se aprovecha peor \textit{(Liu et al., 2024)}.
+      \item \textbf{Recuperar trozos} del historial (RAG) o \textbf{administrar la memoria por niveles} (MemGPT).
+    \end{itemize}
+    \vspace{-0.05cm}
+    {\scriptsize Alivian el \textbf{tamaño}, no el \textbf{tiempo}: lo recuperado sigue siendo una observación antigua.\par}
+    \vspace{0.15cm}
+    \textbf{\small ¿Y si el LLM calcula cómo está ahora?}
+    \begin{itemize}\scriptsize
+      \item Se desorienta: en \textit{MazeEval} la mayoría de los modelos falla al crecer el laberinto y cae en bucles.
+      \item En \textit{SpaMEM}, el seguimiento espacial se degrada cuando no hay un registro externo.
+    \end{itemize}
   \end{column}
-  \begin{column}{0.42\textwidth}
-    \begin{exampleblock}{El hueco}
-      \footnotesize Los entornos de prueba habituales (TextWorld, ALFWorld) son \textbf{estáticos}: solo cambia aquello con lo que el agente interactúa. Lo que no mira sigue igual, así que no hay nada que proyectar.
+  \begin{column}{0.53\textwidth}
+    \textbf{\small Cuatro niveles de memoria} {\scriptsize(revisión sistemática de 102 estudios)}\par
+    \vspace{0.05cm}
+    {\scriptsize
+    \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.35cm}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}X}
+    \toprule
+    \textbf{Nivel} & \textbf{Guarda} & \textbf{Su límite} \\
+    \midrule
+    \textbf{1. Memoria textual} & Resúmenes, turnos pasados & Se llena y no sabe qué dejó de ser verdad \\
+    \textbf{2. Estado estructurado} & ``estanque: 79\,\%'' & Guarda valores, no cómo cambian \\
+    \textbf{3. Modelos simbólicos} & Grafos, planes (AriGraph, GATA, LLM-DP) & El hecho queda fijo hasta volver a mirar \\
+    \textbf{4. Simulaciones ejecutables} & Un modelo que \textbf{corre} & Depende de qué tan fiel sea \\
+    \bottomrule
+    \end{tabularx}
+    }
+    \vspace{0.12cm}
+    \begin{exampleblock}{Lo que falta}
+      \footnotesize Del nivel 1 al 3, lo guardado se actualiza \textbf{solo cuando el agente vuelve a mirar}. El nivel 4 casi no se ha explorado: una memoria que \textbf{avance por sí sola} lo que no se está mirando.
     \end{exampleblock}
   \end{column}
 \end{columns}
-
-\vspace{0.05cm}
-{\tiny\itshape Taxonomía construida a partir de la revisión sistemática de 102 estudios provista por el profesor guía.\par}
+\puente{y para probar una memoria así, ¿dónde se mide?}
 \end{frame}
 
 % ------------------------------------------------------------------ 4
-\begin{frame}{Un mundo vivo: cómo lo represento}
-\storyboard{Acto 1 · El problema}{$\approx$\,45\,s}{Claridad del problema}{%
-  Un ABM simula el mundo como entidades con estado y reglas que avanzan con el reloj: cambia aunque nadie mire. Las piezas son timers, ciclos, consumo, eventos y espacio. Aquí entra Marte como ejemplo.}
+\begin{frame}{Estado del arte: dónde se prueban los agentes}
+\storyboard{Acto 1 · Estado del arte}{$\approx$\,30\,s}{Estado del arte (el hueco)}{%
+  Cuatro condiciones para medir una memoria que proyecta, cada una con su porqué. Ningún entorno estándar las cumple: TextWorld y ALFWorld son estáticos; Generative Agents no tiene tarea medible. Aún sin nombrar Colonia Ares.}
 
 \begin{columns}[T]
-  \begin{column}{0.53\textwidth}
-    {\footnotesize Un \textbf{ABM} (modelo basado en agentes) simula un sistema como un conjunto de \textbf{entidades}, cada una con su \textbf{estado} y sus \textbf{reglas}. El reloj avanza, cada entidad aplica sus reglas y el mundo cambia \textbf{aunque nadie lo mire}.\par}
-    \vspace{0.05cm}
-    {\scriptsize\itshape Ej.: el estanque del invernadero tiene un nivel (80\,\%) y una regla (pierde 1,5\,\% por hora; de noche, menos).\par}
-    \vspace{0.05cm}
-    {\footnotesize Las piezas con que se arma:\par}
-    \begin{itemize}\footnotesize
-      \item \textbf{Timers}: algo termina en $N$ horas (una recarga).
-      \item \textbf{Ciclos}: rutinas de robots, día y noche.
-      \item \textbf{Consumo}: reservas que bajan a su propio ritmo.
-      \item \textbf{Eventos}: tormentas que recorren el mapa y cierran caminos.
-      \item \textbf{Espacio}: salas y pasillos que cuesta tiempo recorrer.
+  \begin{column}{0.45\textwidth}
+    \textbf{\small Lo que exige medir una memoria que proyecta}
+    \begin{enumerate}\scriptsize
+      \item \textbf{Que el mundo cambie solo}, aunque el agente no mire. Si no, no hay nada que proyectar.
+      \item \textbf{Observación parcial}. Si el agente lo ve todo, no necesita memoria.
+      \item \textbf{Un mundo nuevo por semilla}. Si se repite, se memoriza.
+      \item \textbf{Una tarea con resultado medible}, y la verdad registrada para comparar con lo que el agente creía.
+    \end{enumerate}
+  \end{column}
+  \begin{column}{0.52\textwidth}
+    {\scriptsize
+    \setlength{\tabcolsep}{3.5pt}
+    \begin{tabular}{lcccc}
+    \toprule
+     & \textbf{1. Cambia} & \textbf{2. Obs.} & \textbf{3. Mundo} & \textbf{4. Tarea} \\
+     & \textbf{solo} & \textbf{parcial} & \textbf{por semilla} & \textbf{medible} \\
+    \midrule
+    TextWorld & no & sí & sí & sí \\
+    ALFWorld & no & sí & no & sí \\
+    Generative Agents & sí & sí & no & no \\
+    \midrule
+    \textit{Lo que haría falta} & \textbf{sí} & \textbf{sí} & \textbf{sí} & \textbf{sí} \\
+    \bottomrule
+    \end{tabular}
+    }
+    \vspace{0.2cm}
+    \begin{itemize}\scriptsize
+      \item \textbf{TextWorld y ALFWorld} son estáticos: solo cambia aquello que el agente toca. Un mapa basta.
+      \item \textbf{Generative Agents} vive en un pueblo que cambia solo, pero es para estudiar comportamiento creíble: no hay tarea ni verdad con que comparar.
     \end{itemize}
   \end{column}
-  \begin{column}{0.44\textwidth}
-    \begin{exampleblock}{El ejemplo: una colonia en Marte}
-      \scriptsize Un robot recorre la colonia y solo ve el lugar donde está. Mientras, las reservas bajan, otros robots siguen sus rutinas, cae la noche y pasan tormentas. Su trabajo: que ninguna reserva llegue a cero y llevar un repuesto de un robot a otro. La Tierra está a minutos-luz: nadie lo guía.
-    \end{exampleblock}
-    \centering
-    \includegraphics[width=\linewidth,height=3.1cm,keepaspectratio]{figs/mapa_inicio.png}\par
-    {\scriptsize Al empezar solo conoce el hábitat y sus salidas (con ``?'').\par}
-  \end{column}
 \end{columns}
+
+\vspace{0.15cm}
+\begin{exampleblock}{El hueco}
+  \footnotesize \textbf{Ningún entorno estándar cumple las cuatro.} Faltan dos cosas: una memoria que avance lo que no se mira y un mundo donde medirla.
+\end{exampleblock}
 \end{frame}

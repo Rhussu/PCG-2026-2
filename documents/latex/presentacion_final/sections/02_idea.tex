@@ -1,0 +1,222 @@
+% 02_idea.tex — Acto 2: la idea, el mundo y sus decisiones (diapos 5-9)
+
+% ------------------------------------------------------------------ 5
+\begin{frame}{La idea: una memoria que simula lo que no se ve}
+\storyboard{Acto 2 · La idea}{$\approx$\,40\,s}{Defensa de decisiones (teóricas)}{%
+  Aquí entra el trabajo. Qué es un ABM, en una línea. La memoria no guarda una foto: corre un modelo del mundo y entrega el presente estimado. El ejemplo es real (Level 1K, semilla 3, hora 18). Termina con la hipótesis.}
+
+{\footnotesize Un \textbf{ABM} (modelo basado en agentes) simula un sistema como \textbf{entidades con estado y reglas}: el reloj avanza, cada una aplica sus reglas y el mundo cambia aunque nadie lo mire. \textbf{La idea: que la memoria del agente sea un ABM}, alimentado solo con lo que el agente vio.\par}
+
+\vspace{0.05cm}
+\begin{center}
+\begin{tikzpicture}[
+    caja/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.6cm,
+                 minimum height=0.9cm, align=center, font=\scriptsize, inner sep=2pt},
+    clave/.style={caja, draw=udecgold, fill=udecgold!15, line width=0.8pt, text width=3.15cm},
+    flecha/.style={-{Stealth[length=2mm]}, thick, udecblue},
+    node distance=0.45cm]
+  \node[caja] (ve) {\textbf{Lo que el robot ve}\\ su sector, ahora};
+  \node[clave, right=of ve] (sim) {\textbf{Memoria-simulación (ABM)}\\ reglas del mundo + lo visto y cuándo};
+  \node[caja, right=of sim] (pres) {\textbf{Presente estimado}\\ niveles, posiciones y presupuesto de tiempo};
+  \node[caja, right=of pres] (llm) {\textbf{Agente (LLM)}\\ elige un comando};
+  \draw[flecha] (ve) -- (sim);
+  \draw[flecha] (sim) -- (pres);
+  \draw[flecha] (pres) -- (llm);
+  \draw[flecha] (llm.south) -- ++(0,-0.3) -| node[pos=0.25, below, font=\scriptsize\itshape, text=udecdark]
+     {la acción cuesta horas; el mundo sigue cambiando; nueva percepción} (ve.south);
+\end{tikzpicture}
+\end{center}
+
+\vspace{-0.3cm}
+\textbf{\small Ejemplo real} {\footnotesize (hora 18 de una partida; el robot está en la planta de oxígeno):}
+\begin{columns}[T]
+  \begin{column}{0.45\textwidth}
+    \begin{tcolorbox}[colback=gray!6,colframe=gray!55,boxrule=0.5pt,arc=1.5pt,left=3pt,right=3pt,top=1pt,bottom=1pt,
+        title={\scriptsize\textbf{Recordar lo último visto} (la foto)},coltitle=black,colbacktitle=gray!18,fontupper=\scriptsize]
+      Planta solar: refrigerante al 67\,\%, \textit{visto hace 11 h}.\\
+      Reactor: refrigerante al 97\,\%, \textit{visto hace 16 h}.\\
+      Tubo de lava: \textit{nunca visto}.
+    \end{tcolorbox}
+  \end{column}
+  \begin{column}{0.52\textwidth}
+    \begin{tcolorbox}[colback=udecgold!8,colframe=udecgold,boxrule=0.5pt,arc=1.5pt,left=3pt,right=3pt,top=1pt,bottom=1pt,
+        title={\scriptsize\textbf{Memoria-simulación} \textit{(la verdad: planta solar 78,2\,\%, reactor 83,7\,\%)}},coltitle=black,colbacktitle=udecgold!25,fontupper=\scriptsize]
+      Planta solar: \textbf{ahora 78\,\%} (se estaba cargando), se vacía en 35 h; estás a 9 h.\\
+      Reactor: \textbf{ahora 83\,\%}, se vacía en 98 h.\\
+      Tubo de lava: nunca visto; \textbf{le quedan a lo más 40 h}.\\
+      \textbf{Tienes 26 h} antes de partir a la planta solar, la primera que se vacía.
+    \end{tcolorbox}
+  \end{column}
+\end{columns}
+\vspace{-0.05cm}
+\begin{tcolorbox}[colback=udecblue!6,colframe=udecblue,boxrule=0.5pt,arc=1.5pt,left=5pt,right=5pt,top=2pt,bottom=2pt,fontupper=\footnotesize]
+  \textbf{Hipótesis:} una memoria que \textbf{simula} el mundo responde mejor ``¿cómo está ahora?'' que una que solo guarda lo visto. Para probarla, primero hace falta \textbf{un mundo que cambie solo}: lo construimos.
+\end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------ 6
+\begin{frame}{Nuestro mundo: Colonia Ares, una colonia en Marte}
+\storyboard{Acto 2 · El mundo}{$\approx$\,35\,s}{Claridad (el mundo)}{%
+  El mundo, no la herramienta: qué hay en la colonia y qué puede hacer el robot. Mapa de la misma semilla: lo que sabe al empezar frente a la verdad. Las cinco cosas que cambian serán después las cinco piezas.}
+
+\begin{columns}[T]
+  \begin{column}{0.53\textwidth}
+    \begin{exampleblock}{La historia}
+      \scriptsize Un robot de mantenimiento cuida una colonia en Marte. La Tierra está lejos: \textbf{nadie le avisa} lo que pasa donde no mira.
+    \end{exampleblock}
+    \vspace{-0.05cm}
+    \textbf{\small Qué hay en el mundo (y cambia solo)}
+    \begin{itemize}\scriptsize
+      \item \textbf{Sectores} unidos por \textbf{pasillos} que cuesta 2 o 3 horas recorrer.
+      \item \textbf{Reservas} (oxígeno, refrigerante, baterías) que bajan, cada una a su ritmo, hasta que alguien las recarga.
+      \item \textbf{Otros robots} con su rutina: van de un sector a otro, siempre igual.
+      \item \textbf{Día y noche}: de noche se gasta distinto y algunos robots se detienen a descansar.
+      \item \textbf{Tormentas} al azar que cierran caminos: se ven, pero no se sabe cuánto les queda.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.44\textwidth}
+    \begin{minipage}[t]{0.49\linewidth}
+      \centering
+      \includegraphics[width=\linewidth]{figs/mapa_inicio.png}\par
+      {\tiny Lo que sabe el robot al empezar}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.49\linewidth}
+      \centering
+      \includegraphics[width=\linewidth]{figs/mapa_9.png}\par
+      {\tiny El mismo mundo, de verdad}
+    \end{minipage}
+    \vspace{0.2cm}
+
+    {\tiny Barras: las reservas; etiquetas: horas de cada pasillo; ``?'': lo que no ha visto.\par}
+    \vspace{0.1cm}
+    \textbf{\small Qué hace el robot}
+    \begin{itemize}\scriptsize
+      \item \textbf{Ve solo su sector} (o el pasillo, si va de viaje). Al empezar solo conoce el hábitat y sus salidas.
+      \item Recibe un \textbf{texto} con lo que ve y los comandos posibles; responde con uno: ir, esperar, recargar, recoger, entregar.
+      \item \textbf{Cada acción cuesta horas}, y el mundo avanza mientras tanto.
+    \end{itemize}
+  \end{column}
+\end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------ 7
+\begin{frame}{La tarea: seis niveles, medidos en horas}
+\storyboard{Acto 2 · El mundo}{$\approx$\,30\,s}{Claridad (la tarea y cómo se mide)}{%
+  Los niveles son una escalera de lo que la memoria tiene que seguir. Sin ganar ni perder: se mide en horas. Cada semilla es un mundo distinto. Después de esta diapo, el video de la demo.}
+
+\begin{columns}[T]
+  \begin{column}{0.55\textwidth}
+    \textbf{\small Niveles: una escalera de lo que hay que seguir}\par
+    \vspace{0.05cm}
+    {\scriptsize
+    \begin{tabularx}{\linewidth}{>{\bfseries}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{1.75cm}}
+    \toprule
+    \textnormal{\textbf{Nivel}} & \textbf{Qué hay que seguir} & \textbf{Se mide en} \\
+    \midrule
+    1K & Reservas que bajan, cada una a su ritmo & horas-reserva en 0 \\
+    1I & Robots con rutina: llevar un repuesto de uno a otro & horas hasta entregar \\
+    2K, 2I & Lo mismo, de día y de noche & igual \\
+    3 & Reservas y entrega a la vez & las dos \\
+    4 & El 3 con tormentas al azar que cierran caminos & las dos \\
+    \bottomrule
+    \end{tabularx}
+    }
+    \vspace{0.1cm}
+    \begin{block}{Cómo se mide: en horas, sin ganar ni perder}
+      \scriptsize El mundo corre hasta el plazo (84~h; 56~h en 1I y 2I).
+      \begin{itemize}
+        \item \textbf{Horas-reserva en 0}: cuánto tiempo pasó vacía cada reserva, sumado. Una reserva olvidada pesa más que varias que tocaron 0 un rato.
+        \item \textbf{Horas hasta entregar}: vale el plazo si no se entregó.
+      \end{itemize}
+      En las dos, menos es mejor. La \textbf{verdad queda registrada} hora a hora, para compararla con lo que creía el agente.
+    \end{block}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+    \centering
+    \includegraphics[width=0.88\linewidth]{figs/mapa_20.png}\par
+    {\scriptsize \textbf{Cada semilla, un mundo distinto}: de 3 a 20 sectores (aquí 20, Level 4). El robot no ve este mapa: lo descubre.\par}
+  \end{column}
+\end{columns}
+\puente{¿por qué un ABM para recordar, y por qué un juego para medir?}
+\end{frame}
+
+% ------------------------------------------------------------------ 8
+\begin{frame}{¿Por qué un ABM? ¿Por qué un juego?}
+\storyboard{Acto 2 · Las decisiones}{$\approx$\,30\,s}{Defensa de decisiones (teóricas)}{%
+  Las dos decisiones de fondo, dichas simple. El ABM es cómo recuerda el agente: corre reglas en vez de imaginar. El juego es dónde se mide: la única forma de saber la verdad en cada momento.}
+
+\begin{columns}[T]
+  \begin{column}{0.485\textwidth}
+    \begin{block}{Por qué un ABM como memoria}
+      \footnotesize
+      \begin{itemize}
+        \item \textbf{Tiene la forma del problema}: entidades con estado y reglas (reservas que se gastan, robots con rutinas, tormentas).
+        \item \textbf{Calcula el presente en vez de imaginarlo}: corre las reglas desde la última observación. Imaginarlo es justo donde los LLM fallan (MazeEval, SpaMEM).
+        \item \textbf{Es inspeccionable}: cada estimación se rastrea hasta una observación y una regla, a diferencia de un modelo aprendido.
+        \item \textbf{Usa la misma maquinaria que el mundo}: una diferencia entre memorias no puede venir del simulador.
+      \end{itemize}
+    \end{block}
+  \end{column}
+  \begin{column}{0.485\textwidth}
+    \begin{block}{Por qué un juego para medirla}
+      \footnotesize
+      \begin{itemize}
+        \item \textbf{La verdad queda registrada} hora a hora. Para medir una memoria hay que comparar lo que creía con lo que había; en un despliegue real eso no se sabe.
+        \item \textbf{Se repite exactamente} con una semilla y \textbf{cuesta milisegundos}, sin GPU.
+        \item \textbf{La dificultad sube por niveles} y el resultado se mide en una \textbf{escala continua}.
+        \item Los juegos de texto ya son una forma \textbf{establecida} de evaluar agentes de lenguaje (TextWorld, ALFWorld).
+        \item \textbf{Marte aísla el problema}: nadie le avisa al robot lo que pasa donde no mira.
+      \end{itemize}
+    \end{block}
+  \end{column}
+\end{columns}
+
+\vspace{0.05cm}
+\begin{center}
+\begin{tcolorbox}[width=0.92\textwidth,colback=udecgold!12,colframe=udecgold,boxrule=0.6pt,arc=2pt,
+    left=6pt,right=6pt,top=3pt,bottom=3pt,halign=center,fontupper=\small]
+  El \textbf{ABM} es \textbf{cómo recuerda} el agente; el \textbf{juego} es \textbf{dónde se mide} si recordar así sirve.
+\end{tcolorbox}
+\end{center}
+\end{frame}
+
+% ------------------------------------------------------------------ 9
+\begin{frame}{Del plan al proyecto: primero, un buen entorno}
+\storyboard{Acto 2 · Las decisiones}{$\approx$\,35\,s}{Defensa de decisiones (alternativas descartadas)}{%
+  El plan era evaluar en TextWorld; al usarlo se vio que no servía. Se decidió construir primero un entorno propio. Cada decisión, con la alternativa que se descartó.}
+
+\begin{center}
+\begin{tikzpicture}[
+    paso/.style={draw=udecblue, fill=udecblue!7, rounded corners=3pt, text width=2.75cm,
+                 minimum height=1.45cm, align=center, font=\scriptsize, inner sep=3pt},
+    malo/.style={paso, draw=orange!80!black, fill=orange!8},
+    bueno/.style={paso, draw=udecgold, fill=udecgold!15, line width=0.8pt},
+    flecha/.style={-{Stealth[length=2.2mm]}, thick, udecblue},
+    node distance=0.35cm]
+  \node[paso] (p1) {\textbf{La propuesta}\\[2pt] Un ABM como memoria de un LLM, evaluado en TextWorld};
+  \node[paso, right=of p1] (p2) {\textbf{Primer paso}\\[2pt] Plataforma de experimentos: agentes, sondeos, bootstrap};
+  \node[malo, right=of p2] (p3) {\textbf{Lo que se vio}\\[2pt] Es \textbf{estático}: nada ocurre mientras el agente no mira};
+  \node[bueno, right=of p3] (p4) {\textbf{La decisión}\\[2pt] Construir un entorno propio; reutilizar protocolo y estadística};
+  \draw[flecha] (p1) -- (p2);
+  \draw[flecha] (p2) -- (p3);
+  \draw[flecha] (p3) -- (p4);
+\end{tikzpicture}
+\end{center}
+
+\vspace{-0.05cm}
+{\scriptsize
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.1cm}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Decisión} & \textbf{Alternativa descartada} & \textbf{Por qué} \\
+\midrule
+Un entorno propio & TextWorld, ALFWorld & Son estáticos: nada cambia mientras el agente no mira \\
+Mismas piezas para el mundo y la memoria & Un simulador aparte & Una diferencia entre memorias no viene del simulador \\
+Medir en horas & Ganar o perder & Un resultado binario esconde las diferencias \\
+Generar los mundos por semilla & Un mapa escrito a mano & Con un solo mapa se mediría si el agente lo conoce, no si sigue un mundo que cambia \\
+Tormentas al azar & Con período fijo & Un ciclo se aprende; el azar prueba lo que no se puede proyectar \\
+Validar con políticas fijas, sin LLM & Evaluar agentes de inmediato & Un entorno defectuoso mediría sus defectos; además es barato y repetible \\
+Repositorio sin agentes LLM & Incluir la infraestructura del autor & Camino a un paquete de Python: cada uno conecta su agente \\
+\bottomrule
+\end{tabularx}
+}
+\end{frame}
